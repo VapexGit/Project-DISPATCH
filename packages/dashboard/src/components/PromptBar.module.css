@@ -60,6 +60,42 @@
   opacity: 0.3;
 }
 
+.mic {
+  display: grid;
+  place-items: center;
+  padding: 4px 6px;
+  border: 1px solid var(--line-strong);
+  background: none;
+  color: var(--ink-faint);
+}
+
+.mic svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mic:hover {
+  color: var(--lane);
+}
+
+.mic[data-phase="recording"] {
+  border-color: var(--fail);
+  background: var(--fail);
+  color: var(--bg);
+  animation: listening 1.2s ease-in-out infinite;
+}
+
+.mic[data-phase="transcribing"] {
+  color: var(--lane);
+  opacity: 0.6;
+}
+
+@keyframes listening {
+  50% {
+    opacity: 0.6;
+  }
+}
+
 .meta {
   display: flex;
   align-items: center;

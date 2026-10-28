@@ -16,6 +16,7 @@ import { buildConversations } from "./conversations";
 import { basename, firstLine, shortId } from "./format";
 import { type useCoordinator, useNow, type useSettings } from "./hooks";
 import { type ThemeId, themeLabels } from "./settings";
+import { Transcriber } from "./transcriber";
 import styles from "./App.module.css";
 
 type Tab =
@@ -74,6 +75,9 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptAgent, setPromptAgent] = useState("claude");
   const [focusToken, setFocusToken] = useState(0);
+  const [transcriber] = useState(() => new Transcriber());
+
+  useEffect(() => () => transcriber.dispose(), [transcriber]);
 
   const agents = status?.agents ?? ["claude", "codex"];
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
@@ -212,6 +216,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
           eventsByTask={eventsByTask}
           agents={agents}
           now={now}
+          transcriber={transcriber}
           onOpenTask={openTask}
           onReplied={() => void refresh()}
         />
@@ -227,6 +232,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
         now={now}
         promptAgent={promptAgent}
         focusToken={focusToken}
+        transcriber={transcriber}
         onOpenTask={openTask}
         onSubmit={dispatchTask}
       />

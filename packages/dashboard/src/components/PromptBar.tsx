@@ -1,4 +1,7 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type DictationState, useDictation } from "../dictation";
+import type { Transcriber } from "../transcriber";
+import { MicIcon } from "./icons";
 import styles from "./PromptBar.module.css";
 
 interface PromptBarProps {
@@ -7,17 +10,32 @@ interface PromptBarProps {
   readonly fixedAgent?: boolean;
   readonly placeholder?: string;
   readonly focusToken?: number;
+  readonly transcriber: Transcriber;
   readonly onSubmit: (agent: string, prompt: string) => Promise<void>;
 }
 
 const maxRows = 12;
 
-export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholder, focusToken = 0, onSubmit }: PromptBarProps) {
+function dictationHint(state: DictationState): string | null {
+  if (state.phase === "recording") return "Listening… click the mic to stop";
+  if (state.phase === "idle") return null;
+  return state.loading !== null && state.loading < 100 ? `Loading speech model ${Math.round(state.loading)}%` : "Transcribing…";
+}
+
+export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholder, focusToken = 0, transcriber, onSubmit }: PromptBarProps) {
   const [agent, setAgent] = useState(defaultAgent);
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+
+  const appendDictation = useCallback((text: string) => {
+    setPrompt((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text));
+    input.current?.focus();
+  }, []);
+  const dictation = useDictation(transcriber, appendDictation);
+  const recording = dictation.state.phase === "recording";
+  const notice = error ?? dictation.error;
 
   useEffect(() => setAgent(defaultAgent), [defaultAgent]);
 
@@ -68,6 +86,18 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
           placeholder={placeholder ?? `Give ${agent} a task. It starts with no context, so name the files and what done looks like.`}
           aria-label="Prompt"
         />
+        <button
+          type="button"
+          className={styles.mic}
+          data-phase={dictation.state.phase}
+          onClick={dictation.toggle}
+          disabled={dictation.state.phase === "transcribing"}
+          aria-pressed={recording}
+          aria-label={recording ? "Stop dictation" : "Dictate"}
+          title={recording ? "Stop and transcribe" : "Dictate with your microphone"}
+        >
+          <MicIcon />
+        </button>
         <button type="submit" className={styles.send} disabled={sending || !prompt.trim()}>
           {sending ? "…" : "Send"}
         </button>
@@ -85,7 +115,11 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
             ))}
           </div>
         )}
-        {error ? <span className={styles.error}>{error}</span> : <span className={styles.hint}>Enter to send · Shift+Enter for a new line</span>}
+        {notice ? (
+          <span className={styles.error}>{notice}</span>
+        ) : (
+          <span className={styles.hint}>{dictationHint(dictation.state) ?? "Enter to send · Shift+Enter for a new line"}</span>
+        )}
       </div>
     </form>
   );

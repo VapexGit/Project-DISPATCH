@@ -3,6 +3,7 @@ import { type Task, type TaskEvent, api } from "../api";
 import type { Conversation } from "../conversations";
 import { displayName, shortId, timing } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
+import type { Transcriber } from "../transcriber";
 import { PromptBar } from "./PromptBar";
 import { StatusIcon } from "./StatusIcon";
 import { Transcript } from "./Transcript";
@@ -15,6 +16,7 @@ interface SessionViewProps {
   readonly eventsByTask: ReadonlyMap<string, readonly TaskEvent[]>;
   readonly agents: readonly string[];
   readonly now: number;
+  readonly transcriber: Transcriber;
   readonly onOpenTask: (taskId: string) => void;
   readonly onReplied: () => void;
 }
@@ -42,7 +44,7 @@ function Turn({ task, live, index }: { readonly task: Task; readonly live: reado
 }
 
 export function SessionView(props: SessionViewProps) {
-  const { conversation, parent, delegated, eventsByTask, agents, now, onOpenTask, onReplied } = props;
+  const { conversation, parent, delegated, eventsByTask, agents, now, transcriber, onOpenTask, onReplied } = props;
   const { latest, root, turns } = conversation;
   const liveCount = turns.reduce((count, turn) => count + (eventsByTask.get(turn.id)?.length ?? 0), 0);
   const scroll = useStickToBottom<HTMLDivElement>(`${liveCount}:${latest.status}:${turns.length}`);
@@ -114,6 +116,7 @@ export function SessionView(props: SessionViewProps) {
         defaultAgent={root.agent}
         fixedAgent
         placeholder={active ? `Queue a reply for ${root.agent}. It runs when the current turn finishes.` : `Reply to ${root.agent}…`}
+        transcriber={transcriber}
         onSubmit={reply}
       />
     </div>

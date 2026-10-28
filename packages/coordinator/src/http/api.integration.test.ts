@@ -171,4 +171,14 @@ describe("REST API", () => {
     expect(await (await fetch(`${baseUrl}/settings`)).text()).toBe("<h1>dashboard</h1>");
     expect(await (await fetch(`${baseUrl}/..%2f..%2fpackage.json`)).text()).toBe("<h1>dashboard</h1>");
   });
+
+  it("serves WebAssembly with its own content type", async () => {
+    const wasm = join(projectDir, "runtime.wasm");
+    writeFileSync(wasm, "");
+    try {
+      expect((await fetch(`${baseUrl}/runtime.wasm`)).headers.get("content-type")).toBe("application/wasm");
+    } finally {
+      rmSync(wasm);
+    }
+  });
 });
