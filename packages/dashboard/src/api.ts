@@ -8,6 +8,8 @@ export const taskSchema = z.object({
   parentId: z.string().nullable(),
   continuesId: z.string().nullable(),
   sessionId: z.string().nullable(),
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
   depth: z.number(),
   status: z.enum(["queued", "running", "succeeded", "failed"]),
   result: z.string().nullable(),
@@ -66,6 +68,16 @@ const capabilitySnapshotSchema = z.object({
 export type CapabilitySnapshot = z.infer<typeof capabilitySnapshotSchema>;
 
 export type CoordinatorStatus = z.infer<typeof statusSchema>;
+
+const modelOptionSchema = z.object({ id: z.string(), efforts: z.array(z.string()) });
+
+export type ModelOption = z.infer<typeof modelOptionSchema>;
+
+export const modelChoiceSchema = z.object({ model: z.string().nullable(), effort: z.string().nullable() });
+
+export type ModelChoice = z.infer<typeof modelChoiceSchema>;
+
+export const defaultModelChoice: ModelChoice = { model: null, effort: null };
 
 const fileEntrySchema = z.object({
   name: z.string(),
@@ -130,9 +142,11 @@ export const api = {
   events: (after: number | null) =>
     request(after === null ? "/api/events" : `/api/events?after=${after}`, z.array(taskEventSchema)),
   taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
-  createTask: (agent: string, prompt: string) => post("/api/tasks", taskSchema, { agent, prompt }),
+  models: () => request("/api/models", z.record(z.string(), z.array(modelOptionSchema))),
+  createTask: (agent: string, prompt: string, choice: ModelChoice) => post("/api/tasks", taskSchema, { agent, prompt, ...choice }),
   cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
-  followUp: (taskId: string, prompt: string) => post(`/api/tasks/${query(taskId)}/follow-up`, taskSchema, { prompt }),
+  followUp: (taskId: string, prompt: string, choice: ModelChoice) =>
+    post(`/api/tasks/${query(taskId)}/follow-up`, taskSchema, { prompt, ...choice }),
   saveFile: (path: string, content: string, baseHash: string | null, force = false) =>
     send("PUT", "/api/file", savedFileSchema, { path, content, baseHash, force }),
   files: (path: string) => request(`/api/files?path=${query(path)}`, z.array(fileEntrySchema)),

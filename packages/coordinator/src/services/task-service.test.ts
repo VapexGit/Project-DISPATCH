@@ -56,6 +56,27 @@ describe("TaskService", () => {
     expect(() => tasks.followUp(first.id, "branch")).toThrow(/latest turn/);
   });
 
+  it("passes the chosen model and effort to the agent and keeps them for follow-ups unless changed", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onSession("thread-1");
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+
+    const first = tasks.delegate(claude, "codex", "build", { model: "gpt-6-sol", effort: "high" });
+    await tasks.drain();
+    const second = tasks.followUp(first.id, "more");
+    await tasks.drain();
+    tasks.followUp(second.id, "again", { effort: null });
+    await tasks.drain();
+
+    expect(codex.requests.map(({ model, effort }) => ({ model, effort }))).toEqual([
+      { model: "gpt-6-sol", effort: "high" },
+      { model: "gpt-6-sol", effort: "high" },
+      { model: "gpt-6-sol", effort: null },
+    ]);
+  });
+
   it("fails a follow-up when the previous turn has no session", async () => {
     const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")]);
     const first = tasks.delegate(claude, "codex", "work");

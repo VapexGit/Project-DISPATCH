@@ -1,7 +1,9 @@
-import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type ModelChoice, defaultModelChoice } from "../api";
 import { type DictationState, useDictation } from "../dictation";
 import type { Transcriber } from "../transcriber";
 import { MicIcon } from "./icons";
+import { ModelPicker, type ModelSettings } from "./ModelPicker";
 import styles from "./PromptBar.module.css";
 
 interface PromptBarProps {
@@ -11,9 +13,12 @@ interface PromptBarProps {
   readonly placeholder?: string;
   readonly focusToken?: number;
   readonly transcriber: Transcriber;
-  readonly onSubmit: (agent: string, prompt: string) => Promise<void>;
+  readonly models: ModelSettings;
+  readonly onStop?: (() => void) | undefined;
+  readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice) => Promise<void>;
 }
 
+const minRows = 3;
 const maxRows = 12;
 
 function isTextField(element: Element | null): boolean {
@@ -27,8 +32,10 @@ function dictationHint(state: DictationState): string | null {
   return state.phase === "recording" ? "Listening… click the mic to stop" : "Finishing…";
 }
 
-export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholder, focusToken = 0, transcriber, onSubmit }: PromptBarProps) {
+export function PromptBar(props: PromptBarProps) {
+  const { agents, defaultAgent, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, onStop, onSubmit } = props;
   const [agent, setAgent] = useState(defaultAgent);
+  const choice = models.choices[agent] ?? defaultModelChoice;
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,13 +72,26 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
     return () => window.removeEventListener("focus", focusUnlessTyping);
   }, []);
 
+  useEffect(() => {
+    if (!onStop) return;
+    const stopOnEscape = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === "Escape" && !document.querySelector('[role="dialog"]')) onStop();
+    };
+    window.addEventListener("keydown", stopOnEscape);
+    return () => window.removeEventListener("keydown", stopOnEscape);
+  }, [onStop]);
+
+  const focusInput = (event: MouseEvent): void => {
+    if (!(event.target instanceof Element && event.target.closest("button"))) input.current?.focus();
+  };
+
   const send = async (): Promise<void> => {
     const text = prompt.trim();
     if (!text || sending || dictating) return;
     setSending(true);
     setError(null);
     try {
-      await onSubmit(agent, text);
+      await onSubmit(agent, text, choice);
       setPrompt("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -92,11 +112,12 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
     }
   };
 
-  const rows = Math.min(maxRows, Math.max(1, prompt.split("\n").length));
+  const rows = Math.min(maxRows, Math.max(minRows, prompt.split("\n").length));
+  const keys = "Enter to send · Shift+Enter for a new line";
 
   return (
     <form className={styles.bar} data-agent={agent} onSubmit={submit}>
-      <div className={styles.box}>
+      <div className={styles.box} onClick={focusInput}>
         <span className={styles.caret}>❯</span>
         <textarea
           ref={input}
@@ -121,6 +142,11 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
         >
           <MicIcon />
         </button>
+        {onStop && (
+          <button type="button" className={styles.stop} onClick={onStop} title="Stop the running turn (Esc)">
+            Stop
+          </button>
+        )}
         <button type="submit" className={styles.send} disabled={sending || dictating || !prompt.trim()}>
           {sending ? "…" : "Send"}
         </button>
@@ -138,10 +164,16 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
             ))}
           </div>
         )}
+        <ModelPicker
+          options={models.options[agent] ?? []}
+          choice={choice}
+          onChange={(next) => models.onChange(agent, next)}
+        />
+        <span className={styles.grow} />
         {notice ? (
           <span className={styles.error}>{notice}</span>
         ) : (
-          <span className={styles.hint}>{dictationHint(dictation.state) ?? "Enter to send · Shift+Enter for a new line"}</span>
+          <span className={styles.hint}>{dictationHint(dictation.state) ?? (onStop ? `Esc to stop · ${keys}` : keys)}</span>
         )}
       </div>
     </form>

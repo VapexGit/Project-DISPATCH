@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseClaudeMcpList } from "./claude-agent.js";
-import { parseCodexMcpList } from "./codex-agent.js";
+import { parseCodexMcpList, parseCodexModels } from "./codex-agent.js";
 
 describe("MCP list parsing", () => {
   it("reads claude mcp list output", () => {
@@ -33,5 +33,18 @@ describe("MCP list parsing", () => {
       { name: "codex_app", status: "disabled" },
       { name: "coordinator", status: "enabled" },
     ]);
+  });
+});
+
+describe("Codex model cache parsing", () => {
+  it("lists the visible models with their reasoning efforts", () => {
+    const cache = {
+      models: [
+        { slug: "gpt-6-sol", visibility: "list", supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }] },
+        { slug: "gpt-reserve", visibility: "hide", supported_reasoning_levels: [{ effort: "low" }] },
+      ],
+    };
+    expect(parseCodexModels(JSON.stringify(cache))).toEqual([{ id: "gpt-6-sol", efforts: ["low", "high"] }]);
+    expect(parseCodexModels("not json")).toEqual([]);
   });
 });

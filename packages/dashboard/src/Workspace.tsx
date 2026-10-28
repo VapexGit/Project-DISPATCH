@@ -1,10 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
-import { type Project, type Task, type TaskEvent, api } from "./api";
+import { type ModelChoice, type Project, type Task, type TaskEvent, api } from "./api";
 import { ActivityBar, type SidebarView } from "./components/ActivityBar";
 import { ActivityFeed } from "./components/ActivityFeed";
 import { AgentsView } from "./components/AgentsView";
 import { BriefingView } from "./components/BriefingView";
 import { type FileChange, ExplorerView } from "./components/ExplorerView";
+import type { ModelSettings } from "./components/ModelPicker";
 import { OverviewView } from "./components/OverviewView";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SessionView } from "./components/SessionView";
@@ -77,10 +78,25 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const [focusToken, setFocusToken] = useState(0);
   const [transcriber] = useState(() => new Transcriber());
 
+  const [modelOptions, setModelOptions] = useState<ModelSettings["options"]>({});
+
   useEffect(() => {
     transcriber.preload();
     return () => transcriber.dispose();
   }, [transcriber]);
+
+  useEffect(() => {
+    api.models().then(setModelOptions, () => {});
+  }, []);
+
+  const models = useMemo<ModelSettings>(
+    () => ({
+      options: modelOptions,
+      choices: settings.modelChoices,
+      onChange: (agent, choice) => update("modelChoices", { ...settings.modelChoices, [agent]: choice }),
+    }),
+    [modelOptions, settings.modelChoices, update],
+  );
 
   const agents = status?.agents ?? ["claude", "codex"];
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
@@ -124,8 +140,8 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const openFile = useCallback((path: string) => open({ kind: "file", path }), [open]);
 
   const dispatchTask = useCallback(
-    async (agent: string, prompt: string) => {
-      const task = await api.createTask(agent, prompt);
+    async (agent: string, prompt: string, choice: ModelChoice) => {
+      const task = await api.createTask(agent, prompt, choice);
       open({ kind: "session", conversationId: task.id });
       void refresh();
     },
@@ -220,6 +236,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
           agents={agents}
           now={now}
           transcriber={transcriber}
+          models={models}
           onOpenTask={openTask}
           onReplied={() => void refresh()}
         />
@@ -236,6 +253,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
         promptAgent={promptAgent}
         focusToken={focusToken}
         transcriber={transcriber}
+        models={models}
         onOpenTask={openTask}
         onSubmit={dispatchTask}
       />

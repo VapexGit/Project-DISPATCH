@@ -13,7 +13,16 @@ import type {
   TaskFilter,
   TaskRepository,
 } from "../domain/ports.js";
-import { type Task, completeTask, delegatedPrompt, failTask, startTask } from "../domain/task.js";
+import {
+  type ModelChoice,
+  type ModelChoiceChange,
+  type Task,
+  completeTask,
+  defaultModelChoice,
+  delegatedPrompt,
+  failTask,
+  startTask,
+} from "../domain/task.js";
 
 export interface TaskServiceOptions {
   readonly coordinatorUrl: string;
@@ -50,7 +59,7 @@ export class TaskService {
     return (caller.taskId ? this.get(caller.taskId).projectDir : null) ?? this.project.currentPath();
   }
 
-  delegate(caller: Caller, target: string, prompt: string): Task {
+  delegate(caller: Caller, target: string, prompt: string, choice: ModelChoice = defaultModelChoice): Task {
     this.agents.get(target);
     const lineage = this.lineageOf(caller);
     const plan = planDelegation(caller, target, lineage, this.options.maxDepth);
@@ -66,6 +75,8 @@ export class TaskService {
       continuesId: null,
       sessionId: null,
       projectDir,
+      model: choice.model,
+      effort: choice.effort,
       depth: plan.depth,
       status: "queued",
       result: null,
@@ -76,13 +87,15 @@ export class TaskService {
     });
   }
 
-  followUp(previousId: string, prompt: string): Task {
+  followUp(previousId: string, prompt: string, choice: ModelChoiceChange = {}): Task {
     const previous = this.get(previousId);
     const next = this.tasks.continuationOf(previousId);
     if (next) throw new InvalidRequestError(`Reply to the latest turn of this conversation (${next.id})`);
 
     return this.enqueue({
       ...previous,
+      model: choice.model === undefined ? previous.model : choice.model,
+      effort: choice.effort === undefined ? previous.effort : choice.effort,
       id: randomUUID(),
       prompt,
       requestedBy: "user",
@@ -199,6 +212,8 @@ export class TaskService {
         coordinatorUrl: `${this.options.coordinatorUrl}/mcp/${task.agent}?task=${task.id}`,
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(this.options.taskTimeoutMs)]),
         resumeSessionId,
+        model: task.model,
+        effort: task.effort,
         onEvent: (event) => this.record(task.id, event),
         onSession: (sessionId) => {
           task = { ...task, sessionId };

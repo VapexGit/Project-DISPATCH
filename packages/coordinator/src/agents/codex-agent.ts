@@ -1,11 +1,13 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AgentCapabilities, McpServerInfo } from "../domain/capabilities.js";
+import { z } from "zod";
+import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
 import type { AgentAdapter, AgentRunRequest } from "../domain/ports.js";
 import { collectLines, skillsIn } from "./capability-scan.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser } from "./codex-stream.js";
-import { runProcess, tail } from "./process.js";
+import { parseJsonLine, runProcess, tail } from "./process.js";
 import { RolloutFollower } from "./rollout-follower.js";
 
 const statusWord = /\b(enabled|disabled)\b/;
@@ -15,6 +17,24 @@ export function parseCodexMcpList(lines: readonly string[]): McpServerInfo[] {
     .filter((line) => line.trim() && !/^Name\s/.test(line))
     .map((line) => ({ name: line.trim().split(/\s+/)[0] ?? "", status: statusWord.exec(line)?.[1] ?? "unknown" }))
     .filter((server) => server.name.length > 0);
+}
+
+const modelCacheSchema = z.object({
+  models: z.array(
+    z.object({
+      slug: z.string(),
+      visibility: z.string(),
+      supported_reasoning_levels: z.array(z.object({ effort: z.string() })).default([]),
+    }),
+  ),
+});
+
+export function parseCodexModels(json: string): ModelOption[] {
+  const parsed = modelCacheSchema.safeParse(parseJsonLine(json));
+  if (!parsed.success) return [];
+  return parsed.data.models
+    .filter((model) => model.visibility === "list")
+    .map((model) => ({ id: model.slug, efforts: model.supported_reasoning_levels.map((level) => level.effort) }));
 }
 
 export class CodexAgent implements AgentAdapter {
@@ -34,6 +54,11 @@ export class CodexAgent implements AgentAdapter {
     return { mcpServers: parseCodexMcpList(lines), skills: [...new Set([...userSkills, ...systemSkills])].sort() };
   }
 
+  async models(): Promise<readonly ModelOption[]> {
+    const json = await readFile(join(this.codexHome, "models_cache.json"), "utf8").catch(() => null);
+    return json === null ? [] : parseCodexModels(json);
+  }
+
   async run(request: AgentRunRequest): Promise<string> {
     const rollout = new CodexRolloutParser(request.cwd, new Date(), request.onEvent);
     const followers: RolloutFollower[] = [];
@@ -45,6 +70,8 @@ export class CodexAgent implements AgentAdapter {
     });
     const resume = request.resumeSessionId ? ["resume"] : [];
     const session = request.resumeSessionId ? [request.resumeSessionId] : [];
+    const model = request.model ? ["-m", request.model] : [];
+    const effort = request.effort ? ["-c", `model_reasoning_effort='${request.effort}'`] : [];
     const output = await runProcess(
       this.command,
       [
@@ -57,6 +84,8 @@ export class CodexAgent implements AgentAdapter {
         `mcp_servers.coordinator.url='${request.coordinatorUrl}'`,
         "-c",
         "mcp_servers.coordinator.default_tools_approval_mode='approve'",
+        ...model,
+        ...effort,
         ...session,
         "-",
       ],

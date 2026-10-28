@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { type Task, type TaskEvent, api } from "../api";
+import { useCallback, useMemo, useState } from "react";
+import { type ModelChoice, type Task, type TaskEvent, api } from "../api";
 import type { Conversation } from "../conversations";
 import { displayName, shortId, timing } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import type { Transcriber } from "../transcriber";
+import type { ModelSettings } from "./ModelPicker";
 import { PromptBar } from "./PromptBar";
 import { StatusIcon } from "./StatusIcon";
 import { Transcript } from "./Transcript";
@@ -17,6 +18,7 @@ interface SessionViewProps {
   readonly agents: readonly string[];
   readonly now: number;
   readonly transcriber: Transcriber;
+  readonly models: ModelSettings;
   readonly onOpenTask: (taskId: string) => void;
   readonly onReplied: () => void;
 }
@@ -38,18 +40,21 @@ function Turn({ task, live, index }: { readonly task: Task; readonly live: reado
 }
 
 export function SessionView(props: SessionViewProps) {
-  const { conversation, parent, delegated, eventsByTask, agents, now, transcriber, onOpenTask, onReplied } = props;
+  const { conversation, parent, delegated, eventsByTask, agents, now, transcriber, models, onOpenTask, onReplied } = props;
   const { latest, root, turns } = conversation;
   const liveCount = turns.reduce((count, turn) => count + (eventsByTask.get(turn.id)?.length ?? 0), 0);
   const scroll = useStickToBottom<HTMLDivElement>(`${liveCount}:${latest.status}:${turns.length}`);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const active = latest.status === "queued" || latest.status === "running";
+  const runningTurn = turns.find((turn) => turn.status === "running");
+  const runningId = runningTurn?.id;
 
-  const cancel = (): void => {
+  const cancel = useCallback((taskId: string): void => {
     setActionError(null);
-    api.cancelTask(latest.id).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause)));
-  };
+    api.cancelTask(taskId).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause)));
+  }, []);
+  const stop = useMemo(() => (runningId ? () => cancel(runningId) : undefined), [runningId, cancel]);
 
   const copyResult = (): void => {
     if (!latest.result) return;
@@ -59,8 +64,8 @@ export function SessionView(props: SessionViewProps) {
     });
   };
 
-  const reply = async (_agent: string, prompt: string): Promise<void> => {
-    await api.followUp(latest.id, prompt);
+  const reply = async (_agent: string, prompt: string, choice: ModelChoice): Promise<void> => {
+    await api.followUp(latest.id, prompt, choice);
     onReplied();
   };
 
@@ -71,7 +76,7 @@ export function SessionView(props: SessionViewProps) {
         <span className={styles.agentLabel}>{root.agent}</span>
         <span className={styles.meta}>
           {displayName(root.requestedBy)} → {root.agent} · {shortId(root.id)} · {turns.length} {turns.length === 1 ? "turn" : "turns"} ·{" "}
-          {timing(latest, now)}
+          {timing(latest, now)} · {[latest.model, latest.effort && `${latest.effort} effort`].filter(Boolean).join(", ") || "default model"}
         </span>
         {parent && (
           <button type="button" className={styles.chip} data-agent={parent.agent} onClick={() => onOpenTask(parent.id)}>
@@ -89,9 +94,9 @@ export function SessionView(props: SessionViewProps) {
             {copied ? "Copied" : "Copy result"}
           </button>
         )}
-        {active && (
-          <button type="button" className={styles.danger} onClick={cancel}>
-            {latest.status === "running" ? "Stop" : "Remove"}
+        {latest.status === "queued" && (
+          <button type="button" className={styles.danger} onClick={() => cancel(latest.id)}>
+            Remove queued reply
           </button>
         )}
       </header>
@@ -111,6 +116,8 @@ export function SessionView(props: SessionViewProps) {
         fixedAgent
         placeholder={active ? `Queue a reply for ${root.agent}. It runs when the current turn finishes.` : `Reply to ${root.agent}…`}
         transcriber={transcriber}
+        models={models}
+        onStop={stop}
         onSubmit={reply}
       />
     </div>

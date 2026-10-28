@@ -125,6 +125,17 @@ describe("REST API", () => {
     coordinator.locks.release({ agent: "codex", taskId: null }, "file:notes.txt");
   });
 
+  it("lists each agent's models and validates the model a task asks for", async () => {
+    expect(await get("/api/models")).toEqual({
+      claude: [{ id: "claude-model", efforts: ["low", "high"] }],
+      codex: [{ id: "codex-model", efforts: ["low", "high"] }],
+    });
+    const task = await post("/api/tasks", { agent: "claude", prompt: "start", model: "opus", effort: "max" });
+    expect(await task.json()).toMatchObject({ model: "opus", effort: "max" });
+    expect((await post("/api/tasks", { agent: "claude", prompt: "x", model: 'opus" --evil' })).status).toBe(400);
+    await coordinator.tasks.drain();
+  });
+
   it("queues follow-up turns", async () => {
     const first = (await (await post("/api/tasks", { agent: "claude", prompt: "start" })).json()) as { id: string };
     await coordinator.tasks.drain();

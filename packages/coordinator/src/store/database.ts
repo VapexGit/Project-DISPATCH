@@ -12,6 +12,8 @@ const schema = `
     continues_id TEXT REFERENCES tasks(id),
     session_id TEXT,
     project_dir TEXT,
+    model TEXT,
+    effort TEXT,
     depth INTEGER NOT NULL,
     status TEXT NOT NULL,
     result TEXT,
@@ -45,7 +47,7 @@ const schema = `
 `;
 
 const addedColumns: Readonly<Record<string, readonly string[]>> = {
-  tasks: ["project_dir", "continues_id", "session_id"],
+  tasks: ["project_dir", "continues_id", "session_id", "model", "effort"],
   task_events: ["title", "ref", "parent"],
 };
 

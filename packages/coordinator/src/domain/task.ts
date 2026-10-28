@@ -4,6 +4,23 @@ export const taskStatusSchema = z.enum(["queued", "running", "succeeded", "faile
 
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 
+export const modelSettingSchema = z
+  .string()
+  .regex(/^[\w.:[\]-]+$/, "Model and effort names may only contain letters, digits and . : [ ] _ -")
+  .nullable();
+
+export interface ModelChoice {
+  readonly model: string | null;
+  readonly effort: string | null;
+}
+
+export interface ModelChoiceChange {
+  readonly model?: string | null | undefined;
+  readonly effort?: string | null | undefined;
+}
+
+export const defaultModelChoice: ModelChoice = { model: null, effort: null };
+
 export const taskSchema = z.object({
   id: z.string(),
   agent: z.string(),
@@ -13,6 +30,8 @@ export const taskSchema = z.object({
   continuesId: z.string().nullable(),
   sessionId: z.string().nullable(),
   projectDir: z.string().nullable(),
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
   depth: z.number().int().positive(),
   status: taskStatusSchema,
   result: z.string().nullable(),

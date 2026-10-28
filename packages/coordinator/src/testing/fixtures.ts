@@ -1,6 +1,6 @@
 import { AgentRegistry } from "../domain/agent-registry.js";
 import { buildBriefing } from "../domain/briefing.js";
-import type { AgentCapabilities } from "../domain/capabilities.js";
+import type { AgentCapabilities, ModelOption } from "../domain/capabilities.js";
 import type { AgentAdapter, AgentRunRequest, Logger } from "../domain/ports.js";
 import { createImageHandler } from "../http/images.js";
 import { createHttpServer } from "../http/server.js";
@@ -32,6 +32,10 @@ export class FakeAgent implements AgentAdapter {
 
   async describe(): Promise<AgentCapabilities> {
     return this.capabilities;
+  }
+
+  async models(): Promise<readonly ModelOption[]> {
+    return [{ id: `${this.id}-model`, efforts: ["low", "high"] }];
   }
 }
 

@@ -1,4 +1,4 @@
-import type { AgentCapabilities } from "./capabilities.js";
+import type { AgentCapabilities, ModelOption } from "./capabilities.js";
 import type { AgentEvent, NewTaskEvent, TaskEvent } from "./event.js";
 import type { Lock } from "./lock.js";
 import type { Project } from "./project.js";
@@ -54,6 +54,8 @@ export interface AgentRunRequest {
   readonly coordinatorUrl: string;
   readonly signal: AbortSignal;
   readonly resumeSessionId: string | null;
+  readonly model: string | null;
+  readonly effort: string | null;
   readonly onEvent: (event: AgentEvent) => void;
   readonly onSession: (sessionId: string) => void;
 }
@@ -62,6 +64,7 @@ export interface AgentAdapter {
   readonly id: string;
   run(request: AgentRunRequest): Promise<string>;
   describe(signal: AbortSignal): Promise<AgentCapabilities>;
+  models(): Promise<readonly ModelOption[]>;
 }
 
 export interface Logger {

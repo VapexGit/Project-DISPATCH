@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
+import { modelSettingSchema } from "../domain/task.js";
 import type { CapabilityService } from "../services/capability-service.js";
 import type { LockService } from "../services/lock-service.js";
 import type { ProjectService } from "../services/project-service.js";
@@ -92,12 +93,19 @@ const routes: Readonly<Record<string, Route>> = {
     const projectDir = deps.projects.currentPath();
     return projectDir ? deps.tasks.list({ limit: taskListLimit, projectDir }) : [];
   },
+  "GET /models": async (_request, _url, deps) =>
+    Object.fromEntries(await Promise.all(deps.agents.all().map(async (agent) => [agent.id, await agent.models()]))),
   "POST /tasks": async (request, _url, deps) => {
     const body = parse(
-      z.object({ agent: z.enum(deps.agents.ids()), prompt: z.string().trim().min(1) }),
+      z.object({
+        agent: z.enum(deps.agents.ids()),
+        prompt: z.string().trim().min(1),
+        model: modelSettingSchema.default(null),
+        effort: modelSettingSchema.default(null),
+      }),
       await readJson(request),
     );
-    return deps.tasks.delegate(userCaller, body.agent, body.prompt);
+    return deps.tasks.delegate(userCaller, body.agent, body.prompt, { model: body.model, effort: body.effort });
   },
 };
 
@@ -114,8 +122,11 @@ function taskRoute(request: IncomingMessage, path: string, deps: ApiDependencies
 async function followUpRoute(request: IncomingMessage, path: string, deps: ApiDependencies): Promise<unknown> {
   const taskId = /^\/tasks\/([^/]+)\/follow-up$/.exec(path)?.[1];
   if (request.method !== "POST" || !taskId) return undefined;
-  const body = parse(z.object({ prompt: z.string().trim().min(1) }), await readJson(request));
-  return deps.tasks.followUp(decodeURIComponent(taskId), body.prompt);
+  const body = parse(
+    z.object({ prompt: z.string().trim().min(1), model: modelSettingSchema.optional(), effort: modelSettingSchema.optional() }),
+    await readJson(request),
+  );
+  return deps.tasks.followUp(decodeURIComponent(taskId), body.prompt, { model: body.model, effort: body.effort });
 }
 
 export async function handleApi(

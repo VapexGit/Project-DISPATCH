@@ -13,6 +13,8 @@ function task(overrides: Partial<Task>): Task {
     continuesId: null,
     sessionId: null,
     projectDir: "C:/game",
+    model: null,
+    effort: null,
     depth: 1,
     status: "running",
     result: null,

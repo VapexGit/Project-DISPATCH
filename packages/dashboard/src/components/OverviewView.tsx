@@ -1,7 +1,8 @@
-import type { Task, TaskEvent } from "../api";
+import type { ModelChoice, Task, TaskEvent } from "../api";
 import { firstLine, isOutput, timing } from "../format";
 import type { Transcriber } from "../transcriber";
 import { EventLine } from "./EventLine";
+import type { ModelSettings } from "./ModelPicker";
 import { PromptBar } from "./PromptBar";
 import { StatusIcon } from "./StatusIcon";
 import styles from "./EditorViews.module.css";
@@ -18,12 +19,13 @@ interface OverviewViewProps {
   readonly promptAgent: string;
   readonly focusToken: number;
   readonly transcriber: Transcriber;
+  readonly models: ModelSettings;
   readonly onOpenTask: (taskId: string) => void;
-  readonly onSubmit: (agent: string, prompt: string) => Promise<void>;
+  readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice) => Promise<void>;
 }
 
 export function OverviewView(props: OverviewViewProps) {
-  const { agents, tasks, events, tasksById, layout, now, promptAgent, focusToken, transcriber, onOpenTask, onSubmit } = props;
+  const { agents, tasks, events, tasksById, layout, now, promptAgent, focusToken, transcriber, models, onOpenTask, onSubmit } = props;
 
   return (
     <div className={styles.view}>
@@ -82,7 +84,14 @@ export function OverviewView(props: OverviewViewProps) {
           })}
         </div>
       </div>
-      <PromptBar agents={agents} defaultAgent={promptAgent} onSubmit={onSubmit} focusToken={focusToken} transcriber={transcriber} />
+      <PromptBar
+        agents={agents}
+        defaultAgent={promptAgent}
+        onSubmit={onSubmit}
+        focusToken={focusToken}
+        transcriber={transcriber}
+        models={models}
+      />
     </div>
   );
 }

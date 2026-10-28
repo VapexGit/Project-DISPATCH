@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { modelChoiceSchema } from "./api";
 
 export const settingsSchema = z.object({
   theme: z.enum(["dispatch", "paper", "phosphor", "midnight", "contrast"]).catch("dispatch"),
@@ -9,6 +10,7 @@ export const settingsSchema = z.object({
   panelOpen: z.boolean().catch(true),
   sidebarWidth: z.number().min(200).max(640).catch(300),
   panelHeight: z.number().min(120).max(640).catch(220),
+  modelChoices: z.record(z.string(), modelChoiceSchema).catch({}),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;

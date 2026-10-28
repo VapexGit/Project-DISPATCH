@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AgentCapabilities, McpServerInfo } from "../domain/capabilities.js";
+import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
 import type { AgentAdapter, AgentRunRequest } from "../domain/ports.js";
 import { collectLines, skillsIn } from "./capability-scan.js";
@@ -9,6 +9,13 @@ import { runProcess, tail } from "./process.js";
 import { withTempDir } from "./temp-dir.js";
 
 const mcpListLine = /^(.+?): .+ - [^\w]*\s*(.+)$/;
+const claudeEfforts = ["low", "medium", "high", "xhigh", "max"];
+const claudeModels: readonly ModelOption[] = [
+  { id: "fable", efforts: claudeEfforts },
+  { id: "opus", efforts: claudeEfforts },
+  { id: "sonnet", efforts: claudeEfforts },
+  { id: "haiku", efforts: [] },
+];
 
 export function parseClaudeMcpList(lines: readonly string[]): McpServerInfo[] {
   return lines
@@ -31,6 +38,10 @@ export class ClaudeAgent implements AgentAdapter {
     return { mcpServers: parseClaudeMcpList(lines), skills };
   }
 
+  async models(): Promise<readonly ModelOption[]> {
+    return claudeModels;
+  }
+
   run(request: AgentRunRequest): Promise<string> {
     return withTempDir("coordinator-claude-", async (dir) => {
       const mcpConfigPath = join(dir, "mcp.json");
@@ -41,11 +52,15 @@ export class ClaudeAgent implements AgentAdapter {
 
       const parser = new ClaudeStreamParser(request.cwd, request.onEvent, request.onSession);
       const resume = request.resumeSessionId ? ["--resume", request.resumeSessionId] : [];
+      const model = request.model ? ["--model", request.model] : [];
+      const effort = request.effort ? ["--effort", request.effort] : [];
       const output = await runProcess(
         this.command,
         [
           "-p",
           ...resume,
+          ...model,
+          ...effort,
           "--output-format",
           "stream-json",
           "--verbose",

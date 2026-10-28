@@ -14,6 +14,8 @@ function toRow(task: Task): Record<string, string | number | null> {
     continues_id: task.continuesId,
     session_id: task.sessionId,
     project_dir: task.projectDir,
+    model: task.model,
+    effort: task.effort,
     depth: task.depth,
     status: task.status,
     result: task.result,
@@ -34,6 +36,8 @@ function toTask(row: Row): Task {
     continuesId: row["continues_id"] ?? null,
     sessionId: row["session_id"] ?? null,
     projectDir: row["project_dir"] ?? null,
+    model: row["model"] ?? null,
+    effort: row["effort"] ?? null,
     depth: row["depth"],
     status: row["status"],
     result: row["result"],
@@ -55,8 +59,8 @@ export class SqliteTaskRepository implements TaskRepository {
 
   constructor(database: DatabaseSync) {
     this.insertStatement = database.prepare(`
-      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, continues_id, session_id, project_dir, depth, status, result, error, created_at, started_at, finished_at)
-      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :continues_id, :session_id, :project_dir, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
+      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, continues_id, session_id, project_dir, model, effort, depth, status, result, error, created_at, started_at, finished_at)
+      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :continues_id, :session_id, :project_dir, :model, :effort, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
     `);
     this.saveStatement = database.prepare(`
       UPDATE tasks SET status = :status, result = :result, error = :error, session_id = :session_id,
