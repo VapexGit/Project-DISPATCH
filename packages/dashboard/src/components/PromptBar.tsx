@@ -1,17 +1,18 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { type Task, api } from "../api";
 import styles from "./PromptBar.module.css";
 
 interface PromptBarProps {
   readonly agents: readonly string[];
   readonly defaultAgent: string;
-  readonly onSent: (task: Task) => void;
+  readonly fixedAgent?: boolean;
+  readonly placeholder?: string;
   readonly focusToken?: number;
+  readonly onSubmit: (agent: string, prompt: string) => Promise<void>;
 }
 
 const maxRows = 12;
 
-export function PromptBar({ agents, defaultAgent, onSent, focusToken = 0 }: PromptBarProps) {
+export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholder, focusToken = 0, onSubmit }: PromptBarProps) {
   const [agent, setAgent] = useState(defaultAgent);
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
@@ -30,9 +31,8 @@ export function PromptBar({ agents, defaultAgent, onSent, focusToken = 0 }: Prom
     setSending(true);
     setError(null);
     try {
-      const task = await api.createTask(agent, text);
+      await onSubmit(agent, text);
       setPrompt("");
-      onSent(task);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -40,7 +40,7 @@ export function PromptBar({ agents, defaultAgent, onSent, focusToken = 0 }: Prom
     }
   };
 
-  const onSubmit = (event: FormEvent): void => {
+  const submit = (event: FormEvent): void => {
     event.preventDefault();
     void send();
   };
@@ -55,7 +55,7 @@ export function PromptBar({ agents, defaultAgent, onSent, focusToken = 0 }: Prom
   const rows = Math.min(maxRows, Math.max(1, prompt.split("\n").length));
 
   return (
-    <form className={styles.bar} data-agent={agent} onSubmit={onSubmit}>
+    <form className={styles.bar} data-agent={agent} onSubmit={submit}>
       <div className={styles.box}>
         <span className={styles.caret}>❯</span>
         <textarea
@@ -65,22 +65,26 @@ export function PromptBar({ agents, defaultAgent, onSent, focusToken = 0 }: Prom
           rows={rows}
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={`Give ${agent} a task. It starts with no context, so name the files and what done looks like.`}
-          aria-label="Task prompt"
+          placeholder={placeholder ?? `Give ${agent} a task. It starts with no context, so name the files and what done looks like.`}
+          aria-label="Prompt"
         />
         <button type="submit" className={styles.send} disabled={sending || !prompt.trim()}>
           {sending ? "…" : "Send"}
         </button>
       </div>
       <div className={styles.meta}>
-        <div className={styles.targets} role="radiogroup" aria-label="Send to">
-          {agents.map((id) => (
-            <label key={id} className={styles.target} data-agent={id}>
-              <input type="radio" name="prompt-agent" checked={agent === id} onChange={() => setAgent(id)} />
-              <span>{id}</span>
-            </label>
-          ))}
-        </div>
+        {fixedAgent ? (
+          <span className={styles.hint}>Continues this {agent} session with its full context</span>
+        ) : (
+          <div className={styles.targets} role="radiogroup" aria-label="Send to">
+            {agents.map((id) => (
+              <label key={id} className={styles.target} data-agent={id}>
+                <input type="radio" name="prompt-agent" checked={agent === id} onChange={() => setAgent(id)} />
+                <span>{id}</span>
+              </label>
+            ))}
+          </div>
+        )}
         {error ? <span className={styles.error}>{error}</span> : <span className={styles.hint}>Enter to send · Shift+Enter for a new line</span>}
       </div>
     </form>

@@ -73,7 +73,7 @@ export function createTestServer(coordinator: Coordinator, dashboardDir: string)
   const { agents, tasks, locks, projects, capabilities, briefing } = coordinator;
   const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
   return createHttpServer({
-    api: { agents, tasks, projects, capabilities, briefing },
+    api: { agents, tasks, projects, capabilities, locks, briefing },
     handleMcp: createMcpHandler({ agents, tasks, locks, briefingFor }, briefingFor),
     serveStatic: createStaticHandler(dashboardDir),
     logger: silentLogger,

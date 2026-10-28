@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type Task, type TaskEvent, api } from "../api";
+import type { Conversation } from "../conversations";
 import { displayName, shortId, timing } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import { PromptBar } from "./PromptBar";
@@ -8,43 +9,73 @@ import { Transcript } from "./Transcript";
 import styles from "./EditorViews.module.css";
 
 interface SessionViewProps {
-  readonly task: Task;
+  readonly conversation: Conversation;
   readonly parent: Task | undefined;
   readonly delegated: readonly Task[];
-  readonly liveEvents: readonly TaskEvent[];
+  readonly eventsByTask: ReadonlyMap<string, readonly TaskEvent[]>;
   readonly agents: readonly string[];
   readonly now: number;
   readonly onOpenTask: (taskId: string) => void;
-  readonly onSent: (task: Task) => void;
+  readonly onReplied: () => void;
 }
 
-export function SessionView({ task, parent, delegated, liveEvents, agents, now, onOpenTask, onSent }: SessionViewProps) {
-  const events = useTaskEvents(task.id, liveEvents);
-  const scroll = useStickToBottom<HTMLDivElement>(`${events.length}:${task.status}`);
+function Turn({ task, live, index }: { readonly task: Task; readonly live: readonly TaskEvent[]; readonly index: number }) {
+  const events = useTaskEvents(task.id, live);
+  return (
+    <section className={styles.turn}>
+      {index > 0 && <div className={styles.turnDivider}>Turn {index + 1}</div>}
+      <Transcript task={task} events={events} />
+      {task.result !== null && (
+        <section className={styles.result}>
+          <h3>Result</h3>
+          <pre>{task.result}</pre>
+        </section>
+      )}
+      {task.error !== null && (
+        <section className={styles.result} data-tone="error">
+          <h3>Error</h3>
+          <pre>{task.error}</pre>
+        </section>
+      )}
+    </section>
+  );
+}
+
+export function SessionView(props: SessionViewProps) {
+  const { conversation, parent, delegated, eventsByTask, agents, now, onOpenTask, onReplied } = props;
+  const { latest, root, turns } = conversation;
+  const liveCount = turns.reduce((count, turn) => count + (eventsByTask.get(turn.id)?.length ?? 0), 0);
+  const scroll = useStickToBottom<HTMLDivElement>(`${liveCount}:${latest.status}:${turns.length}`);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const active = task.status === "queued" || task.status === "running";
+  const active = latest.status === "queued" || latest.status === "running";
 
   const cancel = (): void => {
     setActionError(null);
-    api.cancelTask(task.id).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause)));
+    api.cancelTask(latest.id).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause)));
   };
 
   const copyResult = (): void => {
-    if (!task.result) return;
-    void navigator.clipboard.writeText(task.result).then(() => {
+    if (!latest.result) return;
+    void navigator.clipboard.writeText(latest.result).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     });
   };
 
+  const reply = async (_agent: string, prompt: string): Promise<void> => {
+    await api.followUp(latest.id, prompt);
+    onReplied();
+  };
+
   return (
-    <div className={styles.view} data-agent={task.agent}>
+    <div className={styles.view} data-agent={root.agent}>
       <header className={styles.toolbar}>
-        <StatusIcon status={task.status} />
-        <span className={styles.agentLabel}>{task.agent}</span>
+        <StatusIcon status={latest.status} />
+        <span className={styles.agentLabel}>{root.agent}</span>
         <span className={styles.meta}>
-          {displayName(task.requestedBy)} → {task.agent} · {shortId(task.id)} · {timing(task, now)}
+          {displayName(root.requestedBy)} → {root.agent} · {shortId(root.id)} · {turns.length} {turns.length === 1 ? "turn" : "turns"} ·{" "}
+          {timing(latest, now)}
         </span>
         {parent && (
           <button type="button" className={styles.chip} data-agent={parent.agent} onClick={() => onOpenTask(parent.id)}>
@@ -57,14 +88,14 @@ export function SessionView({ task, parent, delegated, liveEvents, agents, now, 
           </button>
         ))}
         <span className={styles.grow} />
-        {task.result && (
+        {latest.result && (
           <button type="button" className={styles.action} onClick={copyResult}>
             {copied ? "Copied" : "Copy result"}
           </button>
         )}
         {active && (
           <button type="button" className={styles.danger} onClick={cancel}>
-            {task.status === "running" ? "Stop" : "Remove"}
+            {latest.status === "running" ? "Stop" : "Remove"}
           </button>
         )}
       </header>
@@ -72,23 +103,19 @@ export function SessionView({ task, parent, delegated, liveEvents, agents, now, 
 
       <div className={styles.scroll} ref={scroll.ref} onScroll={scroll.onScroll}>
         <div className={styles.column}>
-          <Transcript task={task} events={events} />
-          {task.result !== null && (
-            <section className={styles.result}>
-              <h3>Result</h3>
-              <pre>{task.result}</pre>
-            </section>
-          )}
-          {task.error !== null && (
-            <section className={styles.result} data-tone="error">
-              <h3>Error</h3>
-              <pre>{task.error}</pre>
-            </section>
-          )}
+          {turns.map((turn, index) => (
+            <Turn key={turn.id} task={turn} live={eventsByTask.get(turn.id) ?? []} index={index} />
+          ))}
         </div>
       </div>
 
-      <PromptBar agents={agents} defaultAgent={task.agent} onSent={onSent} />
+      <PromptBar
+        agents={agents}
+        defaultAgent={root.agent}
+        fixedAgent
+        placeholder={active ? `Queue a reply for ${root.agent}. It runs when the current turn finishes.` : `Reply to ${root.agent}…`}
+        onSubmit={reply}
+      />
     </div>
   );
 }

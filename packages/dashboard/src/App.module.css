@@ -29,6 +29,14 @@
   min-height: 0;
 }
 
+.pane {
+  height: 100%;
+}
+
+.pane[hidden] {
+  display: none;
+}
+
 .panel {
   flex: none;
   min-height: 0;

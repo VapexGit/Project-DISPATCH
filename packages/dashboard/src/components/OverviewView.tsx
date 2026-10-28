@@ -17,11 +17,11 @@ interface OverviewViewProps {
   readonly promptAgent: string;
   readonly focusToken: number;
   readonly onOpenTask: (taskId: string) => void;
-  readonly onSent: (task: Task) => void;
+  readonly onSubmit: (agent: string, prompt: string) => Promise<void>;
 }
 
 export function OverviewView(props: OverviewViewProps) {
-  const { agents, tasks, events, tasksById, layout, now, promptAgent, focusToken, onOpenTask, onSent } = props;
+  const { agents, tasks, events, tasksById, layout, now, promptAgent, focusToken, onOpenTask, onSubmit } = props;
 
   return (
     <div className={styles.view}>
@@ -80,7 +80,7 @@ export function OverviewView(props: OverviewViewProps) {
           })}
         </div>
       </div>
-      <PromptBar agents={agents} defaultAgent={promptAgent} onSent={onSent} focusToken={focusToken} />
+      <PromptBar agents={agents} defaultAgent={promptAgent} onSubmit={onSubmit} focusToken={focusToken} />
     </div>
   );
 }

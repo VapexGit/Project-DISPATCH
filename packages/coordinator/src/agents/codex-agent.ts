@@ -29,11 +29,14 @@ export class CodexAgent implements AgentAdapter {
   }
 
   async run(request: AgentRunRequest): Promise<string> {
-    const parser = new CodexStreamParser(request.cwd, request.onEvent);
+    const parser = new CodexStreamParser(request.cwd, request.onEvent, request.onSession);
+    const resume = request.resumeSessionId ? ["resume"] : [];
+    const session = request.resumeSessionId ? [request.resumeSessionId] : [];
     const output = await runProcess(
       this.command,
       [
         "exec",
+        ...resume,
         "--json",
         "--dangerously-bypass-approvals-and-sandbox",
         "--skip-git-repo-check",
@@ -41,6 +44,7 @@ export class CodexAgent implements AgentAdapter {
         `mcp_servers.coordinator.url='${request.coordinatorUrl}'`,
         "-c",
         "mcp_servers.coordinator.default_tools_approval_mode='approve'",
+        ...session,
         "-",
       ],
       { cwd: request.cwd, stdin: request.prompt, signal: request.signal, onLine: (line) => parser.push(line) },

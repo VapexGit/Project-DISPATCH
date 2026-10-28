@@ -57,12 +57,14 @@ export class TaskService {
     const projectDir = lineage[0]?.projectDir ?? this.project.currentPath();
     if (!projectDir) throw new InvalidRequestError("Open a project in Dispatch before delegating tasks");
 
-    const task: Task = {
+    return this.enqueue({
       id: randomUUID(),
       agent: target,
       prompt,
       requestedBy: caller.agent,
       parentId: plan.parentId,
+      continuesId: null,
+      sessionId: null,
       projectDir,
       depth: plan.depth,
       status: "queued",
@@ -71,11 +73,35 @@ export class TaskService {
       createdAt: this.now().toISOString(),
       startedAt: null,
       finishedAt: null,
-    };
+    });
+  }
+
+  followUp(previousId: string, prompt: string): Task {
+    const previous = this.get(previousId);
+    const next = this.tasks.continuationOf(previousId);
+    if (next) throw new InvalidRequestError(`Reply to the latest turn of this conversation (${next.id})`);
+
+    return this.enqueue({
+      ...previous,
+      id: randomUUID(),
+      prompt,
+      requestedBy: "user",
+      continuesId: previous.id,
+      sessionId: null,
+      status: "queued",
+      result: null,
+      error: null,
+      createdAt: this.now().toISOString(),
+      startedAt: null,
+      finishedAt: null,
+    });
+  }
+
+  private enqueue(task: Task): Task {
     this.tasks.insert(task);
-    this.record(task.id, { kind: "status", text: `Queued by ${caller.agent}` });
-    this.logger.info("task queued", { taskId: task.id, agent: target, requestedBy: caller.agent, depth: task.depth });
-    this.dispatch(target);
+    this.record(task.id, { kind: "status", text: task.continuesId ? "Follow-up queued" : `Queued by ${task.requestedBy}` });
+    this.logger.info("task queued", { taskId: task.id, agent: task.agent, requestedBy: task.requestedBy, depth: task.depth });
+    this.dispatch(task.agent);
     return task;
   }
 
@@ -149,22 +175,35 @@ export class TaskService {
     this.running.set(agent, run);
   }
 
+  private resumeSessionFor(task: Task): string | null {
+    if (!task.continuesId) return null;
+    const sessionId = this.get(task.continuesId).sessionId;
+    if (!sessionId) throw new InvalidRequestError("The previous turn has no agent session to resume");
+    return sessionId;
+  }
+
   private async execute(queued: Task): Promise<void> {
-    const task = startTask(queued, this.now());
+    let task = startTask(queued, this.now());
     const controller = new AbortController();
     this.controllers.set(task.id, controller);
     this.tasks.save(task);
-    this.record(task.id, { kind: "status", text: `Started ${task.agent}` });
+    this.record(task.id, { kind: "status", text: task.continuesId ? `Resumed ${task.agent}` : `Started ${task.agent}` });
     this.logger.info("task started", { taskId: task.id, agent: task.agent });
 
     try {
       if (!task.projectDir) throw new InvalidRequestError("This task has no project folder");
+      const resumeSessionId = this.resumeSessionFor(task);
       const result = await this.agents.get(task.agent).run({
-        prompt: delegatedPrompt(task, this.briefing.forProject(task.projectDir)),
+        prompt: resumeSessionId ? task.prompt : delegatedPrompt(task, this.briefing.forProject(task.projectDir)),
         cwd: task.projectDir,
         coordinatorUrl: `${this.options.coordinatorUrl}/mcp/${task.agent}?task=${task.id}`,
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(this.options.taskTimeoutMs)]),
+        resumeSessionId,
         onEvent: (event) => this.record(task.id, event),
+        onSession: (sessionId) => {
+          task = { ...task, sessionId };
+          this.tasks.save(task);
+        },
       });
       this.tasks.save(completeTask(task, result, this.now()));
       this.record(task.id, { kind: "status", text: "Succeeded" });

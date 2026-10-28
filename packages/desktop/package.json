@@ -1,15 +1,20 @@
 {
   "name": "@ai-workspace/desktop",
   "productName": "Dispatch",
+  "description": "Claude Code and Codex working the same project side by side",
+  "author": "VapexGit",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p .",
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "node scripts/bundle-coordinator.mjs && electron-builder --config electron-builder.json --win"
   },
   "devDependencies": {
-    "electron": "^45.1.0"
+    "electron": "^45.1.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
   }
 }

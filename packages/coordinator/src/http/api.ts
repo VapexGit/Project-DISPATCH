@@ -2,8 +2,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
-import { InvalidRequestError, NotFoundError } from "../domain/errors.js";
+import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
 import type { CapabilityService } from "../services/capability-service.js";
+import type { LockService } from "../services/lock-service.js";
 import type { ProjectService } from "../services/project-service.js";
 import type { TaskService } from "../services/task-service.js";
 import { sendJson } from "./respond.js";
@@ -13,8 +14,16 @@ export interface ApiDependencies {
   readonly tasks: TaskService;
   readonly projects: ProjectService;
   readonly capabilities: CapabilityService;
+  readonly locks: LockService;
   readonly briefing: (projectDir: string | null) => string;
 }
+
+const saveFileBody = z.object({
+  path: z.string().min(1),
+  content: z.string(),
+  baseHash: z.string().nullable(),
+  force: z.boolean().default(false),
+});
 
 const userCaller: Caller = { agent: "user", taskId: null };
 const maxBodyBytes = 1_000_000;
@@ -69,6 +78,12 @@ const routes: Readonly<Record<string, Route>> = {
   "GET /briefing": (_request, _url, deps) => ({ text: deps.briefing(deps.projects.currentPath()) }),
   "GET /files": (_request, url, deps) => deps.projects.files().list(url.searchParams.get("path") ?? ""),
   "GET /file": (_request, url, deps) => deps.projects.files().read(parse(z.string().min(1), url.searchParams.get("path"))),
+  "PUT /file": async (request, _url, deps) => {
+    const body = parse(saveFileBody, await readJson(request));
+    const lock = deps.locks.heldByOther(userCaller, `file:${body.path}`);
+    if (lock && !body.force) throw new LockHeldError(`${lock.holder} has locked ${body.path} until ${lock.expiresAt}`);
+    return deps.projects.files().write(body.path, body.content, body.force ? null : body.baseHash);
+  },
   "GET /events": (_request, url, deps) => {
     const after = url.searchParams.get("after");
     return deps.tasks.eventsAfter(after === null ? null : parse(afterSchema, after), eventPageLimit);
@@ -96,6 +111,13 @@ function taskRoute(request: IncomingMessage, path: string, deps: ApiDependencies
   return undefined;
 }
 
+async function followUpRoute(request: IncomingMessage, path: string, deps: ApiDependencies): Promise<unknown> {
+  const taskId = /^\/tasks\/([^/]+)\/follow-up$/.exec(path)?.[1];
+  if (request.method !== "POST" || !taskId) return undefined;
+  const body = parse(z.object({ prompt: z.string().trim().min(1) }), await readJson(request));
+  return deps.tasks.followUp(decodeURIComponent(taskId), body.prompt);
+}
+
 export async function handleApi(
   request: IncomingMessage,
   response: ServerResponse,
@@ -104,7 +126,10 @@ export async function handleApi(
 ): Promise<void> {
   const path = url.pathname.slice("/api".length);
   const route = routes[`${request.method} ${path}`];
-  const result = route ? await route(request, url, deps) : taskRoute(request, path, deps);
+  const result = route
+    ? await route(request, url, deps)
+    : (taskRoute(request, path, deps) ?? (await followUpRoute(request, path, deps)));
   if (result === undefined) throw new NotFoundError(`No API route for ${request.method} /api${path}`);
-  sendJson(response, request.method === "POST" && path === "/tasks" ? 201 : 200, result);
+  const created = request.method === "POST" && (path === "/tasks" || path.endsWith("/follow-up"));
+  sendJson(response, created ? 201 : 200, result);
 }

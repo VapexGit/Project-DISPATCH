@@ -31,6 +31,7 @@ const itemSchema = z.union([
 ]);
 
 const lineSchema = z.union([
+  z.object({ type: z.literal("thread.started"), thread_id: z.string() }),
   z.object({ type: z.enum(["item.started", "item.completed"]), item: itemSchema }),
   z.object({ type: z.literal("turn.failed"), error: z.object({ message: z.string() }) }),
   z.object({ type: z.literal("error"), message: z.string() }),
@@ -58,6 +59,7 @@ export class CodexStreamParser {
   constructor(
     private readonly cwd: string,
     private readonly onEvent: (event: AgentEvent) => void,
+    private readonly onSession: (sessionId: string) => void = () => {},
   ) {}
 
   get lastMessage(): string | null {
@@ -73,6 +75,10 @@ export class CodexStreamParser {
     if (!parsed.success) return;
     const event = parsed.data;
 
+    if ("thread_id" in event) {
+      this.onSession(event.thread_id);
+      return;
+    }
     if ("item" in event) {
       if (event.type === "item.started") this.started(event.item);
       else this.completed(event.item);

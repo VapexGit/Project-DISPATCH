@@ -100,6 +100,37 @@ describe("REST API", () => {
     expect((await fetch(`${baseUrl}/api/files?path=app.js`)).status).toBe(404);
   });
 
+  it("saves files with conflict detection and lock checks", async () => {
+    const put = (body: unknown) =>
+      fetch(`${baseUrl}/api/file`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    writeFileSync(join(projectDir, "notes.txt"), "one");
+    const original = (await get("/api/file?path=notes.txt")) as { hash: string };
+    const saved = await put({ path: "notes.txt", content: "two", baseHash: original.hash });
+    expect(saved.status).toBe(200);
+    const { hash } = (await saved.json()) as { hash: string };
+    expect(await get("/api/file?path=notes.txt")).toMatchObject({ content: "two", hash });
+
+    expect((await put({ path: "notes.txt", content: "stale", baseHash: original.hash })).status).toBe(409);
+
+    coordinator.locks.acquire({ agent: "codex", taskId: null }, "file:notes.txt", 60);
+    const locked = await put({ path: "notes.txt", content: "mine", baseHash: hash });
+    expect(locked.status).toBe(423);
+    expect(((await locked.json()) as { error: string }).error).toMatch(/codex has locked notes.txt/);
+    expect((await put({ path: "notes.txt", content: "mine", baseHash: hash, force: true })).status).toBe(200);
+    coordinator.locks.release({ agent: "codex", taskId: null }, "file:notes.txt");
+  });
+
+  it("queues follow-up turns", async () => {
+    const first = (await (await post("/api/tasks", { agent: "claude", prompt: "start" })).json()) as { id: string };
+    await coordinator.tasks.drain();
+    const reply = await post(`/api/tasks/${first.id}/follow-up`, { prompt: "continue" });
+    expect(reply.status).toBe(201);
+    expect(await reply.json()).toMatchObject({ continuesId: first.id, prompt: "continue", agent: "claude" });
+    expect((await post(`/api/tasks/${first.id}/follow-up`, { prompt: "again" })).status).toBe(400);
+    await coordinator.tasks.drain();
+  });
+
   it("opens, creates, lists, forgets and closes projects", async () => {
     expect((await post("/api/projects/open", { path: otherProjectDir })).status).toBe(200);
     expect(await get("/api/tasks")).toEqual([]);

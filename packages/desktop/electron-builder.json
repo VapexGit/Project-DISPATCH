@@ -1,0 +1,29 @@
+{
+  "appId": "dev.dispatch.workspace",
+  "productName": "Dispatch",
+  "electronVersion": "45.1.0",
+  "directories": {
+    "output": "release",
+    "buildResources": "build"
+  },
+  "files": ["dist/**/*", "package.json"],
+  "extraResources": [
+    { "from": "bundle/coordinator", "to": "coordinator" },
+    { "from": "../dashboard/dist", "to": "dashboard" }
+  ],
+  "asar": true,
+  "npmRebuild": false,
+  "win": {
+    "target": [{ "target": "nsis", "arch": ["x64"] }],
+    "icon": "build/icon.png"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Dispatch",
+    "artifactName": "Dispatch-Setup-${version}.${ext}"
+  }
+}

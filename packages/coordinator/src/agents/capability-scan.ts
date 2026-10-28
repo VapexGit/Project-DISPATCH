@@ -4,20 +4,9 @@ import { join } from "node:path";
 import { AgentRunError } from "../domain/errors.js";
 import { runProcess, tail } from "./process.js";
 
-export async function collectLines(
-  command: string,
-  args: readonly string[],
-  signal: AbortSignal,
-  env?: NodeJS.ProcessEnv,
-): Promise<string[]> {
+export async function collectLines(command: string, args: readonly string[], signal: AbortSignal): Promise<string[]> {
   const lines: string[] = [];
-  const output = await runProcess(command, args, {
-    cwd: tmpdir(),
-    stdin: "",
-    signal,
-    onLine: (line) => lines.push(line),
-    ...(env ? { env } : {}),
-  });
+  const output = await runProcess(command, args, { cwd: tmpdir(), stdin: "", signal, onLine: (line) => lines.push(line) });
   if (output.exitCode !== 0) throw new AgentRunError(`${command} ${args.join(" ")} failed: ${tail(output.stderr, 500)}`);
   return lines;
 }

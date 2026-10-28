@@ -10,7 +10,11 @@ const port = 4100;
 let window: BrowserWindow | null = null;
 
 const coordinator = new CoordinatorProcess({
-  repoRoot,
+  script: app.isPackaged
+    ? join(process.resourcesPath, "coordinator", "coordinator.mjs")
+    : join(repoRoot, "packages", "coordinator", "dist", "main.js"),
+  dashboardDir: app.isPackaged ? join(process.resourcesPath, "dashboard") : join(repoRoot, "packages", "dashboard", "dist"),
+  dataDir: app.getPath("userData"),
   port,
   logFile: join(app.getPath("userData"), "coordinator.log"),
   onUnexpectedExit: (logTail) => void recoverFromCrash(logTail),

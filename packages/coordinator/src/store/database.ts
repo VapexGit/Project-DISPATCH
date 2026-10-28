@@ -9,6 +9,8 @@ const schema = `
     prompt TEXT NOT NULL,
     requested_by TEXT NOT NULL,
     parent_id TEXT REFERENCES tasks(id),
+    continues_id TEXT REFERENCES tasks(id),
+    session_id TEXT,
     project_dir TEXT,
     depth INTEGER NOT NULL,
     status TEXT NOT NULL,
@@ -43,11 +45,14 @@ const schema = `
 `;
 
 const addedColumns: Readonly<Record<string, readonly string[]>> = {
-  tasks: ["project_dir"],
+  tasks: ["project_dir", "continues_id", "session_id"],
   task_events: ["title", "ref", "parent"],
 };
 
-const indexesOnAddedColumns = "CREATE INDEX IF NOT EXISTS tasks_project ON tasks (project_dir, created_at)";
+const indexesOnAddedColumns = `
+  CREATE INDEX IF NOT EXISTS tasks_project ON tasks (project_dir, created_at);
+  CREATE INDEX IF NOT EXISTS tasks_continues ON tasks (continues_id);
+`;
 
 export const inMemoryDatabase = ":memory:";
 

@@ -10,10 +10,6 @@ import { withTempDir } from "./temp-dir.js";
 
 const mcpListLine = /^(.+?): .+ - [^\w]*\s*(.+)$/;
 
-function childEnvironment(): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "CLAUDECODE"));
-}
-
 export function parseClaudeMcpList(lines: readonly string[]): McpServerInfo[] {
   return lines
     .map((line) => mcpListLine.exec(line.trim()))
@@ -29,7 +25,7 @@ export class ClaudeAgent implements AgentAdapter {
 
   async describe(signal: AbortSignal): Promise<AgentCapabilities> {
     const [lines, skills] = await Promise.all([
-      collectLines(this.command, ["mcp", "list"], signal, childEnvironment()),
+      collectLines(this.command, ["mcp", "list"], signal),
       skillsIn(".claude", "skills"),
     ]);
     return { mcpServers: parseClaudeMcpList(lines), skills };
@@ -43,11 +39,13 @@ export class ClaudeAgent implements AgentAdapter {
         JSON.stringify({ mcpServers: { coordinator: { type: "http", url: request.coordinatorUrl } } }),
       );
 
-      const parser = new ClaudeStreamParser(request.cwd, request.onEvent);
+      const parser = new ClaudeStreamParser(request.cwd, request.onEvent, request.onSession);
+      const resume = request.resumeSessionId ? ["--resume", request.resumeSessionId] : [];
       const output = await runProcess(
         this.command,
         [
           "-p",
+          ...resume,
           "--output-format",
           "stream-json",
           "--verbose",
@@ -59,7 +57,6 @@ export class ClaudeAgent implements AgentAdapter {
           cwd: request.cwd,
           stdin: request.prompt,
           signal: request.signal,
-          env: childEnvironment(),
           onLine: (line) => parser.push(line),
         },
       );

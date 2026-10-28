@@ -10,6 +10,8 @@ export const taskSchema = z.object({
   prompt: z.string(),
   requestedBy: z.string(),
   parentId: z.string().nullable(),
+  continuesId: z.string().nullable(),
+  sessionId: z.string().nullable(),
   projectDir: z.string().nullable(),
   depth: z.number().int().positive(),
   status: taskStatusSchema,

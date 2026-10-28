@@ -85,6 +85,40 @@
   color: var(--fail);
 }
 
+.banner[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.inlineAction {
+  margin-left: 12px;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  background: none;
+  font: inherit;
+  color: inherit;
+}
+
+.inlineAction:hover {
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.editorHost {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.editorHost[hidden] {
+  display: none;
+}
+
+.dirtyDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
 .banner[data-tone="agent"] {
   color: var(--lane);
   background: color-mix(in srgb, var(--lane) 8%, transparent);
@@ -100,6 +134,29 @@
   max-width: 980px;
   margin: 0 auto;
   padding: 18px 24px 28px;
+}
+
+.turn + .turn {
+  margin-top: 22px;
+}
+
+.turnDivider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--lane);
+}
+
+.turnDivider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: color-mix(in srgb, var(--lane) 40%, transparent);
 }
 
 .result {

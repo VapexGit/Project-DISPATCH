@@ -21,9 +21,10 @@ function user(content: unknown[], parent: string | null = null) {
 describe("ClaudeStreamParser", () => {
   it("turns stream-json lines into linked events and an outcome", () => {
     const { events, onEvent } = collect();
-    const parser = new ClaudeStreamParser(cwd, onEvent);
+    const sessions: string[] = [];
+    const parser = new ClaudeStreamParser(cwd, onEvent, (id) => sessions.push(id));
     const lines = [
-      { type: "system", subtype: "init", tools: ["Bash"] },
+      { type: "system", subtype: "init", session_id: "claude-session", tools: ["Bash"] },
       assistant([{ type: "tool_use", id: "t1", name: "PowerShell", input: { command: "node --version" } }]),
       user([{ type: "tool_result", tool_use_id: "t1", content: "v22.20.0", is_error: false }]),
       assistant([{ type: "tool_use", id: "t2", name: "Task", input: { subagent_type: "Explore", description: "Find shop files" } }]),
@@ -53,15 +54,17 @@ describe("ClaudeStreamParser", () => {
       { kind: "message", text: "All done." },
     ]);
     expect(parser.outcome).toEqual({ isError: false, subtype: "success", result: "All done." });
+    expect(sessions).toEqual(["claude-session"]);
   });
 });
 
 describe("CodexStreamParser", () => {
   it("turns exec --json lines into linked events and a final message", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexStreamParser(cwd, onEvent);
+    const sessions: string[] = [];
+    const parser = new CodexStreamParser(cwd, onEvent, (id) => sessions.push(id));
     const lines = [
-      { type: "thread.started", thread_id: "t" },
+      { type: "thread.started", thread_id: "codex-thread" },
       { type: "item.completed", item: { id: "0", type: "agent_message", text: "Checking." } },
       {
         type: "item.started",
@@ -94,6 +97,7 @@ describe("CodexStreamParser", () => {
     ]);
     expect(parser.lastMessage).toBe("Done.");
     expect(parser.failure).toBeNull();
+    expect(sessions).toEqual(["codex-thread"]);
   });
 
   it("unwraps PowerShell commands in either quote style", () => {

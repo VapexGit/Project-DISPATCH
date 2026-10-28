@@ -1,6 +1,7 @@
-import { open, readdir, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { open, readdir, stat, writeFile } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
-import { InvalidRequestError, NotFoundError } from "../domain/errors.js";
+import { ConflictError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
 
 export interface FileEntry {
   readonly name: string;
@@ -12,8 +13,15 @@ export interface FileContent {
   readonly path: string;
   readonly size: number;
   readonly content: string | null;
+  readonly hash: string | null;
   readonly binary: boolean;
   readonly truncated: boolean;
+}
+
+export interface SavedFile {
+  readonly path: string;
+  readonly size: number;
+  readonly hash: string;
 }
 
 const hiddenNames = new Set([".git", "node_modules"]);
@@ -22,6 +30,10 @@ const binarySniffBytes = 8000;
 
 function isMissing(error: unknown): boolean {
   return error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
+}
+
+export function contentHash(content: string | Buffer): string {
+  return createHash("sha1").update(content).digest("hex");
 }
 
 export class ProjectFiles {
@@ -58,16 +70,29 @@ export class ProjectFiles {
       const buffer = Buffer.alloc(Math.min(info.size, maxReadBytes));
       await handle.read(buffer, 0, buffer.length, 0);
       const binary = buffer.subarray(0, binarySniffBytes).includes(0);
+      const truncated = info.size > maxReadBytes;
       return {
         path: this.toRelative(file),
         size: info.size,
         content: binary ? null : buffer.toString("utf8"),
+        hash: binary || truncated ? null : contentHash(buffer),
         binary,
-        truncated: info.size > maxReadBytes,
+        truncated,
       };
     } finally {
       await handle.close();
     }
+  }
+
+  async write(relativePath: string, content: string, baseHash: string | null): Promise<SavedFile> {
+    const current = await this.read(relativePath);
+    if (current.binary || current.truncated) throw new InvalidRequestError(`${relativePath} can't be edited here`);
+    if (baseHash !== null && current.hash !== baseHash) {
+      throw new ConflictError(`${relativePath} changed on disk since you opened it`);
+    }
+    const file = this.resolve(relativePath);
+    await writeFile(file, content, "utf8");
+    return { path: this.toRelative(file), size: Buffer.byteLength(content), hash: contentHash(content) };
   }
 
   private resolve(relativePath: string): string {

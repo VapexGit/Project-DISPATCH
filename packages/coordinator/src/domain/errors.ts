@@ -13,4 +13,6 @@ export class DelegationRejectedError extends DomainError {}
 
 export class LockHeldError extends DomainError {}
 
+export class ConflictError extends DomainError {}
+
 export class AgentRunError extends DomainError {}

@@ -6,6 +6,8 @@ export const taskSchema = z.object({
   prompt: z.string(),
   requestedBy: z.string(),
   parentId: z.string().nullable(),
+  continuesId: z.string().nullable(),
+  sessionId: z.string().nullable(),
   depth: z.number(),
   status: z.enum(["queued", "running", "succeeded", "failed"]),
   result: z.string().nullable(),
@@ -77,27 +79,45 @@ const fileContentSchema = z.object({
   path: z.string(),
   size: z.number(),
   content: z.string().nullable(),
+  hash: z.string().nullable(),
   binary: z.boolean(),
   truncated: z.boolean(),
 });
 
 export type FileContent = z.infer<typeof fileContentSchema>;
 
+const savedFileSchema = z.object({ path: z.string(), size: z.number(), hash: z.string() });
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 const errorSchema = z.object({ error: z.string() });
 
 async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   const body: unknown = await response.json();
-  if (!response.ok) throw new Error(errorSchema.safeParse(body).data?.error ?? `Request failed (${response.status})`);
+  if (!response.ok) {
+    throw new ApiError(errorSchema.safeParse(body).data?.error ?? `Request failed (${response.status})`, response.status);
+  }
   return schema.parse(body);
 }
 
-function post<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+function send<T>(method: "POST" | "PUT", path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
   return request(path, schema, {
-    method: "POST",
+    method,
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
+}
+
+function post<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+  return send("POST", path, schema, body);
 }
 
 const query = (path: string) => encodeURIComponent(path);
@@ -110,6 +130,9 @@ export const api = {
   taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
   createTask: (agent: string, prompt: string) => post("/api/tasks", taskSchema, { agent, prompt }),
   cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
+  followUp: (taskId: string, prompt: string) => post(`/api/tasks/${query(taskId)}/follow-up`, taskSchema, { prompt }),
+  saveFile: (path: string, content: string, baseHash: string | null, force = false) =>
+    send("PUT", "/api/file", savedFileSchema, { path, content, baseHash, force }),
   files: (path: string) => request(`/api/files?path=${query(path)}`, z.array(fileEntrySchema)),
   file: (path: string) => request(`/api/file?path=${query(path)}`, fileContentSchema),
   projects: () => request("/api/projects", z.array(projectSchema)),

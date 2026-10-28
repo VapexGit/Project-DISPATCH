@@ -266,6 +266,19 @@
   color: var(--ink-faint);
 }
 
+.turns {
+  flex: none;
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  font-family: var(--mono);
+  font-size: 0.56rem;
+  line-height: 14px;
+  text-align: center;
+  color: var(--lane);
+}
+
 .action {
   padding: 0 10px 3px 48px;
   font-family: var(--mono);

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { type Project, type Task, type TaskEvent, api } from "./api";
 import { ActivityBar, type SidebarView } from "./components/ActivityBar";
 import { ActivityFeed } from "./components/ActivityFeed";
 import { AgentsView } from "./components/AgentsView";
 import { BriefingView } from "./components/BriefingView";
 import { type FileChange, ExplorerView } from "./components/ExplorerView";
-import { FileView } from "./components/FileView";
 import { OverviewView } from "./components/OverviewView";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SessionView } from "./components/SessionView";
@@ -13,6 +12,7 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar, type TabInfo } from "./components/TabBar";
 import { ToolsView } from "./components/ToolsView";
+import { buildConversations } from "./conversations";
 import { basename, firstLine, shortId } from "./format";
 import { type useCoordinator, useNow, type useSettings } from "./hooks";
 import { type ThemeId, themeLabels } from "./settings";
@@ -21,15 +21,17 @@ import styles from "./App.module.css";
 type Tab =
   | { readonly kind: "overview" }
   | { readonly kind: "briefing" }
-  | { readonly kind: "session"; readonly taskId: string }
+  | { readonly kind: "session"; readonly conversationId: string }
   | { readonly kind: "file"; readonly path: string };
+
+const FileEditor = lazy(() => import("./components/FileEditor").then((module) => ({ default: module.FileEditor })));
 
 const overviewTab: Tab = { kind: "overview" };
 const briefingTab: Tab = { kind: "briefing" };
 const themeOrder = Object.keys(themeLabels) as ThemeId[];
 
 function keyOf(tab: Tab): string {
-  if (tab.kind === "session") return `session:${tab.taskId}`;
+  if (tab.kind === "session") return `session:${tab.conversationId}`;
   if (tab.kind === "file") return `file:${tab.path}`;
   return tab.kind;
 }
@@ -68,12 +70,14 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const [view, setView] = useState<SidebarView>("agents");
   const [tabs, setTabs] = useState<readonly Tab[]>([overviewTab]);
   const [activeKey, setActiveKey] = useState("overview");
+  const [dirtyFiles, setDirtyFiles] = useState<ReadonlySet<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptAgent, setPromptAgent] = useState("claude");
   const [focusToken, setFocusToken] = useState(0);
 
   const agents = status?.agents ?? ["claude", "codex"];
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
+  const conversations = useMemo(() => buildConversations(tasks), [tasks]);
   const events = useMemo(() => allEvents.filter((event) => tasksById.has(event.taskId)), [allEvents, tasksById]);
   const eventsByTask = useMemo(() => groupByTask(events), [events]);
   const fileChanges = useMemo(() => fileChangesFrom(events, tasksById), [events, tasksById]);
@@ -87,21 +91,38 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   }, []);
 
   const close = (key: string): void => {
-    const index = tabs.findIndex((tab) => keyOf(tab) === key);
-    const remaining = tabs.filter((tab) => keyOf(tab) !== key);
+    const tab = tabs.find((candidate) => keyOf(candidate) === key);
+    if (tab?.kind === "file" && dirtyFiles.has(tab.path) && !window.confirm(`Discard unsaved changes to ${basename(tab.path)}?`)) return;
+    if (tab?.kind === "file") onDirtyChange(tab.path, false);
+    const index = tabs.findIndex((candidate) => keyOf(candidate) === key);
+    const remaining = tabs.filter((candidate) => keyOf(candidate) !== key);
     setTabs(remaining);
     if (activeKey === key) setActiveKey(keyOf(remaining[Math.max(0, index - 1)] ?? overviewTab));
   };
 
-  const openTask = useCallback((taskId: string) => open({ kind: "session", taskId }), [open]);
+  const onDirtyChange = useCallback((path: string, dirty: boolean) => {
+    setDirtyFiles((current) => {
+      if (current.has(path) === dirty) return current;
+      const next = new Set(current);
+      if (dirty) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+  }, []);
+
+  const openTask = useCallback(
+    (taskId: string) => open({ kind: "session", conversationId: conversations.rootOf.get(taskId) ?? taskId }),
+    [open, conversations],
+  );
   const openFile = useCallback((path: string) => open({ kind: "file", path }), [open]);
 
-  const onSent = useCallback(
-    (task: Task) => {
-      openTask(task.id);
+  const dispatchTask = useCallback(
+    async (agent: string, prompt: string) => {
+      const task = await api.createTask(agent, prompt);
+      open({ kind: "session", conversationId: task.id });
       void refresh();
     },
-    [openTask, refresh],
+    [open, refresh],
   );
 
   const newTask = (agent: string): void => {
@@ -124,6 +145,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   };
 
   const closeProject = (): void => {
+    if (dirtyFiles.size > 0 && !window.confirm("You have unsaved files. Close the project anyway?")) return;
     void api.closeProject().then(() => refresh());
   };
 
@@ -146,39 +168,52 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      if (dirtyFiles.size > 0) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirtyFiles]);
+
   const tabInfos: TabInfo[] = tabs.map((tab): TabInfo => {
     const key = keyOf(tab);
     if (tab.kind === "overview") return { key, label: "Overview", closable: false };
     if (tab.kind === "briefing") return { key, label: "Workflow briefing", closable: true };
     if (tab.kind === "file") {
       const agent = fileChanges.get(tab.path)?.agent;
-      return { key, label: basename(tab.path), closable: true, ...(agent ? { agent } : {}) };
+      return { key, label: basename(tab.path), closable: true, dirty: dirtyFiles.has(tab.path), ...(agent ? { agent } : {}) };
     }
-    const task = tasksById.get(tab.taskId);
-    return task
-      ? { key, label: `${task.agent}: ${firstLine(task.prompt, 32)}`, closable: true, agent: task.agent, status: task.status }
-      : { key, label: shortId(tab.taskId), closable: true, italic: true };
+    const conversation = conversations.byId.get(tab.conversationId);
+    return conversation
+      ? {
+          key,
+          label: `${conversation.agent}: ${firstLine(conversation.root.prompt, 32)}`,
+          closable: true,
+          agent: conversation.agent,
+          status: conversation.latest.status,
+        }
+      : { key, label: shortId(tab.conversationId), closable: true, italic: true };
   });
 
   const renderContent = () => {
     if (activeTab.kind === "briefing") return <BriefingView />;
-    if (activeTab.kind === "file") {
-      return <FileView key={activeTab.path} path={activeTab.path} revision={fileRevision} change={fileChanges.get(activeTab.path)} now={now} />;
-    }
+    if (activeTab.kind === "file") return null;
     if (activeTab.kind === "session") {
-      const task = tasksById.get(activeTab.taskId);
-      if (!task) return <div className={styles.missing}>This task is not in the recent task list.</div>;
+      const conversation = conversations.byId.get(activeTab.conversationId);
+      if (!conversation) return <div className={styles.missing}>This session is not in the recent task list.</div>;
+      const turnIds = new Set(conversation.turns.map((turn) => turn.id));
       return (
         <SessionView
-          key={task.id}
-          task={task}
-          parent={task.parentId ? tasksById.get(task.parentId) : undefined}
-          delegated={tasks.filter((candidate) => candidate.parentId === task.id)}
-          liveEvents={eventsByTask.get(task.id) ?? []}
+          key={conversation.id}
+          conversation={conversation}
+          parent={conversation.root.parentId ? tasksById.get(conversation.root.parentId) : undefined}
+          delegated={tasks.filter((task) => task.parentId !== null && turnIds.has(task.parentId))}
+          eventsByTask={eventsByTask}
           agents={agents}
           now={now}
           onOpenTask={openTask}
-          onSent={onSent}
+          onReplied={() => void refresh()}
         />
       );
     }
@@ -193,7 +228,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
         promptAgent={promptAgent}
         focusToken={focusToken}
         onOpenTask={openTask}
-        onSent={onSent}
+        onSubmit={dispatchTask}
       />
     );
   };
@@ -214,9 +249,10 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
     return (
       <AgentsView
         agents={agents}
+        conversations={conversations.list}
         tasks={tasks}
         eventsByTask={eventsByTask}
-        activeTaskId={activeTab.kind === "session" ? activeTab.taskId : null}
+        activeId={activeTab.kind === "session" ? activeTab.conversationId : null}
         now={now}
         onOpenTask={openTask}
         onNewTask={newTask}
@@ -249,7 +285,18 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
 
         <div className={styles.main}>
           <TabBar tabs={tabInfos} activeKey={keyOf(activeTab)} onActivate={setActiveKey} onClose={close} />
-          <div className={styles.content}>{renderContent()}</div>
+          <div className={styles.content}>
+            {tabs.map((tab) =>
+              tab.kind === "file" ? (
+                <div key={keyOf(tab)} className={styles.pane} hidden={keyOf(tab) !== keyOf(activeTab)}>
+                  <Suspense fallback={<div className={styles.missing}>Loading editor…</div>}>
+                    <FileEditor path={tab.path} change={fileChanges.get(tab.path)} now={now} onDirtyChange={onDirtyChange} />
+                  </Suspense>
+                </div>
+              ) : null,
+            )}
+            {activeTab.kind !== "file" && renderContent()}
+          </div>
           {settings.panelOpen && (
             <>
               <ResizeHandle axis="y" invert value={settings.panelHeight} min={120} max={640} onChange={(height) => update("panelHeight", height)} />

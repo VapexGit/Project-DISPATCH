@@ -1,9 +1,10 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { createWriteStream, type WriteStream } from "node:fs";
-import { join } from "node:path";
+import { type WriteStream, createWriteStream } from "node:fs";
 
 export interface CoordinatorProcessOptions {
-  readonly repoRoot: string;
+  readonly script: string;
+  readonly dashboardDir: string;
+  readonly dataDir: string;
   readonly port: number;
   readonly logFile: string;
   readonly onUnexpectedExit: (logTail: string) => void;
@@ -38,9 +39,15 @@ export class CoordinatorProcess {
     this.recentOutput = "";
     this.stopping = false;
     this.log = createWriteStream(this.options.logFile, { flags: "a" });
-    const child = spawn("node", [join(this.options.repoRoot, "packages", "coordinator", "dist", "main.js")], {
-      cwd: this.options.repoRoot,
-      env: { ...process.env, COORDINATOR_PORT: String(this.options.port) },
+    const child = spawn(process.execPath, [this.options.script], {
+      cwd: this.options.dataDir,
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: "1",
+        COORDINATOR_PORT: String(this.options.port),
+        COORDINATOR_DB: `${this.options.dataDir}/coordinator.db`,
+        COORDINATOR_DASHBOARD_DIR: this.options.dashboardDir,
+      },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
     });

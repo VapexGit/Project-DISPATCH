@@ -32,6 +32,38 @@ describe("TaskService", () => {
     expect(request?.prompt).toContain("review inventory");
   });
 
+  it("resumes the agent session for follow-up turns", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onSession("thread-1");
+      return request.resumeSessionId ? "second answer" : "first answer";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+
+    const first = tasks.delegate(claude, "codex", "build the shop");
+    const second = tasks.followUp(first.id, "now add a discount");
+    await tasks.drain();
+
+    expect(tasks.get(first.id)).toMatchObject({ sessionId: "thread-1", result: "first answer" });
+    expect(tasks.get(second.id)).toMatchObject({
+      continuesId: first.id,
+      requestedBy: "user",
+      agent: "codex",
+      projectDir: testProjectDir,
+      result: "second answer",
+    });
+    expect(codex.requests[1]?.resumeSessionId).toBe("thread-1");
+    expect(codex.requests[1]?.prompt).toBe("now add a discount");
+    expect(() => tasks.followUp(first.id, "branch")).toThrow(/latest turn/);
+  });
+
+  it("fails a follow-up when the previous turn has no session", async () => {
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")]);
+    const first = tasks.delegate(claude, "codex", "work");
+    const second = tasks.followUp(first.id, "more");
+    await tasks.drain();
+    expect(tasks.get(second.id)).toMatchObject({ status: "failed", error: "The previous turn has no agent session to resume" });
+  });
+
   it("refuses to delegate when no project is open", async () => {
     const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")], { projectDir: null });
     expect(() => tasks.delegate(claude, "codex", "work")).toThrow(/Open a project/);

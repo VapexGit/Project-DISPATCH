@@ -48,7 +48,7 @@ if (interrupted > 0) logger.info("marked interrupted tasks as failed", { count: 
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
-  api: { agents, tasks, projects, capabilities, briefing },
+  api: { agents, tasks, projects, capabilities, locks, briefing },
   handleMcp: createMcpHandler({ agents, tasks, locks, briefingFor }, briefingFor),
   serveStatic: createStaticHandler(config.dashboardDir),
   logger,

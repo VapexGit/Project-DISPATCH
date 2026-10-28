@@ -1,17 +1,19 @@
 import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
+import type { Conversation } from "../conversations";
 import { eventLabel, firstLine, shortTiming } from "../format";
 import { StatusIcon } from "./StatusIcon";
 import styles from "./Sidebar.module.css";
 
-const tasksPerAgent = 40;
+const sessionsPerAgent = 40;
 const statusOrder: Readonly<Record<Task["status"], number>> = { running: 0, queued: 1, succeeded: 2, failed: 2 };
 
 interface AgentsViewProps {
   readonly agents: readonly string[];
+  readonly conversations: readonly Conversation[];
   readonly tasks: readonly Task[];
   readonly eventsByTask: ReadonlyMap<string, readonly TaskEvent[]>;
-  readonly activeTaskId: string | null;
+  readonly activeId: string | null;
   readonly now: number;
   readonly onOpenTask: (taskId: string) => void;
   readonly onNewTask: (agent: string) => void;
@@ -31,7 +33,7 @@ function currentAction(events: readonly TaskEvent[]): TaskEvent | undefined {
   return events.findLast((event) => event.kind !== "status" && event.kind !== "output");
 }
 
-export function AgentsView({ agents, tasks, eventsByTask, activeTaskId, now, onOpenTask, onNewTask }: AgentsViewProps) {
+export function AgentsView({ agents, conversations, tasks, eventsByTask, activeId, now, onOpenTask, onNewTask }: AgentsViewProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
   const toggle = (agent: string): void =>
@@ -42,8 +44,6 @@ export function AgentsView({ agents, tasks, eventsByTask, activeTaskId, now, onO
       return next;
     });
 
-  const childrenOf = (taskId: string) => tasks.filter((task) => task.parentId === taskId);
-
   return (
     <div className={styles.view}>
       <header className={styles.header}>
@@ -51,11 +51,14 @@ export function AgentsView({ agents, tasks, eventsByTask, activeTaskId, now, onO
       </header>
       <div className={styles.scroll}>
         {agents.map((agent) => {
-          const own = tasks
-            .filter((task) => task.agent === agent)
-            .sort((a, b) => statusOrder[a.status] - statusOrder[b.status] || b.createdAt.localeCompare(a.createdAt))
-            .slice(0, tasksPerAgent);
-          const running = own.some((task) => task.status === "running");
+          const own = conversations
+            .filter((conversation) => conversation.agent === agent)
+            .sort(
+              (a, b) =>
+                statusOrder[a.latest.status] - statusOrder[b.latest.status] || b.latest.createdAt.localeCompare(a.latest.createdAt),
+            )
+            .slice(0, sessionsPerAgent);
+          const running = own.some((conversation) => conversation.latest.status === "running");
           const open = !collapsed.has(agent);
 
           return (
@@ -76,28 +79,30 @@ export function AgentsView({ agents, tasks, eventsByTask, activeTaskId, now, onO
               {open && own.length === 0 && <div className={styles.note}>No sessions yet</div>}
 
               {open &&
-                own.map((task) => {
-                  const events = eventsByTask.get(task.id) ?? [];
-                  const action = task.status === "running" ? currentAction(events) : undefined;
-                  const subagents = subagentsOf(events);
-                  const delegated = childrenOf(task.id);
+                own.map((conversation) => {
+                  const { latest, root, turns } = conversation;
+                  const events = turns.flatMap((turn) => eventsByTask.get(turn.id) ?? []);
+                  const action = latest.status === "running" ? currentAction(eventsByTask.get(latest.id) ?? []) : undefined;
+                  const turnIds = new Set(turns.map((turn) => turn.id));
+                  const delegated = tasks.filter((task) => task.parentId !== null && turnIds.has(task.parentId));
                   return (
-                    <div key={task.id} className={styles.session}>
+                    <div key={conversation.id} className={styles.session}>
                       <button
                         type="button"
                         className={styles.sessionRow}
-                        data-active={task.id === activeTaskId}
-                        onClick={() => onOpenTask(task.id)}
-                        title={task.prompt}
+                        data-active={conversation.id === activeId}
+                        onClick={() => onOpenTask(root.id)}
+                        title={root.prompt}
                       >
-                        <StatusIcon status={task.status} />
-                        <span className={styles.sessionTitle}>{firstLine(task.prompt, 80)}</span>
-                        <span className={styles.sessionTime}>{shortTiming(task, now)}</span>
+                        <StatusIcon status={latest.status} />
+                        <span className={styles.sessionTitle}>{firstLine(root.prompt, 80)}</span>
+                        {turns.length > 1 && <span className={styles.turns}>{turns.length}</span>}
+                        <span className={styles.sessionTime}>{shortTiming(latest, now)}</span>
                       </button>
                       {action && <div className={styles.action}>⏺ {eventLabel(action)}</div>}
-                      {subagents.map(({ event, done }) => (
+                      {subagentsOf(events).map(({ event, done }) => (
                         <div key={event.id} className={styles.child}>
-                          <StatusIcon status={done ? "succeeded" : task.status === "running" ? "running" : "failed"} />
+                          <StatusIcon status={done ? "succeeded" : latest.status === "running" ? "running" : "failed"} />
                           <span className={styles.childKind}>{event.title}</span>
                           <span className={styles.childText}>{firstLine(event.text, 60)}</span>
                         </div>

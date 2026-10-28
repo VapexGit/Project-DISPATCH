@@ -1,5 +1,5 @@
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
-import { DomainError, NotFoundError } from "../domain/errors.js";
+import { ConflictError, DomainError, LockHeldError, NotFoundError } from "../domain/errors.js";
 import type { Logger } from "../domain/ports.js";
 import type { McpHandler } from "../mcp/handler.js";
 import { type ApiDependencies, handleApi } from "./api.js";
@@ -14,6 +14,13 @@ export interface HttpDependencies {
 }
 
 const mcpPath = /^\/mcp\/([^/]+)$/;
+
+function statusFor(error: DomainError): number {
+  if (error instanceof NotFoundError) return 404;
+  if (error instanceof ConflictError) return 409;
+  if (error instanceof LockHeldError) return 423;
+  return 400;
+}
 
 async function route(request: IncomingMessage, response: ServerResponse, deps: HttpDependencies): Promise<void> {
   const url = new URL(request.url ?? "/", "http://localhost");
@@ -40,9 +47,7 @@ export function createHttpServer(deps: HttpDependencies): Server {
   return createServer((request, response) => {
     route(request, response, deps).catch((error: unknown) => {
       if (response.headersSent) return;
-      if (error instanceof DomainError) {
-        return sendJson(response, error instanceof NotFoundError ? 404 : 400, { error: error.message });
-      }
+      if (error instanceof DomainError) return sendJson(response, statusFor(error), { error: error.message });
       deps.logger.error("request failed", { error: error instanceof Error ? error.message : String(error) });
       sendJson(response, 500, { error: "Internal error" });
     });

@@ -31,6 +31,7 @@ export interface TaskRepository {
   find(id: string): Task | undefined;
   list(filter: TaskFilter): Task[];
   nextQueued(agent: string): Task | undefined;
+  continuationOf(id: string): Task | undefined;
   failRunning(error: string, finishedAt: string): number;
 }
 
@@ -52,7 +53,9 @@ export interface AgentRunRequest {
   readonly cwd: string;
   readonly coordinatorUrl: string;
   readonly signal: AbortSignal;
+  readonly resumeSessionId: string | null;
   readonly onEvent: (event: AgentEvent) => void;
+  readonly onSession: (sessionId: string) => void;
 }
 
 export interface AgentAdapter {

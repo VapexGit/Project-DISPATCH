@@ -5,7 +5,6 @@ export interface ProcessOptions {
   readonly stdin: string;
   readonly signal: AbortSignal;
   readonly onLine: (line: string) => void;
-  readonly env?: NodeJS.ProcessEnv;
 }
 
 export interface ProcessResult {
@@ -14,6 +13,11 @@ export interface ProcessResult {
 }
 
 const isWindows = process.platform === "win32";
+const hostOnlyVariables = new Set(["CLAUDECODE", "ELECTRON_RUN_AS_NODE"]);
+
+function agentEnvironment(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !hostOnlyVariables.has(key)));
+}
 
 function quoteForCmd(argument: string): string {
   if (/["%]/.test(argument)) throw new Error(`Cannot pass ${argument} through cmd.exe`);
@@ -56,9 +60,10 @@ export function runProcess(command: string, args: readonly string[], options: Pr
       return;
     }
 
+    const env = agentEnvironment();
     const child = isWindows
-      ? spawn([command, ...args].map(quoteForCmd).join(" "), { cwd: options.cwd, env: options.env, shell: true, windowsHide: true })
-      : spawn(command, args, { cwd: options.cwd, env: options.env });
+      ? spawn([command, ...args].map(quoteForCmd).join(" "), { cwd: options.cwd, env, shell: true, windowsHide: true })
+      : spawn(command, args, { cwd: options.cwd, env });
 
     const lines = splitLines(options.onLine);
     let stderr = "";

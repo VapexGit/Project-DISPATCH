@@ -18,6 +18,7 @@ const contentPartSchema = z.union([
 type ContentPart = z.infer<typeof contentPartSchema>;
 
 const lineSchema = z.union([
+  z.object({ type: z.literal("system"), subtype: z.literal("init"), session_id: z.string() }),
   z.object({
     type: z.enum(["assistant", "user"]),
     parent_tool_use_id: z.string().nullable().optional(),
@@ -59,6 +60,7 @@ export class ClaudeStreamParser {
   constructor(
     private readonly cwd: string,
     private readonly onEvent: (event: AgentEvent) => void,
+    private readonly onSession: (sessionId: string) => void,
   ) {}
 
   get outcome(): ClaudeOutcome | null {
@@ -69,6 +71,11 @@ export class ClaudeStreamParser {
     const parsed = lineSchema.safeParse(parseJsonLine(line));
     if (!parsed.success) return;
     const event = parsed.data;
+
+    if ("session_id" in event) {
+      this.onSession(event.session_id);
+      return;
+    }
 
     if ("message" in event) {
       const parent = event.parent_tool_use_id ?? undefined;

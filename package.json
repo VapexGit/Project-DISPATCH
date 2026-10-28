@@ -16,6 +16,7 @@
     "start": "npm run build && npm run start -w @ai-workspace/desktop",
     "serve": "npm run build && node --env-file-if-exists=.env packages/coordinator/dist/main.js",
     "dev:dashboard": "npm run dev -w @ai-workspace/dashboard",
+    "dist": "npm run build && npm run dist -w @ai-workspace/desktop",
     "docs:sync": "node scripts/sync-agent-docs.mjs",
     "docs:check": "node scripts/sync-agent-docs.mjs --check"
   },

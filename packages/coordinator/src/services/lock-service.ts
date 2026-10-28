@@ -24,6 +24,11 @@ export class LockService {
     return lock;
   }
 
+  heldByOther(caller: Caller, resource: string): Lock | undefined {
+    const existing = this.locks.find(normalizeResource(resource));
+    return existing && existing.holder !== holderOf(caller) && isActive(existing, this.now()) ? existing : undefined;
+  }
+
   release(caller: Caller, resource: string): void {
     const key = normalizeResource(resource);
     const existing = this.locks.find(key);

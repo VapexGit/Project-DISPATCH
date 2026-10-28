@@ -10,6 +10,7 @@ export interface TabInfo {
   readonly agent?: string;
   readonly status?: TaskStatus;
   readonly italic?: boolean;
+  readonly dirty?: boolean;
 }
 
 interface TabBarProps {
@@ -43,6 +44,7 @@ export function TabBar({ tabs, activeKey, onActivate, onClose }: TabBarProps) {
           {tab.status && <StatusIcon status={tab.status} />}
           {tab.agent && !tab.status && <span className={styles.dot} />}
           <span className={styles.label}>{tab.label}</span>
+          {tab.dirty && <span className={styles.dirty} title="Unsaved changes" />}
           {tab.closable && (
             <button
               type="button"

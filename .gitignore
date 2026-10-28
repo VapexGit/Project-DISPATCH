@@ -1,5 +1,7 @@
 node_modules/
 dist/
+packages/desktop/bundle/
+packages/desktop/release/
 data/
 *.tsbuildinfo
 .env

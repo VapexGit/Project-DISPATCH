@@ -11,6 +11,8 @@ function toRow(task: Task): Record<string, string | number | null> {
     prompt: task.prompt,
     requested_by: task.requestedBy,
     parent_id: task.parentId,
+    continues_id: task.continuesId,
+    session_id: task.sessionId,
     project_dir: task.projectDir,
     depth: task.depth,
     status: task.status,
@@ -29,6 +31,8 @@ function toTask(row: Row): Task {
     prompt: row["prompt"],
     requestedBy: row["requested_by"],
     parentId: row["parent_id"],
+    continuesId: row["continues_id"] ?? null,
+    sessionId: row["session_id"] ?? null,
     projectDir: row["project_dir"] ?? null,
     depth: row["depth"],
     status: row["status"],
@@ -46,15 +50,17 @@ export class SqliteTaskRepository implements TaskRepository {
   private readonly findStatement: StatementSync;
   private readonly listStatement: StatementSync;
   private readonly nextQueuedStatement: StatementSync;
+  private readonly continuationStatement: StatementSync;
   private readonly failRunningStatement: StatementSync;
 
   constructor(database: DatabaseSync) {
     this.insertStatement = database.prepare(`
-      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, project_dir, depth, status, result, error, created_at, started_at, finished_at)
-      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :project_dir, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
+      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, continues_id, session_id, project_dir, depth, status, result, error, created_at, started_at, finished_at)
+      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :continues_id, :session_id, :project_dir, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
     `);
     this.saveStatement = database.prepare(`
-      UPDATE tasks SET status = :status, result = :result, error = :error, started_at = :started_at, finished_at = :finished_at
+      UPDATE tasks SET status = :status, result = :result, error = :error, session_id = :session_id,
+        started_at = :started_at, finished_at = :finished_at
       WHERE id = :id
     `);
     this.findStatement = database.prepare("SELECT * FROM tasks WHERE id = ?");
@@ -67,6 +73,7 @@ export class SqliteTaskRepository implements TaskRepository {
       SELECT * FROM tasks WHERE agent = ? AND status = 'queued'
       ORDER BY created_at, rowid LIMIT 1
     `);
+    this.continuationStatement = database.prepare("SELECT * FROM tasks WHERE continues_id = ? LIMIT 1");
     this.failRunningStatement = database.prepare(`
       UPDATE tasks SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running'
     `);
@@ -82,6 +89,7 @@ export class SqliteTaskRepository implements TaskRepository {
       status: task.status,
       result: task.result,
       error: task.error,
+      session_id: task.sessionId,
       started_at: task.startedAt,
       finished_at: task.finishedAt,
     });
@@ -100,6 +108,11 @@ export class SqliteTaskRepository implements TaskRepository {
 
   nextQueued(agent: string): Task | undefined {
     const row = this.nextQueuedStatement.get(agent);
+    return row ? toTask(row) : undefined;
+  }
+
+  continuationOf(id: string): Task | undefined {
+    const row = this.continuationStatement.get(id);
     return row ? toTask(row) : undefined;
   }
 
