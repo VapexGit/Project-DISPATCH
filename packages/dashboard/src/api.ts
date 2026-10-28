@@ -25,7 +25,7 @@ export const taskEventSchema = z.object({
   id: z.number(),
   taskId: z.string(),
   at: z.string(),
-  kind: z.enum(["status", "message", "command", "tool", "file", "output", "agent", "error"]),
+  kind: z.enum(["status", "message", "command", "tool", "file", "output", "agent", "image", "error"]),
   title: z.string().nullable(),
   text: z.string(),
   ref: z.string().nullable(),
@@ -121,6 +121,8 @@ function post<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T>
 }
 
 const query = (path: string) => encodeURIComponent(path);
+
+export const imageUrl = (path: string) => `/api/image?path=${query(path)}`;
 
 export const api = {
   status: () => request("/api/status", statusSchema),

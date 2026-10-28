@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
@@ -12,6 +13,7 @@ const environmentSchema = z.object({
   COORDINATOR_DASHBOARD_DIR: z.string().default(bundledDashboard),
   COORDINATOR_MAX_DEPTH: z.coerce.number().int().positive().default(2),
   COORDINATOR_TASK_TIMEOUT_MINUTES: z.coerce.number().positive().default(30),
+  CODEX_HOME: z.string().min(1).default(join(homedir(), ".codex")),
 });
 
 export interface Config {
@@ -22,6 +24,7 @@ export interface Config {
   readonly dashboardDir: string;
   readonly maxDepth: number;
   readonly taskTimeoutMs: number;
+  readonly codexHome: string;
 }
 
 export function loadConfig(environment: NodeJS.ProcessEnv): Config {
@@ -36,5 +39,6 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     dashboardDir: resolve(parsed.COORDINATOR_DASHBOARD_DIR),
     maxDepth: parsed.COORDINATOR_MAX_DEPTH,
     taskTimeoutMs: parsed.COORDINATOR_TASK_TIMEOUT_MINUTES * 60_000,
+    codexHome: resolve(parsed.CODEX_HOME),
   };
 }

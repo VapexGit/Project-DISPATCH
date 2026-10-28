@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
 import { clock } from "../format";
+import { ImageCall } from "./ImageCall";
 import styles from "./Transcript.module.css";
 
 interface TranscriptNode {
@@ -51,8 +52,37 @@ function Output({ event }: { readonly event: TaskEvent }) {
   );
 }
 
-function NodeView({ node, pending }: { readonly node: TranscriptNode; readonly pending: boolean }) {
+function ImageNodeView({ node, running }: { readonly node: TranscriptNode; readonly running: boolean }) {
+  const images = node.outputs.filter((output) => output.kind === "output");
+  const errors = node.outputs.filter((output) => output.kind === "error");
+  const creating = running && node.outputs.length === 0;
+
+  return (
+    <div className={styles.entry} data-kind="image" data-waiting={creating}>
+      <span className={styles.bullet}>⏺</span>
+      <div className={styles.call}>
+        <div className={styles.signature}>
+          <strong>Image</strong>
+        </div>
+        <ImageCall event={node.event} images={images} creating={creating} />
+        {errors.map((error) => (
+          <Output key={error.id} event={error} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface NodeViewProps {
+  readonly node: TranscriptNode;
+  readonly pending: boolean;
+  readonly running: boolean;
+}
+
+function NodeView({ node, pending, running }: NodeViewProps) {
   const { event } = node;
+
+  if (event.kind === "image") return <ImageNodeView node={node} running={running} />;
 
   if (event.kind === "status") {
     return (
@@ -98,7 +128,12 @@ function NodeView({ node, pending }: { readonly node: TranscriptNode; readonly p
         {node.children.length > 0 && (
           <div className={styles.children}>
             {node.children.map((child, index) => (
-              <NodeView key={child.event.id} node={child} pending={pending && index === node.children.length - 1} />
+              <NodeView
+                key={child.event.id}
+                node={child}
+                pending={pending && index === node.children.length - 1}
+                running={running}
+              />
             ))}
           </div>
         )}
@@ -132,7 +167,7 @@ export function Transcript({ task, events }: TranscriptProps) {
         <pre>{task.prompt}</pre>
       </div>
       {nodes.map((node, index) => (
-        <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} />
+        <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} running={running} />
       ))}
       {running && (
         <div className={styles.thinking}>

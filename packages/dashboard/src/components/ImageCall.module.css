@@ -1,0 +1,110 @@
+.images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.images:empty {
+  display: none;
+}
+
+.thumbnail,
+.creating {
+  width: 240px;
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.thumbnail {
+  padding: 0;
+  background: var(--panel-raised);
+  cursor: zoom-in;
+}
+
+.thumbnail:hover {
+  border-color: var(--line-strong);
+}
+
+.thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.creating {
+  display: grid;
+  place-items: end start;
+  padding: 12px;
+  color: var(--ink-dim);
+  font-style: italic;
+  background: linear-gradient(
+      110deg,
+      transparent 30%,
+      color-mix(in srgb, var(--ink) 9%, transparent) 50%,
+      transparent 70%
+    )
+    0 0 / 250% 100%,
+    color-mix(in srgb, var(--ink) 5%, var(--panel));
+  animation: shimmer 1.6s linear infinite;
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px;
+  background: rgb(0 0 0 / 0.82);
+  cursor: zoom-out;
+  animation: fade 0.15s ease both;
+}
+
+.lightbox img {
+  max-width: 100%;
+  max-height: calc(100% - 64px);
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.caption {
+  max-width: 720px;
+  margin: 0;
+  color: #ddd;
+  font-family: var(--body);
+  font-size: 0.85rem;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0, 0 0;
+  }
+  to {
+    background-position: -150% 0, 0 0;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .creating,
+  .lightbox {
+    animation: none;
+  }
+}

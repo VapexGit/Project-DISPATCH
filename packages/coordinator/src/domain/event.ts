@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const eventKindSchema = z.enum(["status", "message", "command", "tool", "file", "output", "agent", "error"]);
+export const eventKindSchema = z.enum(["status", "message", "command", "tool", "file", "output", "agent", "image", "error"]);
 
 export type EventKind = z.infer<typeof eventKindSchema>;
 

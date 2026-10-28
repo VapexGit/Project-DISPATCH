@@ -1,9 +1,11 @@
+import { join } from "node:path";
 import { ClaudeAgent } from "./agents/claude-agent.js";
 import { CodexAgent } from "./agents/codex-agent.js";
 import { loadConfig } from "./config.js";
 import { AgentRegistry } from "./domain/agent-registry.js";
 import { buildBriefing } from "./domain/briefing.js";
 import type { Caller } from "./domain/caller.js";
+import { createImageHandler } from "./http/images.js";
 import { createHttpServer } from "./http/server.js";
 import { createStaticHandler } from "./http/static.js";
 import { createLogger } from "./logger.js";
@@ -21,7 +23,7 @@ import { SqliteTaskRepository } from "./store/sqlite-task-repository.js";
 const config = loadConfig(process.env);
 const logger = createLogger("coordinator");
 const database = openDatabase(config.databasePath);
-const agents = new AgentRegistry([new ClaudeAgent(), new CodexAgent()]);
+const agents = new AgentRegistry([new ClaudeAgent(), new CodexAgent(config.codexHome)]);
 const projects = new ProjectService(new SqliteProjectRepository(database));
 const capabilities = new CapabilityService(agents, logger);
 const briefing = (projectDir: string | null): string =>
@@ -51,6 +53,7 @@ const server = createHttpServer({
   api: { agents, tasks, projects, capabilities, locks, briefing },
   handleMcp: createMcpHandler({ agents, tasks, locks, briefingFor }, briefingFor),
   serveStatic: createStaticHandler(config.dashboardDir),
+  serveImage: createImageHandler(join(config.codexHome, "generated_images")),
   logger,
 });
 

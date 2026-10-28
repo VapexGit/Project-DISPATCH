@@ -59,5 +59,6 @@ export const kindGlyphs: Readonly<Record<EventKind, string>> = {
   file: "✎",
   output: "⎿",
   agent: "◆",
+  image: "▣",
   error: "!",
 };

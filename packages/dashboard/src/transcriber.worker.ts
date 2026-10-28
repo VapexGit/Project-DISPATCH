@@ -38,4 +38,12 @@ async function transcribe({ id, audio }: TranscriberRequest): Promise<void> {
   }
 }
 
-self.onmessage = (event: MessageEvent<TranscriberRequest>) => void transcribe(event.data);
+loadRecognizer().catch(() => {
+  recognizer = null;
+});
+
+let queue = Promise.resolve();
+
+self.onmessage = (event: MessageEvent<TranscriberRequest>) => {
+  queue = queue.then(() => transcribe(event.data));
+};

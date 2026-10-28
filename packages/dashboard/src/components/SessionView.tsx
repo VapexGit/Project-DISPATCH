@@ -27,12 +27,6 @@ function Turn({ task, live, index }: { readonly task: Task; readonly live: reado
     <section className={styles.turn}>
       {index > 0 && <div className={styles.turnDivider}>Turn {index + 1}</div>}
       <Transcript task={task} events={events} />
-      {task.result !== null && (
-        <section className={styles.result}>
-          <h3>Result</h3>
-          <pre>{task.result}</pre>
-        </section>
-      )}
       {task.error !== null && (
         <section className={styles.result} data-tone="error">
           <h3>Error</h3>

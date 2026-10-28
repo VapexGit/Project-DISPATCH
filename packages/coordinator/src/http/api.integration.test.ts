@@ -11,6 +11,7 @@ let baseUrl: string;
 let root: string;
 let projectDir: string;
 let otherProjectDir: string;
+let imagesDir: string;
 let coordinator: Coordinator;
 
 async function post(path: string, body?: unknown): Promise<Response> {
@@ -31,6 +32,9 @@ beforeAll(async () => {
   otherProjectDir = join(root, "other");
   mkdirSync(projectDir);
   mkdirSync(otherProjectDir);
+  imagesDir = join(root, "generated_images");
+  mkdirSync(join(imagesDir, "thread"), { recursive: true });
+  writeFileSync(join(imagesDir, "thread", "picture.png"), "png bytes");
   writeFileSync(join(projectDir, "index.html"), "<h1>dashboard</h1>");
   writeFileSync(join(projectDir, "app.js"), "console.log(1)");
 
@@ -44,7 +48,7 @@ beforeAll(async () => {
     ],
     { projectDir },
   );
-  server = createTestServer(coordinator, projectDir);
+  server = createTestServer(coordinator, projectDir, imagesDir);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -180,5 +184,15 @@ describe("REST API", () => {
     } finally {
       rmSync(wasm);
     }
+  });
+
+  it("serves generated images and nothing outside their folder", async () => {
+    const image = await fetch(`${baseUrl}/api/image?path=${encodeURIComponent(join(imagesDir, "thread", "picture.png"))}`);
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(await image.text()).toBe("png bytes");
+    const escape = encodeURIComponent(join(imagesDir, "..", "game", "index.html"));
+    expect((await fetch(`${baseUrl}/api/image?path=${escape}`)).status).toBe(404);
+    const missing = encodeURIComponent(join(imagesDir, "thread", "missing.png"));
+    expect((await fetch(`${baseUrl}/api/image?path=${missing}`)).status).toBe(404);
   });
 });

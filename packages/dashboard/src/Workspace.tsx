@@ -77,7 +77,10 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const [focusToken, setFocusToken] = useState(0);
   const [transcriber] = useState(() => new Transcriber());
 
-  useEffect(() => () => transcriber.dispose(), [transcriber]);
+  useEffect(() => {
+    transcriber.preload();
+    return () => transcriber.dispose();
+  }, [transcriber]);
 
   const agents = status?.agents ?? ["claude", "codex"];
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);

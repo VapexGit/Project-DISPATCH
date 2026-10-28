@@ -27,6 +27,10 @@ export class Transcriber {
     });
   }
 
+  preload(): void {
+    this.start();
+  }
+
   dispose(): void {
     this.worker?.terminate();
     this.worker = null;

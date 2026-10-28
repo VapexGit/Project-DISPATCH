@@ -3,6 +3,7 @@ import { ConflictError, DomainError, LockHeldError, NotFoundError } from "../dom
 import type { Logger } from "../domain/ports.js";
 import type { McpHandler } from "../mcp/handler.js";
 import { type ApiDependencies, handleApi } from "./api.js";
+import type { ImageHandler } from "./images.js";
 import { sendJson } from "./respond.js";
 import type { StaticHandler } from "./static.js";
 
@@ -10,6 +11,7 @@ export interface HttpDependencies {
   readonly api: ApiDependencies;
   readonly handleMcp: McpHandler;
   readonly serveStatic: StaticHandler;
+  readonly serveImage: ImageHandler;
   readonly logger: Logger;
 }
 
@@ -26,6 +28,10 @@ async function route(request: IncomingMessage, response: ServerResponse, deps: H
   const url = new URL(request.url ?? "/", "http://localhost");
 
   if (url.pathname === "/health") return sendJson(response, 200, { ok: true });
+
+  if (url.pathname === "/api/image" && request.method === "GET") {
+    return deps.serveImage(url.searchParams.get("path"), response);
+  }
 
   if (url.pathname.startsWith("/api/")) {
     return handleApi(request, response, url, deps.api);

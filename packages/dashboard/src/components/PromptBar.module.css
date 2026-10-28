@@ -85,7 +85,7 @@
   animation: listening 1.2s ease-in-out infinite;
 }
 
-.mic[data-phase="transcribing"] {
+.mic[data-phase="finishing"] {
   color: var(--lane);
   opacity: 0.6;
 }

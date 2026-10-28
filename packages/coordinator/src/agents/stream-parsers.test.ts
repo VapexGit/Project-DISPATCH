@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "../domain/event.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
+import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser, unwrapShell } from "./codex-stream.js";
 
 const cwd = "C:\\game";
@@ -110,5 +111,53 @@ describe("CodexStreamParser", () => {
     const parser = new CodexStreamParser(cwd, () => {});
     parser.push(JSON.stringify({ type: "turn.failed", error: { message: "model_not_found" } }));
     expect(parser.failure).toBe("model_not_found");
+  });
+});
+
+describe("CodexRolloutParser", () => {
+  const since = new Date("2026-10-28T12:09:00.000Z");
+
+  function toolCall(timestamp: string, callId: string, input: string) {
+    return { timestamp, type: "response_item", payload: { type: "custom_tool_call", call_id: callId, name: "exec", input } };
+  }
+
+  function generated(timestamp: string, id: string, fields: Record<string, unknown>) {
+    return {
+      timestamp,
+      type: "event_msg",
+      payload: { type: "item_completed", item: { type: "Extension", kind: "image_gen.generation", id, result: "iVBOR", ...fields } },
+    };
+  }
+
+  it("turns image generation in the rollout into an image event and its saved file", () => {
+    const { events, onEvent } = collect();
+    const parser = new CodexRolloutParser(since, onEvent);
+    const lines = [
+      generated("2026-10-28T11:40:23.856Z", "old", { savedPath: "C:\\old.png", failure: null }),
+      toolCall("2026-10-28T12:09:07.000Z", "call_skill", "text(await tools.exec_command({cmd:\"Get-Content image_gen/SKILL.md\"}))"),
+      toolCall("2026-10-28T12:09:08.409Z", "call_1", "const result = await tools.image_gen__imagegen({prompt:\"a blue circle\"});"),
+      generated("2026-10-28T12:09:22.803Z", "exec-1", { savedPath: "C:\\images\\exec-1.png", revisedPrompt: "A blue circle", failure: null }),
+      toolCall("2026-10-28T12:10:00.000Z", "call_2", "await tools.image_gen__imagegen({prompt})"),
+      generated("2026-10-28T12:10:20.000Z", "exec-2", { savedPath: null, failure: "moderation_blocked" }),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events).toEqual([
+      { kind: "image", text: "Generating image", ref: "call_1" },
+      { kind: "output", text: "C:\\images\\exec-1.png", ref: "call_1", title: "A blue circle" },
+      { kind: "image", text: "Generating image", ref: "call_2" },
+      { kind: "error", text: "moderation_blocked", ref: "call_2" },
+    ]);
+  });
+
+  it("opens an image event when only the finished image is seen", () => {
+    const { events, onEvent } = collect();
+    const parser = new CodexRolloutParser(since, onEvent);
+    parser.push(JSON.stringify(generated("2026-10-28T12:09:22.803Z", "exec-1", { savedPath: "C:\\a.png", failure: null })));
+    expect(events).toEqual([
+      { kind: "image", text: "Generating image", ref: "exec-1" },
+      { kind: "output", text: "C:\\a.png", ref: "exec-1" },
+    ]);
   });
 });

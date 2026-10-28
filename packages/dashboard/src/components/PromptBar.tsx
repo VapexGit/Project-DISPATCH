@@ -16,10 +16,15 @@ interface PromptBarProps {
 
 const maxRows = 12;
 
+function isTextField(element: Element | null): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  return element.isContentEditable || element.matches("textarea, select, input:not([type=radio]):not([type=checkbox])");
+}
+
 function dictationHint(state: DictationState): string | null {
-  if (state.phase === "recording") return "Listening… click the mic to stop";
   if (state.phase === "idle") return null;
-  return state.loading !== null && state.loading < 100 ? `Loading speech model ${Math.round(state.loading)}%` : "Transcribing…";
+  if (state.loading !== null && state.loading < 100) return `Loading speech model ${Math.round(state.loading)}%`;
+  return state.phase === "recording" ? "Listening… click the mic to stop" : "Finishing…";
 }
 
 export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholder, focusToken = 0, transcriber, onSubmit }: PromptBarProps) {
@@ -29,13 +34,21 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
-  const appendDictation = useCallback((text: string) => {
-    setPrompt((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text));
+  const dictationBase = useRef("");
+
+  const showDictation = useCallback((text: string) => {
+    setPrompt([dictationBase.current.trimEnd(), text].filter(Boolean).join(" "));
     input.current?.focus();
   }, []);
-  const dictation = useDictation(transcriber, appendDictation);
+  const dictation = useDictation(transcriber, showDictation);
   const recording = dictation.state.phase === "recording";
+  const dictating = dictation.state.phase !== "idle";
   const notice = error ?? dictation.error;
+
+  const toggleDictation = (): void => {
+    if (!dictating) dictationBase.current = prompt;
+    dictation.toggle();
+  };
 
   useEffect(() => setAgent(defaultAgent), [defaultAgent]);
 
@@ -43,9 +56,18 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
     if (focusToken > 0) input.current?.focus();
   }, [focusToken]);
 
+  useEffect(() => {
+    const focusUnlessTyping = (): void => {
+      if (!isTextField(document.activeElement)) input.current?.focus();
+    };
+    focusUnlessTyping();
+    window.addEventListener("focus", focusUnlessTyping);
+    return () => window.removeEventListener("focus", focusUnlessTyping);
+  }, []);
+
   const send = async (): Promise<void> => {
     const text = prompt.trim();
-    if (!text || sending) return;
+    if (!text || sending || dictating) return;
     setSending(true);
     setError(null);
     try {
@@ -81,6 +103,7 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
           className={styles.input}
           value={prompt}
           rows={rows}
+          readOnly={dictating}
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={onKeyDown}
           placeholder={placeholder ?? `Give ${agent} a task. It starts with no context, so name the files and what done looks like.`}
@@ -90,15 +113,15 @@ export function PromptBar({ agents, defaultAgent, fixedAgent = false, placeholde
           type="button"
           className={styles.mic}
           data-phase={dictation.state.phase}
-          onClick={dictation.toggle}
-          disabled={dictation.state.phase === "transcribing"}
+          onClick={toggleDictation}
+          disabled={dictation.state.phase === "finishing"}
           aria-pressed={recording}
           aria-label={recording ? "Stop dictation" : "Dictate"}
           title={recording ? "Stop and transcribe" : "Dictate with your microphone"}
         >
           <MicIcon />
         </button>
-        <button type="submit" className={styles.send} disabled={sending || !prompt.trim()}>
+        <button type="submit" className={styles.send} disabled={sending || dictating || !prompt.trim()}>
           {sending ? "…" : "Send"}
         </button>
       </div>

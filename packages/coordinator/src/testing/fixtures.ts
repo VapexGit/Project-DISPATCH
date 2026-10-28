@@ -2,6 +2,7 @@ import { AgentRegistry } from "../domain/agent-registry.js";
 import { buildBriefing } from "../domain/briefing.js";
 import type { AgentCapabilities } from "../domain/capabilities.js";
 import type { AgentAdapter, AgentRunRequest, Logger } from "../domain/ports.js";
+import { createImageHandler } from "../http/images.js";
 import { createHttpServer } from "../http/server.js";
 import { createStaticHandler } from "../http/static.js";
 import { createMcpHandler } from "../mcp/handler.js";
@@ -69,13 +70,14 @@ export async function createCoordinator(
 
 export type Coordinator = Awaited<ReturnType<typeof createCoordinator>>;
 
-export function createTestServer(coordinator: Coordinator, dashboardDir: string) {
+export function createTestServer(coordinator: Coordinator, dashboardDir: string, imagesDir = dashboardDir) {
   const { agents, tasks, locks, projects, capabilities, briefing } = coordinator;
   const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
   return createHttpServer({
     api: { agents, tasks, projects, capabilities, locks, briefing },
     handleMcp: createMcpHandler({ agents, tasks, locks, briefingFor }, briefingFor),
     serveStatic: createStaticHandler(dashboardDir),
+    serveImage: createImageHandler(imagesDir),
     logger: silentLogger,
   });
 }
