@@ -1,5 +1,5 @@
 import type { Task, TaskEvent } from "../api";
-import { firstLine, timing } from "../format";
+import { firstLine, isOutput, timing } from "../format";
 import type { Transcriber } from "../transcriber";
 import { EventLine } from "./EventLine";
 import { PromptBar } from "./PromptBar";
@@ -36,7 +36,7 @@ export function OverviewView(props: OverviewViewProps) {
             const done = own.filter((task) => task.status === "succeeded").length;
             const failed = own.filter((task) => task.status === "failed").length;
             const recent = events
-              .filter((event) => tasksById.get(event.taskId)?.agent === agent && event.kind !== "output")
+              .filter((event) => tasksById.get(event.taskId)?.agent === agent && !isOutput(event))
               .slice(-recentCount);
 
             return (

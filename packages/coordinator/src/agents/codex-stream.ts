@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
-import { relativeTo, summarizeInput } from "./describe.js";
+import { summarizeInput } from "./describe.js";
 import { parseJsonLine, tail } from "./process.js";
 
 const itemSchema = z.union([
@@ -11,11 +11,6 @@ const itemSchema = z.union([
     command: z.string(),
     aggregated_output: z.string().optional(),
     exit_code: z.number().nullable().optional(),
-  }),
-  z.object({
-    id: z.string(),
-    type: z.literal("file_change"),
-    changes: z.array(z.object({ path: z.string(), kind: z.string() })),
   }),
   z.object({
     id: z.string(),
@@ -46,10 +41,6 @@ export function unwrapShell(command: string): string {
   const match = /-Command\s+(['"])([\s\S]*)\1$/.exec(command);
   if (!match?.[2]) return command;
   return match[1] === "'" ? match[2].replaceAll("''", "'") : match[2].replaceAll('\\"', '"');
-}
-
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export class CodexStreamParser {
@@ -117,10 +108,6 @@ export class CodexStreamParser {
       const output = tail(item.aggregated_output ?? "", outputLength);
       if (item.exit_code) this.onEvent({ kind: "error", text: `exit ${item.exit_code}\n${output}`, ref: item.id });
       else if (output.trim()) this.onEvent({ kind: "output", text: output, ref: item.id });
-    } else if ("changes" in item) {
-      for (const change of item.changes) {
-        this.onEvent({ kind: "file", title: capitalize(change.kind), text: relativeTo(this.cwd, change.path) });
-      }
     } else if ("tool" in item) {
       if (item.error) this.onEvent({ kind: "error", text: JSON.stringify(item.error), ref: item.id });
       else if (item.result !== undefined) {

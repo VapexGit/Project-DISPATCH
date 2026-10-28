@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
+import { isOutput } from "../format";
 import { useStickToBottom } from "../hooks";
 import { EventLine } from "./EventLine";
 import styles from "./ActivityFeed.module.css";
@@ -19,7 +20,7 @@ export function ActivityFeed({ agents, events, tasksById, onSelect, onClose }: A
   const [showOutput, setShowOutput] = useState(false);
 
   const visible = events
-    .filter((event) => showOutput || event.kind !== "output")
+    .filter((event) => showOutput || !isOutput(event))
     .filter((event) => !filter || tasksById.get(event.taskId)?.agent === filter)
     .slice(-visibleCount);
   const scroll = useStickToBottom<HTMLDivElement>(visible.at(-1)?.id);

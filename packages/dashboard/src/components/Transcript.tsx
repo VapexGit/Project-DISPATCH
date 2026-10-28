@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
 import { clock } from "../format";
+import { DiffView } from "./DiffView";
 import { ImageCall } from "./ImageCall";
 import styles from "./Transcript.module.css";
 
@@ -18,7 +19,7 @@ export function buildTranscript(events: readonly TaskEvent[]): TranscriptNode[] 
 
   for (const event of events) {
     const owner = event.ref ? byRef.get(event.ref) : undefined;
-    if (owner && (event.kind === "output" || event.kind === "error")) {
+    if (owner && (event.kind === "output" || event.kind === "diff" || event.kind === "error")) {
       owner.outputs.push(event);
       continue;
     }
@@ -50,6 +51,10 @@ function Output({ event }: { readonly event: TaskEvent }) {
       </div>
     </div>
   );
+}
+
+function OutputView({ event }: { readonly event: TaskEvent }) {
+  return event.kind === "diff" ? <DiffView event={event} /> : <Output event={event} />;
 }
 
 function ImageNodeView({ node, running }: { readonly node: TranscriptNode; readonly running: boolean }) {
@@ -102,7 +107,7 @@ function NodeView({ node, pending, running }: NodeViewProps) {
     );
   }
 
-  if (event.kind === "output") return <Output event={event} />;
+  if (event.kind === "output" || event.kind === "diff") return <OutputView event={event} />;
 
   if (event.kind === "error") {
     return (
@@ -138,7 +143,7 @@ function NodeView({ node, pending, running }: NodeViewProps) {
           </div>
         )}
         {node.outputs.map((output) => (
-          <Output key={output.id} event={output} />
+          <OutputView key={output.id} event={output} />
         ))}
         {waiting && (
           <div className={styles.output}>

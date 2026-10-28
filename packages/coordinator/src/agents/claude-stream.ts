@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
 import { describeToolName, stringField, summarizeInput } from "./describe.js";
+import { hunksToDiff, wholeFileDiff } from "./diff-text.js";
 import { parseJsonLine } from "./process.js";
 
 const contentPartSchema = z.union([
@@ -23,6 +24,7 @@ const lineSchema = z.union([
     type: z.enum(["assistant", "user"]),
     parent_tool_use_id: z.string().nullable().optional(),
     message: z.object({ content: z.array(contentPartSchema) }),
+    tool_use_result: z.unknown().optional(),
   }),
   z.object({
     type: z.literal("result"),
@@ -32,6 +34,22 @@ const lineSchema = z.union([
   }),
   z.object({ type: z.string() }),
 ]);
+
+const fileResultSchema = z.object({
+  type: z.string().optional(),
+  content: z.string().optional(),
+  structuredPatch: z
+    .array(
+      z.object({
+        oldStart: z.number(),
+        oldLines: z.number(),
+        newStart: z.number(),
+        newLines: z.number(),
+        lines: z.array(z.string()),
+      }),
+    )
+    .optional(),
+});
 
 const commandTools = new Set(["Bash", "PowerShell"]);
 const fileTools = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -54,8 +72,17 @@ function textOf(content: unknown): string {
   return JSON.stringify(content);
 }
 
+function diffOf(toolResult: unknown): string {
+  const parsed = fileResultSchema.safeParse(toolResult);
+  if (!parsed.success) return "";
+  const { type, content, structuredPatch = [] } = parsed.data;
+  if (structuredPatch.length > 0) return hunksToDiff(structuredPatch);
+  return type === "create" && content ? wholeFileDiff(content, "add") : "";
+}
+
 export class ClaudeStreamParser {
   private outcomeValue: ClaudeOutcome | null = null;
+  private readonly fileRefs = new Set<string>();
 
   constructor(
     private readonly cwd: string,
@@ -79,7 +106,8 @@ export class ClaudeStreamParser {
 
     if ("message" in event) {
       const parent = event.parent_tool_use_id ?? undefined;
-      for (const part of event.message.content) this.handlePart(part, parent);
+      const toolResult = "tool_use_result" in event ? event.tool_use_result : undefined;
+      for (const part of event.message.content) this.handlePart(part, parent, toolResult);
       return;
     }
 
@@ -92,7 +120,7 @@ export class ClaudeStreamParser {
     this.onEvent(parent ? { ...event, parent } : event);
   }
 
-  private handlePart(part: ContentPart, parent: string | undefined): void {
+  private handlePart(part: ContentPart, parent: string | undefined, toolResult: unknown): void {
     if (part.type === "text" && "text" in part) {
       this.emit({ kind: "message", text: part.text }, parent);
       return;
@@ -108,6 +136,7 @@ export class ClaudeStreamParser {
       } else if (commandTools.has(part.name)) {
         this.emit({ kind: "command", title: part.name, text: summary, ref }, parent);
       } else if (fileTools.has(part.name)) {
+        this.fileRefs.add(ref);
         this.emit({ kind: "file", title: part.name, text: summary, ref }, parent);
       } else {
         this.emit({ kind: "tool", title: describeToolName(part.name), text: summary, ref }, parent);
@@ -116,8 +145,13 @@ export class ClaudeStreamParser {
     }
 
     if ("tool_use_id" in part) {
-      const text = textOf(part.content);
-      this.emit({ kind: part.is_error ? "error" : "output", text, ref: part.tool_use_id }, parent);
+      const ref = part.tool_use_id;
+      const diff = !part.is_error && this.fileRefs.has(ref) ? diffOf(toolResult) : "";
+      if (diff) {
+        this.emit({ kind: "diff", text: diff, ref }, parent);
+        return;
+      }
+      this.emit({ kind: part.is_error ? "error" : "output", text: textOf(part.content), ref }, parent);
     }
   }
 }

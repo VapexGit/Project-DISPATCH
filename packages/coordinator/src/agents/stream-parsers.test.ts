@@ -33,6 +33,18 @@ describe("ClaudeStreamParser", () => {
       user([{ type: "tool_result", tool_use_id: "t3", content: [{ type: "text", text: "local Shop" }] }], "t2"),
       user([{ type: "tool_result", tool_use_id: "t2", content: [{ type: "text", text: "Found Shop.luau" }] }]),
       assistant([{ type: "tool_use", id: "t4", name: "Edit", input: { file_path: "C:\\game\\src\\Shop.luau" } }]),
+      {
+        ...user([{ type: "tool_result", tool_use_id: "t4", content: "The file has been updated successfully." }]),
+        tool_use_result: {
+          filePath: "C:\\game\\src\\Shop.luau",
+          structuredPatch: [{ oldStart: 3, oldLines: 3, newStart: 3, newLines: 3, lines: [" a", "-b", "+B", " c"] }],
+        },
+      },
+      assistant([{ type: "tool_use", id: "t6", name: "Write", input: { file_path: "C:\\game\\note.txt" } }]),
+      {
+        ...user([{ type: "tool_result", tool_use_id: "t6", content: "File created successfully." }]),
+        tool_use_result: { type: "create", filePath: "C:\\game\\note.txt", content: "hi\nthere\n", structuredPatch: [] },
+      },
       assistant([{ type: "tool_use", id: "t5", name: "mcp__coordinator__acquire_lock", input: { resource: "file:x" } }]),
       user([{ type: "tool_result", tool_use_id: "t5", content: "held", is_error: true }]),
       assistant([{ type: "text", text: "All done." }]),
@@ -50,6 +62,9 @@ describe("ClaudeStreamParser", () => {
       { kind: "output", text: "local Shop", ref: "t3", parent: "t2" },
       { kind: "output", text: "Found Shop.luau", ref: "t2" },
       { kind: "file", title: "Edit", text: "src/Shop.luau", ref: "t4" },
+      { kind: "diff", text: "@@ -3,3 +3,3 @@\n a\n-b\n+B\n c", ref: "t4" },
+      { kind: "file", title: "Write", text: "note.txt", ref: "t6" },
+      { kind: "diff", text: "@@ -0,0 +1,2 @@\n+hi\n+there", ref: "t6" },
       { kind: "tool", title: "coordinator.acquire_lock", text: '{"resource":"file:x"}', ref: "t5" },
       { kind: "error", text: "held", ref: "t5" },
       { kind: "message", text: "All done." },
@@ -90,7 +105,6 @@ describe("CodexStreamParser", () => {
       { kind: "output", text: "v22.20.0\r\n", ref: "1" },
       { kind: "command", title: "Shell", text: "bad", ref: "2" },
       { kind: "error", text: "exit 1\nboom", ref: "2" },
-      { kind: "file", title: "Add", text: "note.txt" },
       { kind: "tool", title: "blender.get_objects_summary", text: "", ref: "4" },
       { kind: "output", text: '{"ok":true}', ref: "4" },
       { kind: "error", text: "Reconnecting... 1/5" },
@@ -131,7 +145,7 @@ describe("CodexRolloutParser", () => {
 
   it("turns image generation in the rollout into an image event and its saved file", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexRolloutParser(since, onEvent);
+    const parser = new CodexRolloutParser(cwd, since, onEvent);
     const lines = [
       generated("2026-10-28T11:40:23.856Z", "old", { savedPath: "C:\\old.png", failure: null }),
       toolCall("2026-10-28T12:09:07.000Z", "call_skill", "text(await tools.exec_command({cmd:\"Get-Content image_gen/SKILL.md\"}))"),
@@ -153,11 +167,38 @@ describe("CodexRolloutParser", () => {
 
   it("opens an image event when only the finished image is seen", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexRolloutParser(since, onEvent);
+    const parser = new CodexRolloutParser(cwd, since, onEvent);
     parser.push(JSON.stringify(generated("2026-10-28T12:09:22.803Z", "exec-1", { savedPath: "C:\\a.png", failure: null })));
     expect(events).toEqual([
       { kind: "image", text: "Generating image", ref: "exec-1" },
       { kind: "output", text: "C:\\a.png", ref: "exec-1" },
+    ]);
+  });
+
+  it("turns file changes in the rollout into file events with their diffs", () => {
+    const { events, onEvent } = collect();
+    const parser = new CodexRolloutParser(cwd, since, onEvent);
+    const changed = (timestamp: string, changes: Record<string, unknown>) => ({
+      timestamp,
+      type: "event_msg",
+      payload: { type: "item_completed", item: { type: "FileChange", id: "exec-9", changes, status: "completed" } },
+    });
+
+    parser.push(JSON.stringify(changed("2026-10-28T11:00:00.000Z", { "C:\\game\\old.luau": { type: "add", content: "x\n" } })));
+    parser.push(
+      JSON.stringify(
+        changed("2026-10-28T12:09:30.000Z", {
+          "C:\\game\\src\\Shop.luau": { type: "update", unified_diff: "@@ -1,2 +1,2 @@\n-a\n+A\n b\n", move_path: null },
+          "C:\\game\\gone.luau": { type: "delete", content: "bye\r\n" },
+        }),
+      ),
+    );
+
+    expect(events).toEqual([
+      { kind: "file", title: "Update", text: "src/Shop.luau", ref: "exec-9:C:\\game\\src\\Shop.luau" },
+      { kind: "diff", text: "@@ -1,2 +1,2 @@\n-a\n+A\n b\n", ref: "exec-9:C:\\game\\src\\Shop.luau" },
+      { kind: "file", title: "Delete", text: "gone.luau", ref: "exec-9:C:\\game\\gone.luau" },
+      { kind: "diff", text: "@@ -1,1 +0,0 @@\n-bye", ref: "exec-9:C:\\game\\gone.luau" },
     ]);
   });
 });

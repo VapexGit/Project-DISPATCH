@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
 import type { Conversation } from "../conversations";
-import { eventLabel, firstLine, shortTiming } from "../format";
+import { eventLabel, firstLine, isOutput, shortTiming } from "../format";
 import { StatusIcon } from "./StatusIcon";
 import styles from "./Sidebar.module.css";
 
@@ -30,7 +30,7 @@ function subagentsOf(events: readonly TaskEvent[]): Subagent[] {
 }
 
 function currentAction(events: readonly TaskEvent[]): TaskEvent | undefined {
-  return events.findLast((event) => event.kind !== "status" && event.kind !== "output");
+  return events.findLast((event) => event.kind !== "status" && !isOutput(event));
 }
 
 export function AgentsView({ agents, conversations, tasks, eventsByTask, activeId, now, onOpenTask, onNewTask }: AgentsViewProps) {

@@ -61,7 +61,7 @@
   font-family: var(--body);
   font-size: 0.9rem;
   line-height: 1.6;
-  color: var(--ink);
+  color: var(--content);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

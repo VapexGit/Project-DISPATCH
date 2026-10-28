@@ -47,6 +47,10 @@ export function eventLabel(event: TaskEvent): string {
   return event.title ? `${event.title}(${firstLine(event.text, 120)})` : firstLine(event.text, 140);
 }
 
+export function isOutput(event: TaskEvent): boolean {
+  return event.kind === "output" || event.kind === "diff";
+}
+
 export function basename(path: string): string {
   return path.split("/").at(-1) ?? path;
 }
@@ -57,6 +61,7 @@ export const kindGlyphs: Readonly<Record<EventKind, string>> = {
   command: "$",
   tool: "⚙",
   file: "✎",
+  diff: "±",
   output: "⎿",
   agent: "◆",
   image: "▣",

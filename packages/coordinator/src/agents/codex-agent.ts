@@ -35,11 +35,11 @@ export class CodexAgent implements AgentAdapter {
   }
 
   async run(request: AgentRunRequest): Promise<string> {
-    const images = new CodexRolloutParser(new Date(), request.onEvent);
+    const rollout = new CodexRolloutParser(request.cwd, new Date(), request.onEvent);
     const followers: RolloutFollower[] = [];
     const parser = new CodexStreamParser(request.cwd, request.onEvent, (sessionId) => {
       request.onSession(sessionId);
-      const follower = new RolloutFollower(join(this.codexHome, "sessions"), sessionId, (line) => images.push(line));
+      const follower = new RolloutFollower(join(this.codexHome, "sessions"), sessionId, (line) => rollout.push(line));
       follower.start();
       followers.push(follower);
     });

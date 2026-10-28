@@ -1,0 +1,110 @@
+.output {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  margin-top: 2px;
+  color: var(--ink-faint);
+}
+
+.elbow {
+  padding-left: 4px;
+}
+
+.body {
+  min-width: 0;
+}
+
+.summary {
+  font-size: 0.72rem;
+}
+
+.added {
+  color: var(--ok);
+}
+
+.removed {
+  color: var(--fail);
+}
+
+.frame {
+  margin-top: 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  tab-size: 4;
+}
+
+.row td {
+  vertical-align: top;
+}
+
+.row[data-kind="add"] {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+
+.row[data-kind="remove"] {
+  background: color-mix(in srgb, var(--fail) 14%, transparent);
+}
+
+.number {
+  width: 1px;
+  padding: 0 6px;
+  text-align: right;
+  white-space: nowrap;
+  user-select: none;
+  color: var(--ink-faint);
+}
+
+.sign {
+  width: 1px;
+  padding: 0 6px 0 2px;
+  user-select: none;
+  color: var(--ink-faint);
+}
+
+.row[data-kind="add"] .sign {
+  color: var(--ok);
+}
+
+.row[data-kind="remove"] .sign {
+  color: var(--fail);
+}
+
+.code {
+  padding-right: 8px;
+  color: var(--content);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gap td {
+  padding: 1px 8px;
+  border-block: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+.more {
+  display: block;
+  width: 100%;
+  padding: 3px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  font: inherit;
+  font-size: 0.72rem;
+  text-align: left;
+  color: var(--ink-faint);
+}
+
+.more:hover {
+  color: var(--ink);
+}

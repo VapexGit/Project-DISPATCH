@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const eventKindSchema = z.enum(["status", "message", "command", "tool", "file", "output", "agent", "image", "error"]);
+export const eventKindSchema = z.enum(["status", "message", "command", "tool", "file", "diff", "output", "agent", "image", "error"]);
 
 export type EventKind = z.infer<typeof eventKindSchema>;
 
@@ -28,10 +28,11 @@ export type TaskEvent = z.infer<typeof taskEventSchema>;
 export type NewTaskEvent = Omit<TaskEvent, "id">;
 
 const maxEventText = 4000;
+const maxDiffText = 40000;
 
-export function clipEventText(text: string): string {
+export function clipEventText(text: string, max = maxEventText): string {
   const trimmed = text.trim();
-  return trimmed.length > maxEventText ? `${trimmed.slice(0, maxEventText)}…` : trimmed;
+  return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
 }
 
 export function toNewTaskEvent(taskId: string, at: string, event: AgentEvent): NewTaskEvent {
@@ -40,7 +41,7 @@ export function toNewTaskEvent(taskId: string, at: string, event: AgentEvent): N
     at,
     kind: event.kind,
     title: event.title ?? null,
-    text: clipEventText(event.text),
+    text: clipEventText(event.text, event.kind === "diff" ? maxDiffText : maxEventText),
     ref: event.ref ?? null,
     parent: event.parent ?? null,
   };
