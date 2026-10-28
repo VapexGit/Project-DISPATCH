@@ -1,31 +1,39 @@
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
+const bundledDashboard = fileURLToPath(new URL("../../dashboard/dist", import.meta.url));
+
 const environmentSchema = z.object({
-  COORDINATOR_PROJECT_DIR: z.string().min(1, "COORDINATOR_PROJECT_DIR must point at the project the agents work on"),
+  COORDINATOR_PROJECT_DIR: z.string().min(1).optional(),
   COORDINATOR_HOST: z.string().default("127.0.0.1"),
   COORDINATOR_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
   COORDINATOR_DB: z.string().default("data/coordinator.db"),
+  COORDINATOR_DASHBOARD_DIR: z.string().default(bundledDashboard),
   COORDINATOR_MAX_DEPTH: z.coerce.number().int().positive().default(2),
   COORDINATOR_TASK_TIMEOUT_MINUTES: z.coerce.number().positive().default(30),
 });
 
 export interface Config {
-  readonly projectDir: string;
+  readonly initialProjectDir: string | null;
   readonly host: string;
   readonly port: number;
   readonly databasePath: string;
+  readonly dashboardDir: string;
   readonly maxDepth: number;
   readonly taskTimeoutMs: number;
 }
 
 export function loadConfig(environment: NodeJS.ProcessEnv): Config {
-  const parsed = environmentSchema.parse(environment);
+  const result = environmentSchema.safeParse(environment);
+  if (!result.success) throw new Error(`Invalid configuration\n${z.prettifyError(result.error)}`);
+  const parsed = result.data;
   return {
-    projectDir: resolve(parsed.COORDINATOR_PROJECT_DIR),
+    initialProjectDir: parsed.COORDINATOR_PROJECT_DIR ? resolve(parsed.COORDINATOR_PROJECT_DIR) : null,
     host: parsed.COORDINATOR_HOST,
     port: parsed.COORDINATOR_PORT,
     databasePath: resolve(parsed.COORDINATOR_DB),
+    dashboardDir: resolve(parsed.COORDINATOR_DASHBOARD_DIR),
     maxDepth: parsed.COORDINATOR_MAX_DEPTH,
     taskTimeoutMs: parsed.COORDINATOR_TASK_TIMEOUT_MINUTES * 60_000,
   };

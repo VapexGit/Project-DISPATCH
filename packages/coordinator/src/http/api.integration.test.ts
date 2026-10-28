@@ -1,0 +1,143 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type Coordinator, FakeAgent, createCoordinator, createTestServer, untilAborted } from "../testing/fixtures.js";
+
+let server: Server;
+let baseUrl: string;
+let root: string;
+let projectDir: string;
+let otherProjectDir: string;
+let coordinator: Coordinator;
+
+async function post(path: string, body?: unknown): Promise<Response> {
+  return fetch(`${baseUrl}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? "" : JSON.stringify(body),
+  });
+}
+
+async function get(path: string): Promise<unknown> {
+  return (await fetch(`${baseUrl}${path}`)).json();
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), "dispatch-api-"));
+  projectDir = join(root, "game");
+  otherProjectDir = join(root, "other");
+  mkdirSync(projectDir);
+  mkdirSync(otherProjectDir);
+  writeFileSync(join(projectDir, "index.html"), "<h1>dashboard</h1>");
+  writeFileSync(join(projectDir, "app.js"), "console.log(1)");
+
+  coordinator = await createCoordinator(
+    [
+      new FakeAgent("claude", async (request) => {
+        request.onEvent({ kind: "message", text: "on it" });
+        return "claude result";
+      }),
+      new FakeAgent("codex", untilAborted),
+    ],
+    { projectDir },
+  );
+  server = createTestServer(coordinator, projectDir);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("REST API", () => {
+  it("reports status with the current project", async () => {
+    expect(await get("/api/status")).toMatchObject({ project: { path: projectDir, name: "game" }, agents: ["claude", "codex"] });
+  });
+
+  it("creates a task as the user and exposes its events", async () => {
+    const created = await post("/api/tasks", { agent: "claude", prompt: "  fix the shop  " });
+    expect(created.status).toBe(201);
+    const task = (await created.json()) as { id: string };
+    expect(task).toMatchObject({ requestedBy: "user", prompt: "fix the shop", projectDir });
+
+    await coordinator.tasks.drain();
+    expect(await get(`/api/tasks/${task.id}`)).toMatchObject({ status: "succeeded", result: "claude result" });
+
+    const events = (await get(`/api/tasks/${task.id}/events`)) as { text: string }[];
+    expect(events.map((event) => event.text)).toContain("on it");
+
+    const feed = (await get("/api/events")) as { taskId: string }[];
+    expect(feed.some((event) => event.taskId === task.id)).toBe(true);
+  });
+
+  it("cancels a running task", async () => {
+    const task = (await (await post("/api/tasks", { agent: "codex", prompt: "long job" })).json()) as { id: string };
+    expect((await post(`/api/tasks/${task.id}/cancel`)).status).toBe(200);
+    await coordinator.tasks.drain();
+    expect(await get(`/api/tasks/${task.id}`)).toMatchObject({ status: "failed", error: "Cancelled by the user" });
+  });
+
+  it("rejects invalid requests", async () => {
+    expect((await post("/api/tasks", { agent: "gemini", prompt: "x" })).status).toBe(400);
+    expect((await post("/api/tasks", { agent: "claude", prompt: "   " })).status).toBe(400);
+    expect((await fetch(`${baseUrl}/api/events?after=abc`)).status).toBe(400);
+    expect((await fetch(`${baseUrl}/api/tasks/missing`)).status).toBe(404);
+  });
+
+  it("lists and reads project files without leaving the project", async () => {
+    expect(await get("/api/files")).toEqual([
+      { name: "app.js", path: "app.js", type: "file" },
+      { name: "index.html", path: "index.html", type: "file" },
+    ]);
+    expect(await get("/api/file?path=app.js")).toMatchObject({ path: "app.js", content: "console.log(1)", binary: false });
+    expect((await fetch(`${baseUrl}/api/file?path=..%2Fother`)).status).toBe(400);
+    expect((await fetch(`${baseUrl}/api/file?path=missing.txt`)).status).toBe(404);
+    expect((await fetch(`${baseUrl}/api/files?path=app.js`)).status).toBe(404);
+  });
+
+  it("opens, creates, lists, forgets and closes projects", async () => {
+    expect((await post("/api/projects/open", { path: otherProjectDir })).status).toBe(200);
+    expect(await get("/api/tasks")).toEqual([]);
+
+    const created = await post("/api/projects/create", { parent: root, name: "Brand New" });
+    expect(created.status).toBe(200);
+    expect(existsSync(join(root, "Brand New"))).toBe(true);
+    expect((await post("/api/projects/create", { parent: root, name: "Brand New" })).status).toBe(400);
+    expect((await post("/api/projects/create", { parent: root, name: "bad/name" })).status).toBe(400);
+
+    const recent = (await get("/api/projects")) as { name: string }[];
+    expect(recent.map((project) => project.name)).toEqual(["Brand New", "other", "game"]);
+
+    const afterForget = (await (await post("/api/projects/forget", { path: otherProjectDir })).json()) as { name: string }[];
+    expect(afterForget.map((project) => project.name)).toEqual(["Brand New", "game"]);
+
+    expect((await post("/api/projects/open", { path: join(root, "nope") })).status).toBe(404);
+
+    await post("/api/projects/close");
+    expect(await get("/api/status")).toMatchObject({ project: null });
+    expect((await fetch(`${baseUrl}/api/files`)).status).toBe(400);
+    expect((await post("/api/tasks", { agent: "claude", prompt: "x" })).status).toBe(400);
+
+    await post("/api/projects/open", { path: projectDir });
+    expect(((await get("/api/tasks")) as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it("scans capabilities and builds the workflow briefing", async () => {
+    const snapshot = (await (await post("/api/capabilities/refresh")).json()) as { agents: Record<string, unknown> };
+    expect(Object.keys(snapshot.agents)).toEqual(["claude", "codex"]);
+    const { text } = (await get("/api/briefing")) as { text: string };
+    expect(text).toContain(`Project folder: ${projectDir}`);
+    expect(text).toContain("claude-tools (Connected)");
+  });
+
+  it("serves the dashboard with an index fallback and no path traversal", async () => {
+    expect(await (await fetch(`${baseUrl}/app.js`)).text()).toBe("console.log(1)");
+    expect(await (await fetch(`${baseUrl}/settings`)).text()).toBe("<h1>dashboard</h1>");
+    expect(await (await fetch(`${baseUrl}/..%2f..%2fpackage.json`)).text()).toBe("<h1>dashboard</h1>");
+  });
+});

@@ -6,9 +6,11 @@ import { type ToolServices, registerTools } from "./tools.js";
 
 export type McpHandler = (request: IncomingMessage, response: ServerResponse, caller: Caller) => Promise<void>;
 
-export function createMcpHandler(services: ToolServices): McpHandler {
+export type InstructionsFor = (caller: Caller) => string;
+
+export function createMcpHandler(services: ToolServices, instructionsFor: InstructionsFor): McpHandler {
   return async (request, response, caller) => {
-    const server = new McpServer({ name: "coordinator", version: "0.1.0" });
+    const server = new McpServer({ name: "coordinator", version: "0.1.0" }, { instructions: instructionsFor(caller) });
     registerTools(server, services, caller);
     const transport = new StreamableHTTPServerTransport();
     response.on("close", () => {

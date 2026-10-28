@@ -1,0 +1,28 @@
+.handle {
+  flex: none;
+  position: relative;
+  z-index: 5;
+  background: var(--line);
+  transition: background 0.15s;
+}
+
+.handle[data-axis="x"] {
+  width: 1px;
+  cursor: col-resize;
+}
+
+.handle[data-axis="y"] {
+  height: 1px;
+  cursor: row-resize;
+}
+
+.handle::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+
+.handle:hover,
+.handle:active {
+  background: var(--ink-dim);
+}

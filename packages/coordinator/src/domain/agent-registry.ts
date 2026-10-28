@@ -19,4 +19,8 @@ export class AgentRegistry {
   ids(): AgentIds {
     return [...this.adapters.keys()] as AgentIds;
   }
+
+  all(): AgentAdapter[] {
+    return [...this.adapters.values()];
+  }
 }

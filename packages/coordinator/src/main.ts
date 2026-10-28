@@ -2,25 +2,38 @@ import { ClaudeAgent } from "./agents/claude-agent.js";
 import { CodexAgent } from "./agents/codex-agent.js";
 import { loadConfig } from "./config.js";
 import { AgentRegistry } from "./domain/agent-registry.js";
+import { buildBriefing } from "./domain/briefing.js";
+import type { Caller } from "./domain/caller.js";
 import { createHttpServer } from "./http/server.js";
+import { createStaticHandler } from "./http/static.js";
 import { createLogger } from "./logger.js";
 import { createMcpHandler } from "./mcp/handler.js";
+import { CapabilityService } from "./services/capability-service.js";
 import { LockService } from "./services/lock-service.js";
+import { ProjectService } from "./services/project-service.js";
 import { TaskService } from "./services/task-service.js";
 import { openDatabase } from "./store/database.js";
 import { SqliteLockRepository } from "./store/sqlite-lock-repository.js";
+import { SqliteProjectRepository } from "./store/sqlite-project-repository.js";
+import { SqliteTaskEventRepository } from "./store/sqlite-task-event-repository.js";
 import { SqliteTaskRepository } from "./store/sqlite-task-repository.js";
 
 const config = loadConfig(process.env);
 const logger = createLogger("coordinator");
 const database = openDatabase(config.databasePath);
 const agents = new AgentRegistry([new ClaudeAgent(), new CodexAgent()]);
+const projects = new ProjectService(new SqliteProjectRepository(database));
+const capabilities = new CapabilityService(agents, logger);
+const briefing = (projectDir: string | null): string =>
+  buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current() });
 
 const tasks = new TaskService(
   new SqliteTaskRepository(database),
+  new SqliteTaskEventRepository(database),
   agents,
+  projects,
+  { forProject: briefing },
   {
-    projectDir: config.projectDir,
     coordinatorUrl: `http://${config.host}:${config.port}`,
     maxDepth: config.maxDepth,
     taskTimeoutMs: config.taskTimeoutMs,
@@ -28,15 +41,23 @@ const tasks = new TaskService(
   logger,
 );
 const locks = new LockService(new SqliteLockRepository(database));
+const briefingFor = (caller: Caller): string => briefing(tasks.projectDirFor(caller));
 
 const interrupted = tasks.recoverInterrupted();
 if (interrupted > 0) logger.info("marked interrupted tasks as failed", { count: interrupted });
+if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
-const server = createHttpServer({ tasks, handleMcp: createMcpHandler({ agents, tasks, locks }), logger });
+const server = createHttpServer({
+  api: { agents, tasks, projects, capabilities, briefing },
+  handleMcp: createMcpHandler({ agents, tasks, locks, briefingFor }, briefingFor),
+  serveStatic: createStaticHandler(config.dashboardDir),
+  logger,
+});
 
 server.listen(config.port, config.host, () => {
-  logger.info("listening", { url: `http://${config.host}:${config.port}`, projectDir: config.projectDir });
+  logger.info("listening", { dashboard: `http://${config.host}:${config.port}`, project: projects.currentPath() });
   tasks.resumeQueued();
+  void capabilities.refresh();
 });
 
 const shutdown = (): void => {

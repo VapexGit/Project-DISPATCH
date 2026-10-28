@@ -1,0 +1,116 @@
+:root,
+[data-theme="dispatch"] {
+  --bg: #0d0c0a;
+  --chrome: #080706;
+  --panel: #15130f;
+  --panel-raised: #1d1a15;
+  --line: #2a261f;
+  --line-strong: #3f382d;
+  --ink: #ede6d6;
+  --ink-dim: #a39a87;
+  --ink-faint: #6a6254;
+  --claude: #e8875c;
+  --codex: #57d3c2;
+  --ok: #a7d86f;
+  --fail: #ff6a55;
+  --display: "Big Shoulders Display", "Arial Narrow", sans-serif;
+  --body: "Instrument Sans", "Segoe UI", sans-serif;
+  --mono: "Martian Mono", Consolas, monospace;
+  --display-weight: 800;
+  --display-case: uppercase;
+  --display-tracking: 0.03em;
+  --grain: 0.07;
+  --backdrop: radial-gradient(1200px 600px at 85% -10%, rgb(232 135 92 / 0.1), transparent 60%),
+    radial-gradient(900px 500px at 0% 110%, rgb(87 211 194 / 0.07), transparent 60%);
+  color-scheme: dark;
+}
+
+[data-theme="paper"] {
+  --bg: #efe8d8;
+  --chrome: #e3dac6;
+  --panel: #f7f2e6;
+  --panel-raised: #fffaf0;
+  --line: #d9cfba;
+  --line-strong: #b9ab8f;
+  --ink: #1f1a12;
+  --ink-dim: #5f5643;
+  --ink-faint: #998d75;
+  --claude: #b4532a;
+  --codex: #11756b;
+  --ok: #4d7a1f;
+  --fail: #b8321f;
+  --display: "Fraunces", Georgia, serif;
+  --display-weight: 800;
+  --display-case: none;
+  --display-tracking: -0.01em;
+  --grain: 0.12;
+  --backdrop: repeating-linear-gradient(0deg, transparent 0 31px, rgb(31 26 18 / 0.05) 31px 32px);
+  color-scheme: light;
+}
+
+[data-theme="phosphor"] {
+  --bg: #050805;
+  --chrome: #020402;
+  --panel: #0a100a;
+  --panel-raised: #0f170f;
+  --line: #173117;
+  --line-strong: #245024;
+  --ink: #b7ffb0;
+  --ink-dim: #6fcf6a;
+  --ink-faint: #3c7a39;
+  --claude: #ffb454;
+  --codex: #5cf2ff;
+  --ok: #7dff6a;
+  --fail: #ff5f56;
+  --display: "VT323", monospace;
+  --body: "Martian Mono", monospace;
+  --display-weight: 400;
+  --display-case: uppercase;
+  --display-tracking: 0.04em;
+  --grain: 0.1;
+  --backdrop: repeating-linear-gradient(0deg, rgb(0 0 0 / 0.25) 0 1px, transparent 1px 3px);
+  color-scheme: dark;
+}
+
+[data-theme="midnight"] {
+  --bg: #0a0e1a;
+  --chrome: #060912;
+  --panel: #10162a;
+  --panel-raised: #161e38;
+  --line: #222c4d;
+  --line-strong: #34416c;
+  --ink: #e4e9ff;
+  --ink-dim: #9aa5cc;
+  --ink-faint: #5d6890;
+  --claude: #ff9b71;
+  --codex: #7cc4ff;
+  --ok: #8be3a5;
+  --fail: #ff6f8e;
+  --display: "Unbounded", sans-serif;
+  --display-weight: 700;
+  --display-case: none;
+  --display-tracking: -0.02em;
+  --grain: 0.05;
+  --backdrop: radial-gradient(1000px 700px at 100% 0%, rgb(124 196 255 / 0.12), transparent 60%),
+    radial-gradient(800px 600px at 0% 100%, rgb(255 155 113 / 0.08), transparent 60%);
+  color-scheme: dark;
+}
+
+[data-theme="contrast"] {
+  --bg: #000000;
+  --chrome: #000000;
+  --panel: #000000;
+  --panel-raised: #0b0b0b;
+  --line: #ffffff;
+  --line-strong: #ffffff;
+  --ink: #ffffff;
+  --ink-dim: #e6e6e6;
+  --ink-faint: #bdbdbd;
+  --claude: #ffa36b;
+  --codex: #3ff0ff;
+  --ok: #7dff5c;
+  --fail: #ff4d4d;
+  --grain: 0;
+  --backdrop: none;
+  color-scheme: dark;
+}

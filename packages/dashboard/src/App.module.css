@@ -1,0 +1,53 @@
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--backdrop), var(--bg);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.sidebar {
+  flex: none;
+  min-width: 0;
+  background: var(--panel);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+}
+
+.panel {
+  flex: none;
+  min-height: 0;
+}
+
+.missing {
+  padding: 48px;
+  text-align: center;
+  color: var(--ink-faint);
+}
+
+.boot {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--ink-faint);
+  background: var(--backdrop), var(--bg);
+}

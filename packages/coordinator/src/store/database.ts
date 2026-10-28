@@ -9,6 +9,7 @@ const schema = `
     prompt TEXT NOT NULL,
     requested_by TEXT NOT NULL,
     parent_id TEXT REFERENCES tasks(id),
+    project_dir TEXT,
     depth INTEGER NOT NULL,
     status TEXT NOT NULL,
     result TEXT,
@@ -18,19 +19,53 @@ const schema = `
     finished_at TEXT
   );
   CREATE INDEX IF NOT EXISTS tasks_agent_status ON tasks (agent, status, created_at);
+  CREATE TABLE IF NOT EXISTS task_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL REFERENCES tasks(id),
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT,
+    text TEXT NOT NULL,
+    ref TEXT,
+    parent TEXT
+  );
+  CREATE INDEX IF NOT EXISTS task_events_task ON task_events (task_id, id);
   CREATE TABLE IF NOT EXISTS locks (
     resource TEXT PRIMARY KEY,
     holder TEXT NOT NULL,
     expires_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS projects (
+    path TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    last_opened_at TEXT NOT NULL
+  );
 `;
 
+const addedColumns: Readonly<Record<string, readonly string[]>> = {
+  tasks: ["project_dir"],
+  task_events: ["title", "ref", "parent"],
+};
+
+const indexesOnAddedColumns = "CREATE INDEX IF NOT EXISTS tasks_project ON tasks (project_dir, created_at)";
+
 export const inMemoryDatabase = ":memory:";
+
+function addMissingColumns(database: DatabaseSync): void {
+  for (const [table, columns] of Object.entries(addedColumns)) {
+    const existing = new Set(database.prepare(`PRAGMA table_info(${table})`).all().map((row) => row["name"]));
+    for (const column of columns) {
+      if (!existing.has(column)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+    }
+  }
+  database.exec(indexesOnAddedColumns);
+}
 
 export function openDatabase(path: string): DatabaseSync {
   if (path !== inMemoryDatabase) mkdirSync(dirname(path), { recursive: true });
   const database = new DatabaseSync(path);
   database.exec("PRAGMA journal_mode = WAL");
   database.exec(schema);
+  addMissingColumns(database);
   return database;
 }

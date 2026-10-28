@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { parseClaudeMcpList } from "./claude-agent.js";
+import { parseCodexMcpList } from "./codex-agent.js";
+
+describe("MCP list parsing", () => {
+  it("reads claude mcp list output", () => {
+    const lines = [
+      "Checking MCP server health…",
+      "claude.ai Gmail: https://gmailmcp.googleapis.com/mcp/v1 - √ Connected",
+      "Roblox_Studio: cmd.exe /c %LOCALAPPDATA%\\Roblox\\mcp.bat - √ Connected",
+      "blender: C:/Tools/blender-mcp.exe  - √ Connected",
+      "coordinator: http://127.0.0.1:4100/mcp/claude (HTTP) - ✗ Failed to connect",
+    ];
+    expect(parseClaudeMcpList(lines)).toEqual([
+      { name: "claude.ai Gmail", status: "Connected" },
+      { name: "Roblox_Studio", status: "Connected" },
+      { name: "blender", status: "Connected" },
+      { name: "coordinator", status: "Failed to connect" },
+    ]);
+  });
+
+  it("reads codex mcp list output", () => {
+    const lines = [
+      "Name           Command   Args   Env   Cwd   Status    Auth",
+      "roblox_studio  cmd.exe   /c     -     -     enabled   Unsupported",
+      "codex_app      cmd.exe   /d     X=*   C:/x  disabled  Unsupported",
+      "",
+      "Name         Url                              Bearer Token Env Var  Status   Auth",
+      "coordinator  http://127.0.0.1:4100/mcp/codex  -                     enabled  Unknown",
+    ];
+    expect(parseCodexMcpList(lines)).toEqual([
+      { name: "roblox_studio", status: "enabled" },
+      { name: "codex_app", status: "disabled" },
+      { name: "coordinator", status: "enabled" },
+    ]);
+  });
+});

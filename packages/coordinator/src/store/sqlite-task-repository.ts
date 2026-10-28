@@ -11,6 +11,7 @@ function toRow(task: Task): Record<string, string | number | null> {
     prompt: task.prompt,
     requested_by: task.requestedBy,
     parent_id: task.parentId,
+    project_dir: task.projectDir,
     depth: task.depth,
     status: task.status,
     result: task.result,
@@ -28,6 +29,7 @@ function toTask(row: Row): Task {
     prompt: row["prompt"],
     requestedBy: row["requested_by"],
     parentId: row["parent_id"],
+    projectDir: row["project_dir"] ?? null,
     depth: row["depth"],
     status: row["status"],
     result: row["result"],
@@ -48,8 +50,8 @@ export class SqliteTaskRepository implements TaskRepository {
 
   constructor(database: DatabaseSync) {
     this.insertStatement = database.prepare(`
-      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, depth, status, result, error, created_at, started_at, finished_at)
-      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
+      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, project_dir, depth, status, result, error, created_at, started_at, finished_at)
+      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :project_dir, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
     `);
     this.saveStatement = database.prepare(`
       UPDATE tasks SET status = :status, result = :result, error = :error, started_at = :started_at, finished_at = :finished_at
@@ -57,7 +59,8 @@ export class SqliteTaskRepository implements TaskRepository {
     `);
     this.findStatement = database.prepare("SELECT * FROM tasks WHERE id = ?");
     this.listStatement = database.prepare(`
-      SELECT * FROM tasks WHERE (:status IS NULL OR status = :status)
+      SELECT * FROM tasks
+      WHERE (:status IS NULL OR status = :status) AND (:project_dir IS NULL OR project_dir = :project_dir)
       ORDER BY created_at DESC, rowid DESC LIMIT :limit
     `);
     this.nextQueuedStatement = database.prepare(`
@@ -91,7 +94,7 @@ export class SqliteTaskRepository implements TaskRepository {
 
   list(filter: TaskFilter): Task[] {
     return this.listStatement
-      .all({ status: filter.status ?? null, limit: filter.limit })
+      .all({ status: filter.status ?? null, project_dir: filter.projectDir ?? null, limit: filter.limit })
       .map(toTask);
   }
 

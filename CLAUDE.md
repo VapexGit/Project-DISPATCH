@@ -4,7 +4,7 @@ These are the core rules for every agent working in this repository. `CLAUDE.md`
 
 ## The project
 
-This is a local workspace where Claude Code and OpenAI Codex work on the same Roblox projects, share MCP tools and delegate tasks to each other. Both run on the user's existing subscriptions, with no API keys. The models run in the cloud; the coordinator, the dashboard and the MCP tools run on this machine.
+This is Dispatch, a local desktop workspace where Claude Code and OpenAI Codex work on the same Roblox projects, share MCP tools and delegate tasks to each other. Both run on the user's existing subscriptions, with no API keys. The models run in the cloud; the coordinator, the app and the MCP tools run on this machine.
 
 ## Docs
 
@@ -17,7 +17,9 @@ This is a local workspace where Claude Code and OpenAI Codex work on the same Ro
 | [docs/platform.md](docs/platform.md) | Verified facts about subscriptions, CLIs and MCP servers |
 | [docs/architecture.md](docs/architecture.md) | How the coordinator, the agents and the shared tools fit together |
 | [docs/roadmap.md](docs/roadmap.md) | Build phases, their checks and current status |
-| [docs/coordinator.md](docs/coordinator.md) | The coordinator package: running it, config, connecting agents |
+| [docs/coordinator.md](docs/coordinator.md) | The coordinator package: running it, config, API, projects, the workflow briefing |
+| [docs/dashboard.md](docs/dashboard.md) | The dashboard UI: layout, views, themes, settings, shortcuts |
+| [docs/desktop.md](docs/desktop.md) | The Electron app: how it starts and stops the coordinator |
 | [docs/agent-docs-sync.md](docs/agent-docs-sync.md) | How `CLAUDE.md` and `AGENTS.md` stay identical |
 
 ## Working alongside the other agent

@@ -1,0 +1,123 @@
+import { z } from "zod";
+
+export const taskSchema = z.object({
+  id: z.string(),
+  agent: z.string(),
+  prompt: z.string(),
+  requestedBy: z.string(),
+  parentId: z.string().nullable(),
+  depth: z.number(),
+  status: z.enum(["queued", "running", "succeeded", "failed"]),
+  result: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+
+export type Task = z.infer<typeof taskSchema>;
+
+export type TaskStatus = Task["status"];
+
+export const taskEventSchema = z.object({
+  id: z.number(),
+  taskId: z.string(),
+  at: z.string(),
+  kind: z.enum(["status", "message", "command", "tool", "file", "output", "agent", "error"]),
+  title: z.string().nullable(),
+  text: z.string(),
+  ref: z.string().nullable(),
+  parent: z.string().nullable(),
+});
+
+export type TaskEvent = z.infer<typeof taskEventSchema>;
+
+export type EventKind = TaskEvent["kind"];
+
+const projectSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  lastOpenedAt: z.string(),
+});
+
+export type Project = z.infer<typeof projectSchema>;
+
+const statusSchema = z.object({
+  project: projectSchema.nullable(),
+  agents: z.array(z.string()).min(1),
+});
+
+const capabilityReportSchema = z.object({
+  mcpServers: z.array(z.object({ name: z.string(), status: z.string() })),
+  skills: z.array(z.string()),
+  error: z.string().nullable(),
+});
+
+export type CapabilityReport = z.infer<typeof capabilityReportSchema>;
+
+const capabilitySnapshotSchema = z.object({
+  scannedAt: z.string().nullable(),
+  scanning: z.boolean(),
+  agents: z.record(z.string(), capabilityReportSchema),
+});
+
+export type CapabilitySnapshot = z.infer<typeof capabilitySnapshotSchema>;
+
+export type CoordinatorStatus = z.infer<typeof statusSchema>;
+
+const fileEntrySchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  type: z.enum(["dir", "file"]),
+});
+
+export type FileEntry = z.infer<typeof fileEntrySchema>;
+
+const fileContentSchema = z.object({
+  path: z.string(),
+  size: z.number(),
+  content: z.string().nullable(),
+  binary: z.boolean(),
+  truncated: z.boolean(),
+});
+
+export type FileContent = z.infer<typeof fileContentSchema>;
+
+const errorSchema = z.object({ error: z.string() });
+
+async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  const body: unknown = await response.json();
+  if (!response.ok) throw new Error(errorSchema.safeParse(body).data?.error ?? `Request failed (${response.status})`);
+  return schema.parse(body);
+}
+
+function post<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+  return request(path, schema, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+}
+
+const query = (path: string) => encodeURIComponent(path);
+
+export const api = {
+  status: () => request("/api/status", statusSchema),
+  tasks: () => request("/api/tasks", z.array(taskSchema)),
+  events: (after: number | null) =>
+    request(after === null ? "/api/events" : `/api/events?after=${after}`, z.array(taskEventSchema)),
+  taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
+  createTask: (agent: string, prompt: string) => post("/api/tasks", taskSchema, { agent, prompt }),
+  cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
+  files: (path: string) => request(`/api/files?path=${query(path)}`, z.array(fileEntrySchema)),
+  file: (path: string) => request(`/api/file?path=${query(path)}`, fileContentSchema),
+  projects: () => request("/api/projects", z.array(projectSchema)),
+  openProject: (path: string) => post("/api/projects/open", projectSchema, { path }),
+  createProject: (parent: string, name: string) => post("/api/projects/create", projectSchema, { parent, name }),
+  closeProject: () => post("/api/projects/close", z.object({ project: z.null() })),
+  forgetProject: (path: string) => post("/api/projects/forget", z.array(projectSchema), { path }),
+  capabilities: () => request("/api/capabilities", capabilitySnapshotSchema),
+  refreshCapabilities: () => post("/api/capabilities/refresh", capabilitySnapshotSchema),
+  briefing: () => request("/api/briefing", z.object({ text: z.string() })),
+};

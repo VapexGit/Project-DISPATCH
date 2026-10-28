@@ -1,0 +1,71 @@
+.bar {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 24px;
+  border-top: 1px solid var(--line);
+  background: var(--chrome);
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--ink-dim);
+  overflow: hidden;
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+}
+
+button.item:not(:disabled):hover {
+  background: var(--panel-raised);
+  color: var(--ink);
+}
+
+button.item:disabled {
+  cursor: default;
+}
+
+.item[data-strong="true"] {
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+  color: var(--ok);
+}
+
+.bar[data-online="false"] .item[data-strong="true"] {
+  background: color-mix(in srgb, var(--fail) 22%, transparent);
+  color: var(--fail);
+}
+
+.signal {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.agentDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+
+.item[data-working="true"] {
+  color: var(--lane);
+}
+
+.item[data-working="true"] .agentDot {
+  background: var(--lane);
+  box-shadow: 0 0 6px var(--lane);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.grow {
+  flex: 1;
+}

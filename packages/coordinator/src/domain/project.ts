@@ -1,0 +1,16 @@
+import { z } from "zod";
+
+export const projectSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  lastOpenedAt: z.string(),
+});
+
+export type Project = z.infer<typeof projectSchema>;
+
+const invalidNameCharacters = /[<>:"/\\|?*\u0000-\u001f]/;
+
+export function isValidFolderName(name: string): boolean {
+  const trimmed = name.trim();
+  return trimmed.length > 0 && trimmed.length <= 120 && trimmed !== "." && trimmed !== ".." && !invalidNameCharacters.test(trimmed);
+}

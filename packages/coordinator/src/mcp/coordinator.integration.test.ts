@@ -1,11 +1,9 @@
-import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createHttpServer } from "../http/server.js";
-import { FakeAgent, createCoordinator, silentLogger } from "../testing/fixtures.js";
-import { createMcpHandler } from "./handler.js";
+import { type Coordinator, FakeAgent, createCoordinator, createTestServer } from "../testing/fixtures.js";
 
 interface ToolText {
   isError?: boolean;
@@ -14,7 +12,7 @@ interface ToolText {
 
 let server: Server;
 let baseUrl: string;
-const coordinator = createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", async () => "codex says hi")]);
+let coordinator: Coordinator;
 
 async function connect(path: string): Promise<Client> {
   const client = new Client({ name: "test", version: "0.0.0" });
@@ -22,7 +20,7 @@ async function connect(path: string): Promise<Client> {
   return client;
 }
 
-async function call(client: Client, name: string, args: Record<string, unknown>): Promise<ToolText> {
+async function call(client: Client, name: string, args: Record<string, unknown> = {}): Promise<ToolText> {
   return (await client.callTool({ name, arguments: args })) as ToolText;
 }
 
@@ -31,8 +29,9 @@ function json(result: ToolText): unknown {
 }
 
 beforeAll(async () => {
-  const { agents, tasks, locks } = coordinator;
-  server = createHttpServer({ tasks, handleMcp: createMcpHandler({ agents, tasks, locks }), logger: silentLogger });
+  coordinator = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", async () => "codex says hi")]);
+  await coordinator.capabilities.refresh();
+  server = createTestServer(coordinator, "missing-dashboard");
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -43,16 +42,20 @@ afterAll(async () => {
 });
 
 describe("coordinator over MCP", () => {
-  it("exposes the five tools", async () => {
+  it("exposes the six tools and the workflow briefing as server instructions", async () => {
     const client = await connect("/mcp/claude");
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "acquire_lock",
       "delegate_task",
       "get_task_result",
+      "get_workflow",
       "list_tasks",
       "release_lock",
     ]);
+    expect(client.getInstructions()).toContain("# Dispatch workflow");
+    expect(client.getInstructions()).toContain("codex-tools (Connected)");
+    expect((await call(client, "get_workflow")).content[0]?.text).toContain("acquire_lock");
     await client.close();
   });
 

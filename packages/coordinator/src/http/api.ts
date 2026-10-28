@@ -1,0 +1,110 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import type { AgentRegistry } from "../domain/agent-registry.js";
+import type { Caller } from "../domain/caller.js";
+import { InvalidRequestError, NotFoundError } from "../domain/errors.js";
+import type { CapabilityService } from "../services/capability-service.js";
+import type { ProjectService } from "../services/project-service.js";
+import type { TaskService } from "../services/task-service.js";
+import { sendJson } from "./respond.js";
+
+export interface ApiDependencies {
+  readonly agents: AgentRegistry;
+  readonly tasks: TaskService;
+  readonly projects: ProjectService;
+  readonly capabilities: CapabilityService;
+  readonly briefing: (projectDir: string | null) => string;
+}
+
+const userCaller: Caller = { agent: "user", taskId: null };
+const maxBodyBytes = 1_000_000;
+const taskListLimit = 100;
+const recentProjectLimit = 8;
+const eventPageLimit = 500;
+const taskPath = /^\/tasks\/([^/]+)(\/events|\/cancel)?$/;
+const afterSchema = z.coerce.number().int().min(0);
+const pathBody = z.object({ path: z.string().min(1) });
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > maxBodyBytes) throw new InvalidRequestError("Request body is too large");
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new InvalidRequestError("Request body must be JSON");
+  }
+}
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new InvalidRequestError(z.prettifyError(result.error));
+  return result.data;
+}
+
+type Route = (request: IncomingMessage, url: URL, deps: ApiDependencies) => Promise<unknown> | unknown;
+
+const routes: Readonly<Record<string, Route>> = {
+  "GET /status": (_request, _url, deps) => ({ project: deps.projects.currentProject(), agents: deps.agents.ids() }),
+  "GET /projects": (_request, _url, deps) => deps.projects.recent(recentProjectLimit),
+  "POST /projects/open": async (request, _url, deps) => deps.projects.open(parse(pathBody, await readJson(request)).path),
+  "POST /projects/create": async (request, _url, deps) => {
+    const body = parse(z.object({ parent: z.string().min(1), name: z.string().min(1) }), await readJson(request));
+    return deps.projects.create(body.parent, body.name);
+  },
+  "POST /projects/close": (_request, _url, deps) => {
+    deps.projects.close();
+    return { project: null };
+  },
+  "POST /projects/forget": async (request, _url, deps) => {
+    deps.projects.forget(parse(pathBody, await readJson(request)).path);
+    return deps.projects.recent(recentProjectLimit);
+  },
+  "GET /capabilities": (_request, _url, deps) => deps.capabilities.current(),
+  "POST /capabilities/refresh": (_request, _url, deps) => deps.capabilities.refresh(),
+  "GET /briefing": (_request, _url, deps) => ({ text: deps.briefing(deps.projects.currentPath()) }),
+  "GET /files": (_request, url, deps) => deps.projects.files().list(url.searchParams.get("path") ?? ""),
+  "GET /file": (_request, url, deps) => deps.projects.files().read(parse(z.string().min(1), url.searchParams.get("path"))),
+  "GET /events": (_request, url, deps) => {
+    const after = url.searchParams.get("after");
+    return deps.tasks.eventsAfter(after === null ? null : parse(afterSchema, after), eventPageLimit);
+  },
+  "GET /tasks": (_request, _url, deps) => {
+    const projectDir = deps.projects.currentPath();
+    return projectDir ? deps.tasks.list({ limit: taskListLimit, projectDir }) : [];
+  },
+  "POST /tasks": async (request, _url, deps) => {
+    const body = parse(
+      z.object({ agent: z.enum(deps.agents.ids()), prompt: z.string().trim().min(1) }),
+      await readJson(request),
+    );
+    return deps.tasks.delegate(userCaller, body.agent, body.prompt);
+  },
+};
+
+function taskRoute(request: IncomingMessage, path: string, deps: ApiDependencies): unknown {
+  const [, encodedId, action] = taskPath.exec(path) ?? [];
+  if (!encodedId) return undefined;
+  const taskId = decodeURIComponent(encodedId);
+  if (request.method === "GET" && !action) return deps.tasks.get(taskId);
+  if (request.method === "GET" && action === "/events") return deps.tasks.eventsFor(taskId);
+  if (request.method === "POST" && action === "/cancel") return deps.tasks.cancel(taskId);
+  return undefined;
+}
+
+export async function handleApi(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  deps: ApiDependencies,
+): Promise<void> {
+  const path = url.pathname.slice("/api".length);
+  const route = routes[`${request.method} ${path}`];
+  const result = route ? await route(request, url, deps) : taskRoute(request, path, deps);
+  if (result === undefined) throw new NotFoundError(`No API route for ${request.method} /api${path}`);
+  sendJson(response, request.method === "POST" && path === "/tasks" ? 201 : 200, result);
+}

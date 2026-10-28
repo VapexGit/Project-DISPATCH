@@ -1,0 +1,47 @@
+import { z } from "zod";
+
+export const eventKindSchema = z.enum(["status", "message", "command", "tool", "file", "output", "agent", "error"]);
+
+export type EventKind = z.infer<typeof eventKindSchema>;
+
+export interface AgentEvent {
+  readonly kind: EventKind;
+  readonly text: string;
+  readonly title?: string;
+  readonly ref?: string;
+  readonly parent?: string;
+}
+
+export const taskEventSchema = z.object({
+  id: z.number().int(),
+  taskId: z.string(),
+  at: z.string(),
+  kind: eventKindSchema,
+  title: z.string().nullable(),
+  text: z.string(),
+  ref: z.string().nullable(),
+  parent: z.string().nullable(),
+});
+
+export type TaskEvent = z.infer<typeof taskEventSchema>;
+
+export type NewTaskEvent = Omit<TaskEvent, "id">;
+
+const maxEventText = 4000;
+
+export function clipEventText(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.length > maxEventText ? `${trimmed.slice(0, maxEventText)}…` : trimmed;
+}
+
+export function toNewTaskEvent(taskId: string, at: string, event: AgentEvent): NewTaskEvent {
+  return {
+    taskId,
+    at,
+    kind: event.kind,
+    title: event.title ?? null,
+    text: clipEventText(event.text),
+    ref: event.ref ?? null,
+    parent: event.parent ?? null,
+  };
+}

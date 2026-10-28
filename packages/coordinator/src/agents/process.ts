@@ -4,12 +4,12 @@ export interface ProcessOptions {
   readonly cwd: string;
   readonly stdin: string;
   readonly signal: AbortSignal;
+  readonly onLine: (line: string) => void;
   readonly env?: NodeJS.ProcessEnv;
 }
 
 export interface ProcessResult {
   readonly exitCode: number | null;
-  readonly stdout: string;
   readonly stderr: string;
 }
 
@@ -29,6 +29,26 @@ function terminate(child: ChildProcess): void {
   }
 }
 
+function splitLines(onLine: (line: string) => void): { push(chunk: string): void; flush(): void } {
+  let buffer = "";
+  const emit = (line: string): void => {
+    const trimmed = line.replace(/\r$/, "");
+    if (trimmed) onLine(trimmed);
+  };
+  return {
+    push(chunk) {
+      buffer += chunk;
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      lines.forEach(emit);
+    },
+    flush() {
+      emit(buffer);
+      buffer = "";
+    },
+  };
+}
+
 export function runProcess(command: string, args: readonly string[], options: ProcessOptions): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
     if (options.signal.aborted) {
@@ -40,9 +60,9 @@ export function runProcess(command: string, args: readonly string[], options: Pr
       ? spawn([command, ...args].map(quoteForCmd).join(" "), { cwd: options.cwd, env: options.env, shell: true, windowsHide: true })
       : spawn(command, args, { cwd: options.cwd, env: options.env });
 
-    let stdout = "";
+    const lines = splitLines(options.onLine);
     let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => lines.push(chunk));
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
 
     const onAbort = (): void => {
@@ -54,7 +74,8 @@ export function runProcess(command: string, args: readonly string[], options: Pr
     child.on("error", reject);
     child.on("close", (exitCode) => {
       options.signal.removeEventListener("abort", onAbort);
-      resolve({ exitCode, stdout, stderr });
+      lines.flush();
+      resolve({ exitCode, stderr });
     });
 
     child.stdin.end(options.stdin);
@@ -63,4 +84,12 @@ export function runProcess(command: string, args: readonly string[], options: Pr
 
 export function tail(text: string, length = 2000): string {
   return text.length > length ? text.slice(-length) : text;
+}
+
+export function parseJsonLine(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
 }

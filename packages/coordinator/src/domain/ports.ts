@@ -1,9 +1,28 @@
+import type { AgentCapabilities } from "./capabilities.js";
+import type { AgentEvent, NewTaskEvent, TaskEvent } from "./event.js";
 import type { Lock } from "./lock.js";
+import type { Project } from "./project.js";
 import type { Task, TaskStatus } from "./task.js";
 
 export interface TaskFilter {
   readonly status?: TaskStatus;
+  readonly projectDir?: string;
   readonly limit: number;
+}
+
+export interface ProjectRepository {
+  save(project: Project): void;
+  find(path: string): Project | undefined;
+  recent(limit: number): Project[];
+  remove(path: string): void;
+}
+
+export interface ProjectContext {
+  currentPath(): string | null;
+}
+
+export interface BriefingSource {
+  forProject(projectDir: string): string;
 }
 
 export interface TaskRepository {
@@ -21,16 +40,25 @@ export interface LockRepository {
   delete(resource: string): void;
 }
 
+export interface TaskEventRepository {
+  append(event: NewTaskEvent): TaskEvent;
+  forTask(taskId: string): TaskEvent[];
+  after(id: number, limit: number): TaskEvent[];
+  latest(limit: number): TaskEvent[];
+}
+
 export interface AgentRunRequest {
   readonly prompt: string;
   readonly cwd: string;
   readonly coordinatorUrl: string;
   readonly signal: AbortSignal;
+  readonly onEvent: (event: AgentEvent) => void;
 }
 
 export interface AgentAdapter {
   readonly id: string;
   run(request: AgentRunRequest): Promise<string>;
+  describe(signal: AbortSignal): Promise<AgentCapabilities>;
 }
 
 export interface Logger {

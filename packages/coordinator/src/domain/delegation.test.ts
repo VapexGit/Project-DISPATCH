@@ -10,6 +10,7 @@ function task(overrides: Partial<Task>): Task {
     prompt: "work",
     requestedBy: "claude",
     parentId: null,
+    projectDir: "C:/game",
     depth: 1,
     status: "running",
     result: null,

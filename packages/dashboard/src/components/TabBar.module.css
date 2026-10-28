@@ -1,0 +1,77 @@
+.bar {
+  flex: none;
+  display: flex;
+  height: 36px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+}
+
+.bar::-webkit-scrollbar {
+  height: 3px;
+}
+
+.tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 260px;
+  padding: 0 8px 0 12px;
+  border-right: 1px solid var(--line);
+  border-top: 2px solid transparent;
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--bg);
+  border-top-color: var(--lane, var(--ink));
+  color: var(--ink);
+}
+
+.tab[data-italic="true"] .label {
+  font-style: italic;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lane);
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.close {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: none;
+  color: var(--ink-faint);
+  font-size: 1rem;
+  line-height: 1;
+  opacity: 0;
+}
+
+.tab:hover .close,
+.tab[aria-selected="true"] .close {
+  opacity: 1;
+}
+
+.close:hover {
+  background: var(--panel-raised);
+  color: var(--ink);
+}

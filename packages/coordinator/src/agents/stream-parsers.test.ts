@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import type { AgentEvent } from "../domain/event.js";
+import { ClaudeStreamParser } from "./claude-stream.js";
+import { CodexStreamParser, unwrapShell } from "./codex-stream.js";
+
+const cwd = "C:\\game";
+
+function collect(): { events: AgentEvent[]; onEvent: (event: AgentEvent) => void } {
+  const events: AgentEvent[] = [];
+  return { events, onEvent: (event) => events.push(event) };
+}
+
+function assistant(content: unknown[], parent: string | null = null) {
+  return { type: "assistant", parent_tool_use_id: parent, message: { content } };
+}
+
+function user(content: unknown[], parent: string | null = null) {
+  return { type: "user", parent_tool_use_id: parent, message: { content } };
+}
+
+describe("ClaudeStreamParser", () => {
+  it("turns stream-json lines into linked events and an outcome", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, onEvent);
+    const lines = [
+      { type: "system", subtype: "init", tools: ["Bash"] },
+      assistant([{ type: "tool_use", id: "t1", name: "PowerShell", input: { command: "node --version" } }]),
+      user([{ type: "tool_result", tool_use_id: "t1", content: "v22.20.0", is_error: false }]),
+      assistant([{ type: "tool_use", id: "t2", name: "Task", input: { subagent_type: "Explore", description: "Find shop files" } }]),
+      assistant([{ type: "tool_use", id: "t3", name: "Read", input: { file_path: "C:\\game\\src\\Shop.luau" } }], "t2"),
+      user([{ type: "tool_result", tool_use_id: "t3", content: [{ type: "text", text: "local Shop" }] }], "t2"),
+      user([{ type: "tool_result", tool_use_id: "t2", content: [{ type: "text", text: "Found Shop.luau" }] }]),
+      assistant([{ type: "tool_use", id: "t4", name: "Edit", input: { file_path: "C:\\game\\src\\Shop.luau" } }]),
+      assistant([{ type: "tool_use", id: "t5", name: "mcp__coordinator__acquire_lock", input: { resource: "file:x" } }]),
+      user([{ type: "tool_result", tool_use_id: "t5", content: "held", is_error: true }]),
+      assistant([{ type: "text", text: "All done." }]),
+      { type: "result", subtype: "success", is_error: false, result: "All done." },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+    parser.push("not json");
+
+    expect(events).toEqual([
+      { kind: "command", title: "PowerShell", text: "node --version", ref: "t1" },
+      { kind: "output", text: "v22.20.0", ref: "t1" },
+      { kind: "agent", title: "Explore", text: "Find shop files", ref: "t2" },
+      { kind: "tool", title: "Read", text: "src/Shop.luau", ref: "t3", parent: "t2" },
+      { kind: "output", text: "local Shop", ref: "t3", parent: "t2" },
+      { kind: "output", text: "Found Shop.luau", ref: "t2" },
+      { kind: "file", title: "Edit", text: "src/Shop.luau", ref: "t4" },
+      { kind: "tool", title: "coordinator.acquire_lock", text: '{"resource":"file:x"}', ref: "t5" },
+      { kind: "error", text: "held", ref: "t5" },
+      { kind: "message", text: "All done." },
+    ]);
+    expect(parser.outcome).toEqual({ isError: false, subtype: "success", result: "All done." });
+  });
+});
+
+describe("CodexStreamParser", () => {
+  it("turns exec --json lines into linked events and a final message", () => {
+    const { events, onEvent } = collect();
+    const parser = new CodexStreamParser(cwd, onEvent);
+    const lines = [
+      { type: "thread.started", thread_id: "t" },
+      { type: "item.completed", item: { id: "0", type: "agent_message", text: "Checking." } },
+      {
+        type: "item.started",
+        item: { id: "1", type: "command_execution", command: "\"C:\\pwsh.exe\" -Command 'node --version'", aggregated_output: "", exit_code: null },
+      },
+      { type: "item.completed", item: { id: "1", type: "command_execution", command: "x", aggregated_output: "v22.20.0\r\n", exit_code: 0 } },
+      { type: "item.started", item: { id: "2", type: "command_execution", command: "bad", exit_code: null } },
+      { type: "item.completed", item: { id: "2", type: "command_execution", command: "bad", aggregated_output: "boom", exit_code: 1 } },
+      { type: "item.completed", item: { id: "3", type: "file_change", changes: [{ path: "C:\\game\\note.txt", kind: "add" }] } },
+      { type: "item.started", item: { id: "4", type: "mcp_tool_call", server: "blender", tool: "get_objects_summary", arguments: {} } },
+      { type: "item.completed", item: { id: "4", type: "mcp_tool_call", server: "blender", tool: "get_objects_summary", result: { ok: true } } },
+      { type: "error", message: "Reconnecting... 1/5" },
+      { type: "item.completed", item: { id: "5", type: "agent_message", text: "Done." } },
+      { type: "turn.completed", usage: {} },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events).toEqual([
+      { kind: "message", text: "Checking." },
+      { kind: "command", title: "Shell", text: "node --version", ref: "1" },
+      { kind: "output", text: "v22.20.0\r\n", ref: "1" },
+      { kind: "command", title: "Shell", text: "bad", ref: "2" },
+      { kind: "error", text: "exit 1\nboom", ref: "2" },
+      { kind: "file", title: "Add", text: "note.txt" },
+      { kind: "tool", title: "blender.get_objects_summary", text: "", ref: "4" },
+      { kind: "output", text: '{"ok":true}', ref: "4" },
+      { kind: "error", text: "Reconnecting... 1/5" },
+      { kind: "message", text: "Done." },
+    ]);
+    expect(parser.lastMessage).toBe("Done.");
+    expect(parser.failure).toBeNull();
+  });
+
+  it("unwraps PowerShell commands in either quote style", () => {
+    expect(unwrapShell(`"C:\\pwsh.exe" -Command 'Get-Content ''a b'''`)).toBe("Get-Content 'a b'");
+    expect(unwrapShell(`"C:\\pwsh.exe" -Command "Get-ChildItem -Force; echo \\"hi\\""`)).toBe('Get-ChildItem -Force; echo "hi"');
+    expect(unwrapShell("ls -la")).toBe("ls -la");
+  });
+
+  it("reports a failed turn", () => {
+    const parser = new CodexStreamParser(cwd, () => {});
+    parser.push(JSON.stringify({ type: "turn.failed", error: { message: "model_not_found" } }));
+    expect(parser.failure).toBe("model_not_found");
+  });
+});

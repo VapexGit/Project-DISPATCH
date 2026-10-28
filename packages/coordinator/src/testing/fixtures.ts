@@ -1,9 +1,18 @@
 import { AgentRegistry } from "../domain/agent-registry.js";
+import { buildBriefing } from "../domain/briefing.js";
+import type { AgentCapabilities } from "../domain/capabilities.js";
 import type { AgentAdapter, AgentRunRequest, Logger } from "../domain/ports.js";
+import { createHttpServer } from "../http/server.js";
+import { createStaticHandler } from "../http/static.js";
+import { createMcpHandler } from "../mcp/handler.js";
+import { CapabilityService } from "../services/capability-service.js";
 import { LockService } from "../services/lock-service.js";
+import { ProjectService } from "../services/project-service.js";
 import { TaskService } from "../services/task-service.js";
 import { inMemoryDatabase, openDatabase } from "../store/database.js";
 import { SqliteLockRepository } from "../store/sqlite-lock-repository.js";
+import { SqliteProjectRepository } from "../store/sqlite-project-repository.js";
+import { SqliteTaskEventRepository } from "../store/sqlite-task-event-repository.js";
 import { SqliteTaskRepository } from "../store/sqlite-task-repository.js";
 
 export class FakeAgent implements AgentAdapter {
@@ -12,26 +21,61 @@ export class FakeAgent implements AgentAdapter {
   constructor(
     readonly id: string,
     private readonly respond: (request: AgentRunRequest) => Promise<string> = async () => `${id} done`,
+    private readonly capabilities: AgentCapabilities = { mcpServers: [{ name: `${id}-tools`, status: "Connected" }], skills: [] },
   ) {}
 
   run(request: AgentRunRequest): Promise<string> {
     this.requests.push(request);
     return this.respond(request);
   }
+
+  async describe(): Promise<AgentCapabilities> {
+    return this.capabilities;
+  }
+}
+
+export function untilAborted(request: AgentRunRequest): Promise<string> {
+  return new Promise((_, reject) => request.signal.addEventListener("abort", () => reject(request.signal.reason)));
 }
 
 export const silentLogger: Logger = { info: () => {}, error: () => {} };
 
-export function createCoordinator(agents: readonly [AgentAdapter, ...AgentAdapter[]], databasePath = inMemoryDatabase) {
-  const database = openDatabase(databasePath);
-  const registry = new AgentRegistry(agents);
-  const taskRepository = new SqliteTaskRepository(database);
+export const testProjectDir = process.cwd();
+
+export async function createCoordinator(
+  agentList: readonly [AgentAdapter, ...AgentAdapter[]],
+  options: { databasePath?: string; projectDir?: string | null } = {},
+) {
+  const database = openDatabase(options.databasePath ?? inMemoryDatabase);
+  const agents = new AgentRegistry(agentList);
+  const projects = new ProjectService(new SqliteProjectRepository(database));
+  const capabilities = new CapabilityService(agents, silentLogger);
+  const briefing = (projectDir: string | null): string =>
+    buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current() });
   const tasks = new TaskService(
-    taskRepository,
-    registry,
-    { projectDir: process.cwd(), coordinatorUrl: "http://coordinator.test", maxDepth: 2, taskTimeoutMs: 5_000 },
+    new SqliteTaskRepository(database),
+    new SqliteTaskEventRepository(database),
+    agents,
+    projects,
+    { forProject: briefing },
+    { coordinatorUrl: "http://coordinator.test", maxDepth: 2, taskTimeoutMs: 5_000 },
     silentLogger,
   );
   const locks = new LockService(new SqliteLockRepository(database));
-  return { database, agents: registry, tasks, locks, taskRepository };
+  const projectDir = options.projectDir === undefined ? testProjectDir : options.projectDir;
+  if (projectDir) await projects.open(projectDir);
+  return { database, agents, tasks, locks, projects, capabilities, briefing };
+}
+
+export type Coordinator = Awaited<ReturnType<typeof createCoordinator>>;
+
+export function createTestServer(coordinator: Coordinator, dashboardDir: string) {
+  const { agents, tasks, locks, projects, capabilities, briefing } = coordinator;
+  const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
+  return createHttpServer({
+    api: { agents, tasks, projects, capabilities, briefing },
+    handleMcp: createMcpHandler({ agents, tasks, locks, briefingFor }, briefingFor),
+    serveStatic: createStaticHandler(dashboardDir),
+    logger: silentLogger,
+  });
 }

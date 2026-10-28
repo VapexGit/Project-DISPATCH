@@ -10,6 +10,7 @@ export const taskSchema = z.object({
   prompt: z.string(),
   requestedBy: z.string(),
   parentId: z.string().nullable(),
+  projectDir: z.string().nullable(),
   depth: z.number().int().positive(),
   status: taskStatusSchema,
   result: z.string().nullable(),
@@ -33,11 +34,16 @@ export function failTask(task: Task, error: string, now: Date): Task {
   return { ...task, status: "failed", error, finishedAt: now.toISOString() };
 }
 
-export function delegatedPrompt(task: Task): string {
+export function delegatedPrompt(task: Task, briefing: string): string {
   return [
-    `You are working on coordinator task ${task.id}, delegated to you by ${task.requestedBy}.`,
+    briefing,
+    "",
+    "---",
+    "",
+    `You are working on coordinator task ${task.id}, requested by ${task.requestedBy}.`,
     `Your final message is returned to ${task.requestedBy} as the task result, so make it a complete report.`,
-    "Use the coordinator MCP tools to lock files, Studio instances or browser profiles before you change them.",
+    "",
+    "## Task",
     "",
     task.prompt,
   ].join("\n");

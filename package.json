@@ -10,10 +10,12 @@
   },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
-    "build": "tsc -b packages/coordinator",
-    "typecheck": "tsc -p packages/coordinator/tsconfig.test.json",
+    "build": "tsc -b packages/coordinator && npm run build -w @ai-workspace/dashboard && npm run build -w @ai-workspace/desktop",
+    "typecheck": "tsc -p packages/coordinator/tsconfig.test.json && tsc -p packages/dashboard && tsc -p packages/desktop --noEmit",
     "test": "vitest run",
-    "start": "npm run start -w @ai-workspace/coordinator",
+    "start": "npm run build && npm run start -w @ai-workspace/desktop",
+    "serve": "npm run build && node --env-file-if-exists=.env packages/coordinator/dist/main.js",
+    "dev:dashboard": "npm run dev -w @ai-workspace/dashboard",
     "docs:sync": "node scripts/sync-agent-docs.mjs",
     "docs:check": "node scripts/sync-agent-docs.mjs --check"
   },

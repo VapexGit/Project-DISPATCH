@@ -1,0 +1,114 @@
+.bar {
+  flex: none;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.box:focus-within {
+  border-color: var(--lane);
+  box-shadow: 0 0 0 1px var(--lane);
+}
+
+.caret {
+  padding-top: 3px;
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--lane);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  resize: none;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--ink-faint);
+}
+
+.send {
+  padding: 5px 14px;
+  border: 0;
+  background: var(--lane);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.send:disabled {
+  opacity: 0.3;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.targets {
+  display: flex;
+  gap: 4px;
+}
+
+.target input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.target span {
+  display: block;
+  padding: 2px 10px;
+  border: 1px solid var(--line-strong);
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--lane);
+  cursor: pointer;
+}
+
+.target input:checked + span {
+  background: var(--lane);
+  border-color: var(--lane);
+  color: var(--bg);
+}
+
+.target input:focus-visible + span {
+  outline: 2px solid var(--lane);
+  outline-offset: 2px;
+}
+
+.hint,
+.error {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--ink-faint);
+}
+
+.error {
+  color: var(--fail);
+}

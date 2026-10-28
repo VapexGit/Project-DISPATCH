@@ -1,0 +1,97 @@
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { createWriteStream, type WriteStream } from "node:fs";
+import { join } from "node:path";
+
+export interface CoordinatorProcessOptions {
+  readonly repoRoot: string;
+  readonly port: number;
+  readonly logFile: string;
+  readonly onUnexpectedExit: (logTail: string) => void;
+}
+
+const startupTimeoutMs = 20_000;
+const logTailLength = 3000;
+
+export class CoordinatorProcess {
+  private child: ChildProcess | null = null;
+  private log: WriteStream | null = null;
+  private recentOutput = "";
+  private stopping = false;
+
+  constructor(private readonly options: CoordinatorProcessOptions) {}
+
+  get url(): string {
+    return `http://127.0.0.1:${this.options.port}`;
+  }
+
+  get running(): boolean {
+    return this.child !== null;
+  }
+
+  async start(): Promise<void> {
+    if (await this.healthy()) {
+      throw new Error(
+        `Something is already serving ${this.url}. Stop the other coordinator (for example a terminal running npm run serve) and open Dispatch again.`,
+      );
+    }
+
+    this.recentOutput = "";
+    this.stopping = false;
+    this.log = createWriteStream(this.options.logFile, { flags: "a" });
+    const child = spawn("node", [join(this.options.repoRoot, "packages", "coordinator", "dist", "main.js")], {
+      cwd: this.options.repoRoot,
+      env: { ...process.env, COORDINATOR_PORT: String(this.options.port) },
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    this.child = child;
+
+    const capture = (chunk: Buffer): void => {
+      this.log?.write(chunk);
+      this.recentOutput = (this.recentOutput + chunk.toString("utf8")).slice(-logTailLength);
+    };
+    child.stdout?.on("data", capture);
+    child.stderr?.on("data", capture);
+    child.on("exit", () => {
+      this.child = null;
+      this.log?.end();
+      this.log = null;
+      if (!this.stopping) this.options.onUnexpectedExit(this.recentOutput);
+    });
+
+    await this.waitUntilHealthy(child);
+  }
+
+  async stop(): Promise<void> {
+    const child = this.child;
+    if (!child || child.pid === undefined) return;
+    this.stopping = true;
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    if (process.platform === "win32") {
+      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+    } else {
+      child.kill("SIGTERM");
+    }
+    await exited;
+  }
+
+  private async waitUntilHealthy(child: ChildProcess): Promise<void> {
+    const deadline = Date.now() + startupTimeoutMs;
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) throw new Error(`The coordinator exited during startup.\n\n${this.recentOutput}`);
+      if (await this.healthy()) return;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    await this.stop();
+    throw new Error(`The coordinator did not become healthy within ${startupTimeoutMs / 1000}s.\n\n${this.recentOutput}`);
+  }
+
+  private async healthy(): Promise<boolean> {
+    try {
+      const response = await fetch(`${this.url}/health`, { signal: AbortSignal.timeout(800) });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+}

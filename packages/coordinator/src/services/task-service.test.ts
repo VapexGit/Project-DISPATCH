@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DelegationRejectedError, NotFoundError } from "../domain/errors.js";
-import { FakeAgent, createCoordinator } from "../testing/fixtures.js";
+import { DelegationRejectedError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
+import { FakeAgent, createCoordinator, testProjectDir, untilAborted } from "../testing/fixtures.js";
 
 const claude = { agent: "claude", taskId: null };
+const never = (): Promise<string> => new Promise(() => {});
 
 describe("TaskService", () => {
   const tempDirs: string[] = [];
@@ -14,23 +15,33 @@ describe("TaskService", () => {
     for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  it("runs a delegated task and stores the result", async () => {
+  it("runs a delegated task in the project folder with the workflow briefing", async () => {
     const codex = new FakeAgent("codex", async () => "review complete");
-    const { tasks } = createCoordinator([new FakeAgent("claude"), codex]);
+    const { tasks, capabilities } = await createCoordinator([new FakeAgent("claude"), codex]);
+    await capabilities.refresh();
 
     const queued = tasks.delegate(claude, "codex", "review inventory");
     await tasks.drain();
 
-    expect(tasks.get(queued.id)).toMatchObject({ status: "succeeded", result: "review complete", requestedBy: "claude" });
-    expect(codex.requests[0]?.coordinatorUrl).toBe(`http://coordinator.test/mcp/codex?task=${queued.id}`);
-    expect(codex.requests[0]?.prompt).toContain("review inventory");
+    expect(tasks.get(queued.id)).toMatchObject({ status: "succeeded", result: "review complete", projectDir: testProjectDir });
+    const request = codex.requests[0];
+    expect(request?.cwd).toBe(testProjectDir);
+    expect(request?.coordinatorUrl).toBe(`http://coordinator.test/mcp/codex?task=${queued.id}`);
+    expect(request?.prompt).toContain("# Dispatch workflow");
+    expect(request?.prompt).toContain("claude-tools (Connected)");
+    expect(request?.prompt).toContain("review inventory");
+  });
+
+  it("refuses to delegate when no project is open", async () => {
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")], { projectDir: null });
+    expect(() => tasks.delegate(claude, "codex", "work")).toThrow(/Open a project/);
   });
 
   it("records agent failures", async () => {
     const codex = new FakeAgent("codex", async () => {
       throw new Error("rate limited");
     });
-    const { tasks } = createCoordinator([new FakeAgent("claude"), codex]);
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
 
     const queued = tasks.delegate(claude, "codex", "work");
     await tasks.drain();
@@ -50,7 +61,7 @@ describe("TaskService", () => {
       active -= 1;
       return "ok";
     });
-    const { tasks } = createCoordinator([new FakeAgent("claude"), codex]);
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
 
     tasks.delegate(claude, "codex", "first");
     tasks.delegate(claude, "codex", "second");
@@ -61,18 +72,53 @@ describe("TaskService", () => {
   });
 
   it("rejects delegation back up the chain", async () => {
-    const { tasks } = createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", () => new Promise(() => {}))]);
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", never)]);
     const parent = tasks.delegate(claude, "codex", "work");
 
     expect(() => tasks.delegate(tasks.callerFor("codex", parent.id), "claude", "help")).toThrow(DelegationRejectedError);
   });
 
-  it("rejects unknown agents and tasks that belong to another agent", () => {
-    const { tasks } = createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", () => new Promise(() => {}))]);
+  it("rejects unknown agents and tasks that belong to another agent", async () => {
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", never)]);
     const parent = tasks.delegate(claude, "codex", "work");
 
     expect(() => tasks.delegate(claude, "gemini", "work")).toThrow(NotFoundError);
     expect(() => tasks.callerFor("claude", parent.id)).toThrow(NotFoundError);
+  });
+
+  it("records a timeline of status and agent events", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onEvent({ kind: "command", title: "Shell", text: "node --version", ref: "1" });
+      request.onEvent({ kind: "message", text: "  done  " });
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+
+    const queued = tasks.delegate(claude, "codex", "work");
+    await tasks.drain();
+
+    expect(tasks.eventsFor(queued.id).map(({ kind, title, text, ref }) => [kind, title, text, ref])).toEqual([
+      ["status", null, "Queued by claude", null],
+      ["status", null, "Started codex", null],
+      ["command", "Shell", "node --version", "1"],
+      ["message", null, "done", null],
+      ["status", null, "Succeeded", null],
+    ]);
+    expect(tasks.eventsAfter(2, 10).map((event) => event.id)).toEqual([3, 4, 5]);
+  });
+
+  it("cancels running and queued tasks", async () => {
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", untilAborted)]);
+    const running = tasks.delegate(claude, "codex", "long");
+    const queued = tasks.delegate(claude, "codex", "next");
+
+    expect(tasks.cancel(queued.id).status).toBe("failed");
+    tasks.cancel(running.id);
+    await tasks.drain();
+
+    expect(tasks.get(running.id)).toMatchObject({ status: "failed", error: "Cancelled by the user" });
+    expect(tasks.get(queued.id)).toMatchObject({ status: "failed", error: "Cancelled by the user" });
+    expect(() => tasks.cancel(running.id)).toThrow(InvalidRequestError);
   });
 
   it("fails running tasks and resumes queued ones after a restart", async () => {
@@ -80,12 +126,12 @@ describe("TaskService", () => {
     tempDirs.push(dir);
     const databasePath = join(dir, "coordinator.db");
 
-    const first = createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", () => new Promise(() => {}))], databasePath);
+    const first = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", never)], { databasePath });
     const interrupted = first.tasks.delegate(claude, "codex", "long job");
     const waiting = first.tasks.delegate(claude, "codex", "next job");
     first.database.close();
 
-    const second = createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")], databasePath);
+    const second = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")], { databasePath, projectDir: null });
     expect(second.tasks.recoverInterrupted()).toBe(1);
     second.tasks.resumeQueued();
     await second.tasks.drain();

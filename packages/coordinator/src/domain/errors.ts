@@ -7,6 +7,8 @@ export class DomainError extends Error {
 
 export class NotFoundError extends DomainError {}
 
+export class InvalidRequestError extends DomainError {}
+
 export class DelegationRejectedError extends DomainError {}
 
 export class LockHeldError extends DomainError {}

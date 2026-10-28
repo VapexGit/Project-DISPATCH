@@ -1,0 +1,173 @@
+.transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
+.transcript pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.prompt {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--ink-faint);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--ink-dim);
+}
+
+.caret {
+  color: var(--ink-faint);
+  font-weight: 600;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  animation: rise 0.25s ease both;
+}
+
+.bullet {
+  font-size: 0.72rem;
+  line-height: 1.6rem;
+  color: var(--ok);
+}
+
+.entry[data-kind="message"] .bullet {
+  color: var(--ink);
+}
+
+.entry[data-kind="agent"] .bullet {
+  color: var(--lane);
+}
+
+.entry[data-kind="error"] .bullet {
+  color: var(--fail);
+}
+
+.entry[data-waiting="true"] > .bullet {
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.message {
+  font-family: var(--body);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.call {
+  min-width: 0;
+}
+
+.signature {
+  overflow-wrap: anywhere;
+}
+
+.signature strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.args {
+  color: var(--ink-dim);
+}
+
+.children {
+  margin: 6px 0 4px;
+  padding: 6px 0 6px 12px;
+  border-left: 1px solid color-mix(in srgb, var(--lane) 45%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.output {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  margin-top: 2px;
+  color: var(--ink-faint);
+}
+
+.output[data-error="true"] {
+  color: var(--fail);
+}
+
+.elbow {
+  padding-left: 4px;
+}
+
+.outputBody {
+  min-width: 0;
+}
+
+.more {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+.more:hover {
+  color: var(--ink);
+}
+
+.running {
+  font-style: italic;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.errorText {
+  color: var(--fail);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--ink-faint);
+}
+
+.status::before,
+.status::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.time {
+  color: var(--ink-faint);
+  opacity: 0.7;
+}
+
+.thinking {
+  color: var(--lane);
+  font-style: italic;
+}
+
+.spinner {
+  display: inline-block;
+  animation: spin 2.4s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

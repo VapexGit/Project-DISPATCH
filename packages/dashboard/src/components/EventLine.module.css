@@ -1,0 +1,87 @@
+.line {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: 0 10px;
+  width: 100%;
+  padding: 5px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+  --kind: var(--ink-faint);
+}
+
+.line:has(.agent) {
+  grid-template-columns: auto auto auto 1fr;
+}
+
+button.line:hover .text {
+  color: var(--ink);
+}
+
+.line[data-kind="message"] {
+  --kind: var(--ink);
+  color: var(--ink);
+}
+
+.line[data-kind="command"],
+.line[data-kind="tool"],
+.line[data-kind="file"] {
+  --kind: var(--lane, var(--ink-dim));
+}
+
+.line[data-kind="error"] {
+  --kind: var(--fail);
+  color: var(--fail);
+}
+
+.time {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent {
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--lane);
+}
+
+.glyph {
+  width: 1.1em;
+  text-align: center;
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--kind);
+}
+
+.text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.line[data-kind="command"] .text,
+.line[data-kind="tool"] .text,
+.line[data-kind="file"] .text {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
+
+.title {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.text[data-clamp="true"] {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+}

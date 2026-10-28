@@ -13,6 +13,7 @@ export interface ToolServices {
   readonly agents: AgentRegistry;
   readonly tasks: TaskService;
   readonly locks: LockService;
+  readonly briefingFor: (caller: Caller) => string;
 }
 
 function respond(action: () => unknown): CallToolResult {
@@ -36,6 +37,15 @@ function summarize(task: Task) {
 }
 
 export function registerTools(server: McpServer, services: ToolServices, caller: Caller): void {
+  server.registerTool(
+    "get_workflow",
+    {
+      description:
+        "Read the Dispatch workflow briefing: how the agents work together, the locking rules, and the MCP servers and skills each agent has.",
+    },
+    () => ({ content: [{ type: "text", text: services.briefingFor(caller) }] }),
+  );
+
   server.registerTool(
     "delegate_task",
     {
