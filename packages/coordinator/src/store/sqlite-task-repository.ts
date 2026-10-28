@@ -1,0 +1,106 @@
+import type { DatabaseSync, StatementSync } from "node:sqlite";
+import type { TaskFilter, TaskRepository } from "../domain/ports.js";
+import { type Task, taskSchema } from "../domain/task.js";
+
+type Row = Record<string, unknown>;
+
+function toRow(task: Task): Record<string, string | number | null> {
+  return {
+    id: task.id,
+    agent: task.agent,
+    prompt: task.prompt,
+    requested_by: task.requestedBy,
+    parent_id: task.parentId,
+    depth: task.depth,
+    status: task.status,
+    result: task.result,
+    error: task.error,
+    created_at: task.createdAt,
+    started_at: task.startedAt,
+    finished_at: task.finishedAt,
+  };
+}
+
+function toTask(row: Row): Task {
+  return taskSchema.parse({
+    id: row["id"],
+    agent: row["agent"],
+    prompt: row["prompt"],
+    requestedBy: row["requested_by"],
+    parentId: row["parent_id"],
+    depth: row["depth"],
+    status: row["status"],
+    result: row["result"],
+    error: row["error"],
+    createdAt: row["created_at"],
+    startedAt: row["started_at"],
+    finishedAt: row["finished_at"],
+  });
+}
+
+export class SqliteTaskRepository implements TaskRepository {
+  private readonly insertStatement: StatementSync;
+  private readonly saveStatement: StatementSync;
+  private readonly findStatement: StatementSync;
+  private readonly listStatement: StatementSync;
+  private readonly nextQueuedStatement: StatementSync;
+  private readonly failRunningStatement: StatementSync;
+
+  constructor(database: DatabaseSync) {
+    this.insertStatement = database.prepare(`
+      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, depth, status, result, error, created_at, started_at, finished_at)
+      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
+    `);
+    this.saveStatement = database.prepare(`
+      UPDATE tasks SET status = :status, result = :result, error = :error, started_at = :started_at, finished_at = :finished_at
+      WHERE id = :id
+    `);
+    this.findStatement = database.prepare("SELECT * FROM tasks WHERE id = ?");
+    this.listStatement = database.prepare(`
+      SELECT * FROM tasks WHERE (:status IS NULL OR status = :status)
+      ORDER BY created_at DESC, rowid DESC LIMIT :limit
+    `);
+    this.nextQueuedStatement = database.prepare(`
+      SELECT * FROM tasks WHERE agent = ? AND status = 'queued'
+      ORDER BY created_at, rowid LIMIT 1
+    `);
+    this.failRunningStatement = database.prepare(`
+      UPDATE tasks SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running'
+    `);
+  }
+
+  insert(task: Task): void {
+    this.insertStatement.run(toRow(task));
+  }
+
+  save(task: Task): void {
+    this.saveStatement.run({
+      id: task.id,
+      status: task.status,
+      result: task.result,
+      error: task.error,
+      started_at: task.startedAt,
+      finished_at: task.finishedAt,
+    });
+  }
+
+  find(id: string): Task | undefined {
+    const row = this.findStatement.get(id);
+    return row ? toTask(row) : undefined;
+  }
+
+  list(filter: TaskFilter): Task[] {
+    return this.listStatement
+      .all({ status: filter.status ?? null, limit: filter.limit })
+      .map(toTask);
+  }
+
+  nextQueued(agent: string): Task | undefined {
+    const row = this.nextQueuedStatement.get(agent);
+    return row ? toTask(row) : undefined;
+  }
+
+  failRunning(error: string, finishedAt: string): number {
+    return Number(this.failRunningStatement.run(error, finishedAt).changes);
+  }
+}

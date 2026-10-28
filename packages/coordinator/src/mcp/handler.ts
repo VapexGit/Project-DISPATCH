@@ -1,0 +1,21 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { Caller } from "../domain/caller.js";
+import { type ToolServices, registerTools } from "./tools.js";
+
+export type McpHandler = (request: IncomingMessage, response: ServerResponse, caller: Caller) => Promise<void>;
+
+export function createMcpHandler(services: ToolServices): McpHandler {
+  return async (request, response, caller) => {
+    const server = new McpServer({ name: "coordinator", version: "0.1.0" });
+    registerTools(server, services, caller);
+    const transport = new StreamableHTTPServerTransport();
+    response.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    await server.connect(transport);
+    await transport.handleRequest(request, response);
+  };
+}

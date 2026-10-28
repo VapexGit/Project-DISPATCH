@@ -1,0 +1,97 @@
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createHttpServer } from "../http/server.js";
+import { FakeAgent, createCoordinator, silentLogger } from "../testing/fixtures.js";
+import { createMcpHandler } from "./handler.js";
+
+interface ToolText {
+  isError?: boolean;
+  content: { type: string; text: string }[];
+}
+
+let server: Server;
+let baseUrl: string;
+const coordinator = createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", async () => "codex says hi")]);
+
+async function connect(path: string): Promise<Client> {
+  const client = new Client({ name: "test", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}${path}`)));
+  return client;
+}
+
+async function call(client: Client, name: string, args: Record<string, unknown>): Promise<ToolText> {
+  return (await client.callTool({ name, arguments: args })) as ToolText;
+}
+
+function json(result: ToolText): unknown {
+  return JSON.parse(result.content[0]?.text ?? "null");
+}
+
+beforeAll(async () => {
+  const { agents, tasks, locks } = coordinator;
+  server = createHttpServer({ tasks, handleMcp: createMcpHandler({ agents, tasks, locks }), logger: silentLogger });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await coordinator.tasks.drain();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+describe("coordinator over MCP", () => {
+  it("exposes the five tools", async () => {
+    const client = await connect("/mcp/claude");
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "acquire_lock",
+      "delegate_task",
+      "get_task_result",
+      "list_tasks",
+      "release_lock",
+    ]);
+    await client.close();
+  });
+
+  it("delegates from Claude to Codex and returns the result", async () => {
+    const client = await connect("/mcp/claude");
+    const queued = json(await call(client, "delegate_task", { agent: "codex", prompt: "say hi" })) as { taskId: string };
+    await coordinator.tasks.drain();
+
+    const result = json(await call(client, "get_task_result", { taskId: queued.taskId }));
+    expect(result).toMatchObject({ status: "succeeded", result: "codex says hi", requestedBy: "claude" });
+    await client.close();
+  });
+
+  it("lets exactly one agent win a lock race", async () => {
+    const claude = await connect("/mcp/claude");
+    const codex = await connect("/mcp/codex");
+
+    const results = await Promise.all([
+      call(claude, "acquire_lock", { resource: "file:src/Shop.luau", ttlSeconds: 60 }),
+      call(codex, "acquire_lock", { resource: "file:src/Shop.luau", ttlSeconds: 60 }),
+    ]);
+
+    expect(results.filter((result) => !result.isError)).toHaveLength(1);
+    expect(results.filter((result) => result.isError)[0]?.content[0]?.text).toMatch(/is held by/);
+    await Promise.all([claude.close(), codex.close()]);
+  });
+
+  it("returns domain errors as tool errors", async () => {
+    const client = await connect("/mcp/claude");
+    const result = await call(client, "delegate_task", { agent: "claude", prompt: "loop" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toMatch(/already part of this delegation chain/);
+    await client.close();
+  });
+
+  it("rejects endpoints for unknown agents or foreign tasks", async () => {
+    const unknownAgent = await fetch(`${baseUrl}/mcp/gemini`, { method: "POST" });
+    const unknownTask = await fetch(`${baseUrl}/mcp/codex?task=missing`, { method: "POST" });
+    expect(unknownAgent.status).toBe(404);
+    expect(unknownTask.status).toBe(404);
+  });
+});

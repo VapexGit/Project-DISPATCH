@@ -1,0 +1,44 @@
+import { z } from "zod";
+
+export const taskStatusSchema = z.enum(["queued", "running", "succeeded", "failed"]);
+
+export type TaskStatus = z.infer<typeof taskStatusSchema>;
+
+export const taskSchema = z.object({
+  id: z.string(),
+  agent: z.string(),
+  prompt: z.string(),
+  requestedBy: z.string(),
+  parentId: z.string().nullable(),
+  depth: z.number().int().positive(),
+  status: taskStatusSchema,
+  result: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+
+export type Task = z.infer<typeof taskSchema>;
+
+export function startTask(task: Task, now: Date): Task {
+  return { ...task, status: "running", startedAt: now.toISOString() };
+}
+
+export function completeTask(task: Task, result: string, now: Date): Task {
+  return { ...task, status: "succeeded", result, finishedAt: now.toISOString() };
+}
+
+export function failTask(task: Task, error: string, now: Date): Task {
+  return { ...task, status: "failed", error, finishedAt: now.toISOString() };
+}
+
+export function delegatedPrompt(task: Task): string {
+  return [
+    `You are working on coordinator task ${task.id}, delegated to you by ${task.requestedBy}.`,
+    `Your final message is returned to ${task.requestedBy} as the task result, so make it a complete report.`,
+    "Use the coordinator MCP tools to lock files, Studio instances or browser profiles before you change them.",
+    "",
+    task.prompt,
+  ].join("\n");
+}
