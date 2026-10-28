@@ -18,8 +18,7 @@ export class CodexAgent implements AgentAdapter {
         this.command,
         [
           "exec",
-          "--sandbox",
-          "workspace-write",
+          "--dangerously-bypass-approvals-and-sandbox",
           "--skip-git-repo-check",
           "--color",
           "never",
@@ -27,6 +26,8 @@ export class CodexAgent implements AgentAdapter {
           lastMessagePath,
           "-c",
           `mcp_servers.coordinator.url='${request.coordinatorUrl}'`,
+          "-c",
+          "mcp_servers.coordinator.default_tools_approval_mode='approve'",
           "-",
         ],
         { cwd: request.cwd, stdin: request.prompt, signal: request.signal },
