@@ -163,6 +163,42 @@ describe("TaskService", () => {
     expect(tasks.eventsAfter(2, 10).map((event) => event.id)).toEqual([3, 4, 5]);
   });
 
+  it("keeps the model and effort a run reports, and starts follow-ups without them", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onRunInfo({ model: "gpt-6.1-sol", effort: "high" });
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+
+    const first = tasks.delegate(claude, "codex", "work");
+    await tasks.drain();
+    expect(tasks.get(first.id)).toMatchObject({ status: "succeeded", model: null, ranModel: "gpt-6.1-sol", ranEffort: "high" });
+    expect(tasks.followUp(first.id, "more")).toMatchObject({ ranModel: null, ranEffort: null });
+    await tasks.drain();
+  });
+
+  it("lists only subagent launches and the results that finish them", async () => {
+    const claudeAgent = new FakeAgent("claude", async (request) => {
+      request.onEvent({ kind: "agent", title: "Explore", text: "find shop", ref: "a1" });
+      request.onEvent({ kind: "tool", title: "Read", text: "Shop.luau", ref: "t1", parent: "a1" });
+      request.onEvent({ kind: "output", text: "local Shop", ref: "t1", parent: "a1" });
+      request.onEvent({ kind: "command", title: "Bash", text: "ls", ref: "c1" });
+      request.onEvent({ kind: "output", text: "a b", ref: "c1" });
+      request.onEvent({ kind: "output", text: "Shop is in Shop.luau", ref: "a1" });
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([claudeAgent, new FakeAgent("codex")]);
+
+    tasks.delegate({ agent: "user", taskId: null }, "claude", "find it");
+    await tasks.drain();
+
+    expect(tasks.subagentEvents(testProjectDir, 10).map(({ kind, text, ref }) => [kind, text, ref])).toEqual([
+      ["agent", "find shop", "a1"],
+      ["output", "Shop is in Shop.luau", "a1"],
+    ]);
+    expect(tasks.subagentEvents("C:/elsewhere", 10)).toEqual([]);
+  });
+
   it("cancels running and queued tasks", async () => {
     const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", untilAborted)]);
     const running = tasks.delegate(claude, "codex", "long");

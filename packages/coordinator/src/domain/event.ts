@@ -28,7 +28,8 @@ export type TaskEvent = z.infer<typeof taskEventSchema>;
 export type NewTaskEvent = Omit<TaskEvent, "id">;
 
 const maxEventText = 4000;
-const maxDiffText = 40000;
+const maxLongText = 40000;
+const longKinds: ReadonlySet<EventKind> = new Set(["diff", "message"]);
 
 export function clipEventText(text: string, max = maxEventText): string {
   const trimmed = text.trim();
@@ -41,7 +42,7 @@ export function toNewTaskEvent(taskId: string, at: string, event: AgentEvent): N
     at,
     kind: event.kind,
     title: event.title ?? null,
-    text: clipEventText(event.text, event.kind === "diff" ? maxDiffText : maxEventText),
+    text: clipEventText(event.text, longKinds.has(event.kind) ? maxLongText : maxEventText),
     ref: event.ref ?? null,
     parent: event.parent ?? null,
   };

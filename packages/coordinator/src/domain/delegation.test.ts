@@ -15,6 +15,8 @@ function task(overrides: Partial<Task>): Task {
     projectDir: "C:/game",
     model: null,
     effort: null,
+    ranModel: null,
+    ranEffort: null,
     depth: 1,
     status: "running",
     result: null,

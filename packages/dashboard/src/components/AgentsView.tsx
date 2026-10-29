@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
 import type { Conversation } from "../conversations";
 import { eventLabel, firstLine, isOutput, shortTiming } from "../format";
+import { subagentsOf } from "../subagents";
 import { StatusIcon } from "./StatusIcon";
 import styles from "./Sidebar.module.css";
 
@@ -14,26 +15,19 @@ interface AgentsViewProps {
   readonly tasks: readonly Task[];
   readonly eventsByTask: ReadonlyMap<string, readonly TaskEvent[]>;
   readonly activeId: string | null;
+  readonly activeSubagentRef: string | null;
   readonly now: number;
   readonly onOpenTask: (taskId: string) => void;
+  readonly onOpenSubagent: (taskId: string, ref: string) => void;
   readonly onNewTask: (agent: string) => void;
-}
-
-interface Subagent {
-  readonly event: TaskEvent;
-  readonly done: boolean;
-}
-
-function subagentsOf(events: readonly TaskEvent[]): Subagent[] {
-  const finished = new Set(events.filter((event) => event.kind === "output" || event.kind === "error").map((event) => event.ref));
-  return events.filter((event) => event.kind === "agent").map((event) => ({ event, done: finished.has(event.ref) }));
 }
 
 function currentAction(events: readonly TaskEvent[]): TaskEvent | undefined {
   return events.findLast((event) => event.kind !== "status" && !isOutput(event));
 }
 
-export function AgentsView({ agents, conversations, tasks, eventsByTask, activeId, now, onOpenTask, onNewTask }: AgentsViewProps) {
+export function AgentsView(props: AgentsViewProps) {
+  const { agents, conversations, tasks, eventsByTask, activeId, activeSubagentRef, now, onOpenTask, onOpenSubagent, onNewTask } = props;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
   const toggle = (agent: string): void =>
@@ -81,7 +75,9 @@ export function AgentsView({ agents, conversations, tasks, eventsByTask, activeI
               {open &&
                 own.map((conversation) => {
                   const { latest, root, turns } = conversation;
-                  const events = turns.flatMap((turn) => eventsByTask.get(turn.id) ?? []);
+                  const subagents = turns.flatMap((turn) =>
+                    subagentsOf(eventsByTask.get(turn.id) ?? [], turn.status).map((subagent) => ({ ...subagent, taskId: turn.id })),
+                  );
                   const action = latest.status === "running" ? currentAction(eventsByTask.get(latest.id) ?? []) : undefined;
                   const turnIds = new Set(turns.map((turn) => turn.id));
                   const delegated = tasks.filter((task) => task.parentId !== null && turnIds.has(task.parentId));
@@ -100,12 +96,19 @@ export function AgentsView({ agents, conversations, tasks, eventsByTask, activeI
                         <span className={styles.sessionTime}>{shortTiming(latest, now)}</span>
                       </button>
                       {action && <div className={styles.action}>⏺ {eventLabel(action)}</div>}
-                      {subagentsOf(events).map(({ event, done }) => (
-                        <div key={event.id} className={styles.child}>
-                          <StatusIcon status={done ? "succeeded" : latest.status === "running" ? "running" : "failed"} />
+                      {subagents.map(({ event, status, taskId }) => (
+                        <button
+                          key={event.id}
+                          type="button"
+                          className={styles.child}
+                          data-active={event.ref === activeSubagentRef}
+                          onClick={() => event.ref && onOpenSubagent(taskId, event.ref)}
+                          title={event.text}
+                        >
+                          <StatusIcon status={status} />
                           <span className={styles.childKind}>{event.title}</span>
                           <span className={styles.childText}>{firstLine(event.text, 60)}</span>
-                        </div>
+                        </button>
                       ))}
                       {delegated.map((child) => (
                         <button key={child.id} type="button" className={styles.child} data-agent={child.agent} onClick={() => onOpenTask(child.id)}>

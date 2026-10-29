@@ -8,8 +8,11 @@ export const taskSchema = z.object({
   parentId: z.string().nullable(),
   continuesId: z.string().nullable(),
   sessionId: z.string().nullable(),
+  projectDir: z.string().nullable(),
   model: z.string().nullable(),
   effort: z.string().nullable(),
+  ranModel: z.string().nullable(),
+  ranEffort: z.string().nullable(),
   depth: z.number(),
   status: z.enum(["queued", "running", "succeeded", "failed"]),
   result: z.string().nullable(),
@@ -52,6 +55,7 @@ const statusSchema = z.object({
 });
 
 const capabilityReportSchema = z.object({
+  version: z.string().nullable(),
   mcpServers: z.array(z.object({ name: z.string(), status: z.string() })),
   skills: z.array(z.string()),
   error: z.string().nullable(),
@@ -69,9 +73,18 @@ export type CapabilitySnapshot = z.infer<typeof capabilitySnapshotSchema>;
 
 export type CoordinatorStatus = z.infer<typeof statusSchema>;
 
-const modelOptionSchema = z.object({ id: z.string(), efforts: z.array(z.string()) });
+const modelOptionSchema = z.object({ id: z.string(), label: z.string(), efforts: z.array(z.string()) });
 
 export type ModelOption = z.infer<typeof modelOptionSchema>;
+
+const agentModelsSchema = z.object({
+  options: z.array(modelOptionSchema),
+  defaultModel: z.object({ model: z.string(), label: z.string(), effort: z.string().nullable() }).nullable(),
+  defaultEfforts: z.record(z.string(), z.string()),
+  labels: z.record(z.string(), z.string()),
+});
+
+export type AgentModels = z.infer<typeof agentModelsSchema>;
 
 export const modelChoiceSchema = z.object({ model: z.string().nullable(), effort: z.string().nullable() });
 
@@ -142,7 +155,8 @@ export const api = {
   events: (after: number | null) =>
     request(after === null ? "/api/events" : `/api/events?after=${after}`, z.array(taskEventSchema)),
   taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
-  models: () => request("/api/models", z.record(z.string(), z.array(modelOptionSchema))),
+  subagents: () => request("/api/subagents", z.array(taskEventSchema)),
+  models: () => request("/api/models", z.record(z.string(), agentModelsSchema)),
   createTask: (agent: string, prompt: string, choice: ModelChoice) => post("/api/tasks", taskSchema, { agent, prompt, ...choice }),
   cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
   followUp: (taskId: string, prompt: string, choice: ModelChoice) =>

@@ -25,7 +25,7 @@ const config = loadConfig(process.env);
 const logger = createLogger("coordinator");
 const database = openDatabase(config.databasePath);
 const images = new FileImageStore(config.imagesDir);
-const agents = new AgentRegistry([new ClaudeAgent(images), new CodexAgent(config.codexHome, images)]);
+const agents = new AgentRegistry([new ClaudeAgent(images, config.claudeSettingsPath), new CodexAgent(config.codexHome, images)]);
 const projects = new ProjectService(new SqliteProjectRepository(database));
 const capabilities = new CapabilityService(agents, logger);
 const briefing = (projectDir: string | null): string =>

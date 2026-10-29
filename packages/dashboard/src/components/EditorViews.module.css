@@ -136,6 +136,37 @@
   padding: 18px 24px 28px;
 }
 
+.cliBanner {
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 18px;
+  padding: 10px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--ink-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cliBanner strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cliBanner[data-look="claude"] {
+  border-color: var(--lane);
+  border-radius: 8px;
+}
+
+.cliBanner[data-look="claude"] strong {
+  color: var(--lane);
+}
+
 .turn + .turn {
   margin-top: 22px;
 }

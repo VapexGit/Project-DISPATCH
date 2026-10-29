@@ -46,6 +46,7 @@ export interface TaskEventRepository {
   forTask(taskId: string): TaskEvent[];
   after(id: number, limit: number): TaskEvent[];
   latest(limit: number): TaskEvent[];
+  subagentsOf(taskIds: readonly string[]): TaskEvent[];
 }
 
 export interface AgentRunRequest {
@@ -58,6 +59,12 @@ export interface AgentRunRequest {
   readonly effort: string | null;
   readonly onEvent: (event: AgentEvent) => void;
   readonly onSession: (sessionId: string) => void;
+  readonly onRunInfo: (info: RunInfo) => void;
+}
+
+export interface RunInfo {
+  readonly model: string;
+  readonly effort: string | null;
 }
 
 export interface AgentAdapter {
@@ -65,6 +72,7 @@ export interface AgentAdapter {
   run(request: AgentRunRequest): Promise<string>;
   describe(signal: AbortSignal): Promise<AgentCapabilities>;
   models(): Promise<readonly ModelOption[]>;
+  modelLabel(id: string): string;
 }
 
 export interface ImageStore {

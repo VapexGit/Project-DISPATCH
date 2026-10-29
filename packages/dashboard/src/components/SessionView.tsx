@@ -1,10 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
-import { type ModelChoice, type Task, type TaskEvent, api } from "../api";
+import { type AgentModels, type ModelChoice, type Task, type TaskEvent, api } from "../api";
+import { type BannerInfo, lookFor } from "../cli";
 import type { Conversation } from "../conversations";
 import { displayName, shortId, timing } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import type { Transcriber } from "../transcriber";
-import type { ModelSettings } from "./ModelPicker";
+import { type ModelSettings, defaultEffortOf } from "./ModelPicker";
 import { PromptBar } from "./PromptBar";
 import { StatusIcon } from "./StatusIcon";
 import { Transcript } from "./Transcript";
@@ -16,6 +17,7 @@ interface SessionViewProps {
   readonly delegated: readonly Task[];
   readonly eventsByTask: ReadonlyMap<string, readonly TaskEvent[]>;
   readonly agents: readonly string[];
+  readonly version: string | null;
   readonly now: number;
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
@@ -23,12 +25,26 @@ interface SessionViewProps {
   readonly onReplied: () => void;
 }
 
-function Turn({ task, live, index }: { readonly task: Task; readonly live: readonly TaskEvent[]; readonly index: number }) {
+interface TurnProps {
+  readonly task: Task;
+  readonly live: readonly TaskEvent[];
+  readonly index: number;
+  readonly now: number;
+}
+
+function Turn({ task, live, index, now }: TurnProps) {
   const events = useTaskEvents(task.id, live);
   return (
     <section className={styles.turn}>
       {index > 0 && <div className={styles.turnDivider}>Turn {index + 1}</div>}
-      <Transcript task={task} events={events} />
+      <Transcript
+        agent={task.agent}
+        prompt={task.prompt}
+        events={events}
+        running={task.status === "running"}
+        startedAt={task.startedAt}
+        now={now}
+      />
       {task.error !== null && (
         <section className={styles.result} data-tone="error">
           <h3>Error</h3>
@@ -39,9 +55,36 @@ function Turn({ task, live, index }: { readonly task: Task; readonly live: reado
   );
 }
 
+function bannerInfo(turns: readonly Task[], latest: Task, models: AgentModels | undefined, version: string | null): BannerInfo {
+  const ran = turns.findLast((turn) => turn.ranModel !== null);
+  const model = ran?.ranModel ?? latest.model ?? models?.defaultModel?.model ?? null;
+  return {
+    version,
+    model,
+    modelLabel: model ? (models?.labels[model] ?? model) : null,
+    effort: ran?.ranEffort ?? latest.effort ?? defaultEffortOf(models, latest.model),
+    cwd: latest.projectDir,
+  };
+}
+
+function CliBanner({ agent, info }: { readonly agent: string; readonly info: BannerInfo }) {
+  const look = lookFor(agent);
+  const [title, ...lines] = look.banner(info);
+  return (
+    <div className={styles.cliBanner} data-look={look.id}>
+      <strong>{title}</strong>
+      {lines.map((line, index) => (
+        <span key={index}>{line || " "}</span>
+      ))}
+    </div>
+  );
+}
+
 export function SessionView(props: SessionViewProps) {
-  const { conversation, parent, delegated, eventsByTask, agents, now, transcriber, models, onOpenTask, onReplied } = props;
+  const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, onOpenTask, onReplied } = props;
   const { latest, root, turns } = conversation;
+  const banner = bannerInfo(turns, latest, models.options[root.agent], version);
+  const modelLine = [banner.modelLabel, banner.effort && `${banner.effort} effort`].filter(Boolean).join(", ") || "default model";
   const liveCount = turns.reduce((count, turn) => count + (eventsByTask.get(turn.id)?.length ?? 0), 0);
   const scroll = useStickToBottom<HTMLDivElement>(`${liveCount}:${latest.status}:${turns.length}`);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -76,7 +119,7 @@ export function SessionView(props: SessionViewProps) {
         <span className={styles.agentLabel}>{root.agent}</span>
         <span className={styles.meta}>
           {displayName(root.requestedBy)} → {root.agent} · {shortId(root.id)} · {turns.length} {turns.length === 1 ? "turn" : "turns"} ·{" "}
-          {timing(latest, now)} · {[latest.model, latest.effort && `${latest.effort} effort`].filter(Boolean).join(", ") || "default model"}
+          {timing(latest, now)} · {modelLine}
         </span>
         {parent && (
           <button type="button" className={styles.chip} data-agent={parent.agent} onClick={() => onOpenTask(parent.id)}>
@@ -104,8 +147,9 @@ export function SessionView(props: SessionViewProps) {
 
       <div className={styles.scroll} ref={scroll.ref} onScroll={scroll.onScroll}>
         <div className={styles.column}>
+          <CliBanner agent={root.agent} info={banner} />
           {turns.map((turn, index) => (
-            <Turn key={turn.id} task={turn} live={eventsByTask.get(turn.id) ?? []} index={index} />
+            <Turn key={turn.id} task={turn} live={eventsByTask.get(turn.id) ?? []} index={index} now={now} />
           ))}
         </div>
       </div>

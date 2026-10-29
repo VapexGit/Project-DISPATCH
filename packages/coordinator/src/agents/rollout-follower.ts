@@ -30,6 +30,10 @@ export class RolloutFollower {
 
   async stop(): Promise<void> {
     clearInterval(this.timer);
+    await this.catchUp();
+  }
+
+  async catchUp(): Promise<void> {
     this.schedule();
     await this.reading;
   }

@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
 import type { AgentAdapter, AgentRunRequest, ImageStore } from "../domain/ports.js";
-import { collectLines, skillsIn } from "./capability-scan.js";
+import { collectLines, skillsIn, versionOf } from "./capability-scan.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser } from "./codex-stream.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
@@ -23,6 +23,7 @@ const modelCacheSchema = z.object({
   models: z.array(
     z.object({
       slug: z.string(),
+      display_name: z.string().optional(),
       visibility: z.string(),
       supported_reasoning_levels: z.array(z.object({ effort: z.string() })).default([]),
     }),
@@ -34,7 +35,11 @@ export function parseCodexModels(json: string): ModelOption[] {
   if (!parsed.success) return [];
   return parsed.data.models
     .filter((model) => model.visibility === "list")
-    .map((model) => ({ id: model.slug, efforts: model.supported_reasoning_levels.map((level) => level.effort) }));
+    .map((model) => ({
+      id: model.slug,
+      label: model.display_name ?? model.slug,
+      efforts: model.supported_reasoning_levels.map((level) => level.effort),
+    }));
 }
 
 export class CodexAgent implements AgentAdapter {
@@ -47,12 +52,13 @@ export class CodexAgent implements AgentAdapter {
   ) {}
 
   async describe(signal: AbortSignal): Promise<AgentCapabilities> {
-    const [lines, userSkills, systemSkills] = await Promise.all([
+    const [version, lines, userSkills, systemSkills] = await Promise.all([
+      versionOf(this.command, signal),
       collectLines(this.command, ["mcp", "list"], signal),
       skillsIn(".codex", "skills"),
       skillsIn(".codex", "skills", ".system"),
     ]);
-    return { mcpServers: parseCodexMcpList(lines), skills: [...new Set([...userSkills, ...systemSkills])].sort() };
+    return { version, mcpServers: parseCodexMcpList(lines), skills: [...new Set([...userSkills, ...systemSkills])].sort() };
   }
 
   async models(): Promise<readonly ModelOption[]> {
@@ -60,8 +66,12 @@ export class CodexAgent implements AgentAdapter {
     return json === null ? [] : parseCodexModels(json);
   }
 
+  modelLabel(id: string): string {
+    return id;
+  }
+
   async run(request: AgentRunRequest): Promise<string> {
-    const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent);
+    const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo);
     const followers: RolloutFollower[] = [];
     const parser = new CodexStreamParser(request.cwd, request.onEvent, (sessionId) => {
       request.onSession(sessionId);
@@ -69,6 +79,13 @@ export class CodexAgent implements AgentAdapter {
       follower.start();
       followers.push(follower);
     });
+    let delivered = Promise.resolve();
+    const deliverAfterRollout = (line: string): void => {
+      delivered = delivered.then(async () => {
+        await Promise.all(followers.map((follower) => follower.catchUp()));
+        parser.push(line);
+      });
+    };
     const resume = request.resumeSessionId ? ["resume"] : [];
     const session = request.resumeSessionId ? [request.resumeSessionId] : [];
     const model = request.model ? ["-m", request.model] : [];
@@ -90,8 +107,11 @@ export class CodexAgent implements AgentAdapter {
         ...session,
         "-",
       ],
-      { cwd: request.cwd, stdin: request.prompt, signal: request.signal, onLine: (line) => parser.push(line) },
-    ).finally(() => Promise.all(followers.map((follower) => follower.stop())));
+      { cwd: request.cwd, stdin: request.prompt, signal: request.signal, onLine: deliverAfterRollout },
+    ).finally(async () => {
+      await delivered;
+      await Promise.all(followers.map((follower) => follower.stop()));
+    });
 
     if (parser.failure) throw new AgentRunError(`Codex failed: ${parser.failure}`);
     if (output.exitCode !== 0) throw new AgentRunError(`Codex exited with code ${output.exitCode}: ${tail(output.stderr)}`);

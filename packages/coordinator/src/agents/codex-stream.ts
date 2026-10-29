@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
 import { summarizeInput } from "./describe.js";
-import { parseJsonLine, tail } from "./process.js";
+import { parseJsonLine } from "./process.js";
 
 const itemSchema = z.union([
   z.object({ id: z.string(), type: z.literal("agent_message"), text: z.string() }),
@@ -35,7 +35,13 @@ const lineSchema = z.union([
 
 type Item = z.infer<typeof itemSchema>;
 
-const outputLength = 3000;
+const mcpResultSchema = z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })) });
+
+function resultText(result: unknown): string {
+  const parsed = mcpResultSchema.safeParse(result);
+  if (!parsed.success) return JSON.stringify(result);
+  return parsed.data.content.flatMap((part) => (part.text === undefined ? [] : [part.text])).join("\n");
+}
 
 export function unwrapShell(command: string): string {
   const match = /-Command\s+(['"])([\s\S]*)\1$/.exec(command);
@@ -105,14 +111,12 @@ export class CodexStreamParser {
       this.lastMessageValue = item.text;
       this.onEvent({ kind: "message", text: item.text });
     } else if ("command" in item) {
-      const output = tail(item.aggregated_output ?? "", outputLength);
+      const output = item.aggregated_output ?? "";
       if (item.exit_code) this.onEvent({ kind: "error", text: `exit ${item.exit_code}\n${output}`, ref: item.id });
-      else if (output.trim()) this.onEvent({ kind: "output", text: output, ref: item.id });
+      else this.onEvent({ kind: "output", text: output, ref: item.id });
     } else if ("tool" in item) {
       if (item.error) this.onEvent({ kind: "error", text: JSON.stringify(item.error), ref: item.id });
-      else if (item.result !== undefined) {
-        this.onEvent({ kind: "output", text: tail(JSON.stringify(item.result), outputLength), ref: item.id });
-      }
+      else if (item.result !== undefined) this.onEvent({ kind: "output", text: resultText(item.result), ref: item.id });
     }
   }
 }

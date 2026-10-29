@@ -307,6 +307,11 @@ button.child:hover {
   background: var(--panel-raised);
 }
 
+button.child[data-active="true"] {
+  background: color-mix(in srgb, var(--lane) 12%, var(--panel));
+  color: var(--ink);
+}
+
 .childKind {
   flex: none;
   font-family: var(--mono);

@@ -10,13 +10,15 @@ import { OverviewView } from "./components/OverviewView";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SessionView } from "./components/SessionView";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { SubagentView } from "./components/SubagentView";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar, type TabInfo } from "./components/TabBar";
 import { ToolsView } from "./components/ToolsView";
 import { buildConversations } from "./conversations";
 import { basename, firstLine, shortId } from "./format";
-import { type useCoordinator, useNow, type useSettings } from "./hooks";
+import { mergeEvents, useCapabilities, type useCoordinator, useNow, type useSettings } from "./hooks";
 import { type ThemeId, themeLabels } from "./settings";
+import { subagentStatus } from "./subagents";
 import { Transcriber } from "./transcriber";
 import styles from "./App.module.css";
 
@@ -24,6 +26,7 @@ type Tab =
   | { readonly kind: "overview" }
   | { readonly kind: "briefing" }
   | { readonly kind: "session"; readonly conversationId: string }
+  | { readonly kind: "subagent"; readonly taskId: string; readonly ref: string }
   | { readonly kind: "file"; readonly path: string };
 
 const FileEditor = lazy(() => import("./components/FileEditor").then((module) => ({ default: module.FileEditor })));
@@ -34,6 +37,7 @@ const themeOrder = Object.keys(themeLabels) as ThemeId[];
 
 function keyOf(tab: Tab): string {
   if (tab.kind === "session") return `session:${tab.conversationId}`;
+  if (tab.kind === "subagent") return `subagent:${tab.taskId}:${tab.ref}`;
   if (tab.kind === "file") return `file:${tab.path}`;
   return tab.kind;
 }
@@ -77,6 +81,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const [promptAgent, setPromptAgent] = useState("claude");
   const [focusToken, setFocusToken] = useState(0);
   const [transcriber] = useState(() => new Transcriber());
+  const capabilities = useCapabilities();
 
   const [modelOptions, setModelOptions] = useState<ModelSettings["options"]>({});
 
@@ -85,9 +90,10 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
     return () => transcriber.dispose();
   }, [transcriber]);
 
+  const learnedRuns = tasks.filter((task) => task.ranModel !== null).length;
   useEffect(() => {
     api.models().then(setModelOptions, () => {});
-  }, []);
+  }, [learnedRuns]);
 
   const models = useMemo<ModelSettings>(
     () => ({
@@ -103,6 +109,15 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const conversations = useMemo(() => buildConversations(tasks), [tasks]);
   const events = useMemo(() => allEvents.filter((event) => tasksById.has(event.taskId)), [allEvents, tasksById]);
   const eventsByTask = useMemo(() => groupByTask(events), [events]);
+  const [subagentHistory, setSubagentHistory] = useState<readonly TaskEvent[]>([]);
+  const finishedTasks = tasks.filter((task) => task.finishedAt !== null).length;
+  useEffect(() => {
+    api.subagents().then(setSubagentHistory, () => {});
+  }, [finishedTasks]);
+  const subagentEventsByTask = useMemo(() => {
+    const merged = mergeEvents(new Map(subagentHistory.map((event) => [event.id, event])), events);
+    return groupByTask([...merged.values()].sort((a, b) => a.id - b.id));
+  }, [subagentHistory, events]);
   const fileChanges = useMemo(() => fileChangesFrom(events, tasksById), [events, tasksById]);
   const fileRevision = useMemo(() => events.findLast((event) => event.kind === "file")?.id ?? 0, [events]);
   const activeTab = tabs.find((tab) => keyOf(tab) === activeKey) ?? overviewTab;
@@ -137,6 +152,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
     (taskId: string) => open({ kind: "session", conversationId: conversations.rootOf.get(taskId) ?? taskId }),
     [open, conversations],
   );
+  const openSubagent = useCallback((taskId: string, ref: string) => open({ kind: "subagent", taskId, ref }), [open]);
   const openFile = useCallback((path: string) => open({ kind: "file", path }), [open]);
 
   const dispatchTask = useCallback(
@@ -207,6 +223,15 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
       const agent = fileChanges.get(tab.path)?.agent;
       return { key, label: basename(tab.path), closable: true, dirty: dirtyFiles.has(tab.path), ...(agent ? { agent } : {}) };
     }
+    if (tab.kind === "subagent") {
+      const task = tasksById.get(tab.taskId);
+      const events = subagentEventsByTask.get(tab.taskId) ?? [];
+      const launch = events.find((event) => event.kind === "agent" && event.ref === tab.ref);
+      const label = launch ? `${launch.title ?? "agent"}: ${firstLine(launch.text, 28)}` : "Subagent";
+      return task
+        ? { key, label, closable: true, agent: task.agent, status: subagentStatus(events, tab.ref, task.status) }
+        : { key, label, closable: true, italic: true };
+    }
     const conversation = conversations.byId.get(tab.conversationId);
     return conversation
       ? {
@@ -222,6 +247,20 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const renderContent = () => {
     if (activeTab.kind === "briefing") return <BriefingView />;
     if (activeTab.kind === "file") return null;
+    if (activeTab.kind === "subagent") {
+      const task = tasksById.get(activeTab.taskId);
+      if (!task) return <div className={styles.missing}>This session is not in the recent task list.</div>;
+      return (
+        <SubagentView
+          key={keyOf(activeTab)}
+          task={task}
+          agentRef={activeTab.ref}
+          live={eventsByTask.get(task.id) ?? []}
+          now={now}
+          onOpenTask={openTask}
+        />
+      );
+    }
     if (activeTab.kind === "session") {
       const conversation = conversations.byId.get(activeTab.conversationId);
       if (!conversation) return <div className={styles.missing}>This session is not in the recent task list.</div>;
@@ -234,6 +273,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
           delegated={tasks.filter((task) => task.parentId !== null && turnIds.has(task.parentId))}
           eventsByTask={eventsByTask}
           agents={agents}
+          version={capabilities.snapshot?.agents[conversation.agent]?.version ?? null}
           now={now}
           transcriber={transcriber}
           models={models}
@@ -278,10 +318,12 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
         agents={agents}
         conversations={conversations.list}
         tasks={tasks}
-        eventsByTask={eventsByTask}
+        eventsByTask={subagentEventsByTask}
         activeId={activeTab.kind === "session" ? activeTab.conversationId : null}
+        activeSubagentRef={activeTab.kind === "subagent" ? activeTab.ref : null}
         now={now}
         onOpenTask={openTask}
+        onOpenSubagent={openSubagent}
         onNewTask={newTask}
       />
     );

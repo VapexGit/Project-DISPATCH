@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import type { Task, TaskEvent } from "../api";
-import { clock } from "../format";
+import { type CliLook, lookFor } from "../cli";
+import { clock, duration } from "../format";
 import { DiffView } from "./DiffView";
 import { ImageCall, Thumbnail } from "./ImageCall";
 import styles from "./Transcript.module.css";
@@ -12,6 +13,8 @@ interface TranscriptNode {
 }
 
 const collapsedLines = 4;
+
+const LookContext = createContext<CliLook>(lookFor("claude"));
 
 export function buildTranscript(events: readonly TaskEvent[]): TranscriptNode[] {
   const roots: TranscriptNode[] = [];
@@ -32,6 +35,10 @@ export function buildTranscript(events: readonly TaskEvent[]): TranscriptNode[] 
   return roots;
 }
 
+function Elbow() {
+  return <span className={styles.elbow}>{useContext(LookContext).elbow}</span>;
+}
+
 function Output({ event }: { readonly event: TaskEvent }) {
   const [expanded, setExpanded] = useState(false);
   const lines = event.text.split("\n");
@@ -40,7 +47,7 @@ function Output({ event }: { readonly event: TaskEvent }) {
 
   return (
     <div className={styles.output} data-error={event.kind === "error"}>
-      <span className={styles.elbow}>⎿</span>
+      <Elbow />
       <div className={styles.outputBody}>
         <pre>{shown.join("\n") || "(no output)"}</pre>
         {hidden > 0 && (
@@ -56,7 +63,7 @@ function Output({ event }: { readonly event: TaskEvent }) {
 function Picture({ event }: { readonly event: TaskEvent }) {
   return (
     <div className={styles.output}>
-      <span className={styles.elbow}>⎿</span>
+      <Elbow />
       <Thumbnail image={event} />
     </div>
   );
@@ -74,7 +81,7 @@ function ImageNodeView({ node, running }: { readonly node: TranscriptNode; reado
 
   return (
     <div className={styles.entry} data-kind="image" data-waiting={creating}>
-      <span className={styles.bullet}>⏺</span>
+      <span className={styles.bullet}>{useContext(LookContext).bullet}</span>
       <div className={styles.call}>
         <div className={styles.signature}>
           <strong>Image</strong>
@@ -96,6 +103,7 @@ interface NodeViewProps {
 
 function NodeView({ node, pending, running }: NodeViewProps) {
   const { event } = node;
+  const look = useContext(LookContext);
 
   if (event.kind === "image") return <ImageNodeView node={node} running={running} />;
 
@@ -111,7 +119,7 @@ function NodeView({ node, pending, running }: NodeViewProps) {
   if (event.kind === "message") {
     return (
       <div className={styles.entry} data-kind="message">
-        <span className={styles.bullet}>⏺</span>
+        <span className={styles.bullet}>{look.bullet}</span>
         <div className={styles.message}>{event.text}</div>
       </div>
     );
@@ -128,17 +136,17 @@ function NodeView({ node, pending, running }: NodeViewProps) {
     );
   }
 
-  const title = event.kind === "agent" ? "Agent" : (event.title ?? event.kind);
-  const args = event.kind === "agent" ? `${event.title ?? "agent"}: ${event.text}` : event.text;
+  const call = look.call(event);
   const waiting = pending && node.outputs.length === 0;
+  const failed = node.outputs.some((output) => output.kind === "error");
 
   return (
-    <div className={styles.entry} data-kind={event.kind} data-waiting={waiting}>
-      <span className={styles.bullet}>⏺</span>
+    <div className={styles.entry} data-kind={event.kind} data-waiting={waiting} data-failed={failed}>
+      <span className={styles.bullet}>{look.bullet}</span>
       <div className={styles.call}>
         <div className={styles.signature}>
-          <strong>{title}</strong>
-          {args && <span className={styles.args}>({args})</span>}
+          <strong>{call.verb}</strong>
+          {call.detail && <span className={styles.args}>{call.wrapped ? `(${call.detail})` : ` ${call.detail}`}</span>}
         </div>
         {node.children.length > 0 && (
           <div className={styles.children}>
@@ -157,7 +165,7 @@ function NodeView({ node, pending, running }: NodeViewProps) {
         ))}
         {waiting && (
           <div className={styles.output}>
-            <span className={styles.elbow}>⎿</span>
+            <Elbow />
             <span className={styles.running}>Running…</span>
           </div>
         )}
@@ -167,28 +175,31 @@ function NodeView({ node, pending, running }: NodeViewProps) {
 }
 
 interface TranscriptProps {
-  readonly task: Task;
+  readonly agent: Task["agent"];
+  readonly prompt: string;
   readonly events: readonly TaskEvent[];
+  readonly running: boolean;
+  readonly startedAt: string | null;
+  readonly now: number;
 }
 
-export function Transcript({ task, events }: TranscriptProps) {
+export function Transcript({ agent, prompt, events, running, startedAt, now }: TranscriptProps) {
   const nodes = buildTranscript(events);
-  const running = task.status === "running";
+  const look = lookFor(agent);
+  const elapsed = startedAt ? duration(Date.parse(startedAt), now) : null;
 
   return (
-    <div className={styles.transcript} data-agent={task.agent}>
-      <div className={styles.prompt}>
-        <span className={styles.caret}>❯</span>
-        <pre>{task.prompt}</pre>
-      </div>
-      {nodes.map((node, index) => (
-        <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} running={running} />
-      ))}
-      {running && (
-        <div className={styles.thinking}>
-          <span className={styles.spinner}>✻</span> Working…
+    <LookContext.Provider value={look}>
+      <div className={styles.transcript} data-agent={agent} data-look={look.id}>
+        <div className={styles.prompt}>
+          <span className={styles.caret}>{look.caret}</span>
+          <pre>{prompt}</pre>
         </div>
-      )}
-    </div>
+        {nodes.map((node, index) => (
+          <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} running={running} />
+        ))}
+        {running && <div className={styles.thinking}>{look.working(elapsed, Math.floor(now / 1000))}</div>}
+      </div>
+    </LookContext.Provider>
   );
 }

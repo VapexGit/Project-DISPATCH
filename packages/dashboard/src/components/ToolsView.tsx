@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
-import { type CapabilitySnapshot, api } from "../api";
 import { ago } from "../format";
+import { useCapabilities } from "../hooks";
 import styles from "./Sidebar.module.css";
 
 interface ToolsViewProps {
@@ -9,40 +8,12 @@ interface ToolsViewProps {
   readonly onOpenBriefing: () => void;
 }
 
-const pollWhileScanningMs = 2000;
-
 function isHealthy(status: string): boolean {
   return /connected|enabled/i.test(status);
 }
 
 export function ToolsView({ agents, now, onOpenBriefing }: ToolsViewProps) {
-  const [snapshot, setSnapshot] = useState<CapabilitySnapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = (): void => {
-      api.capabilities().then(
-        (next) => {
-          if (!active) return;
-          setSnapshot(next);
-          if (next.scanning || !next.scannedAt) timer = setTimeout(load, pollWhileScanningMs);
-        },
-        (cause: unknown) => active && setError(String(cause)),
-      );
-    };
-    load();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, []);
-
-  const rescan = (): void => {
-    setSnapshot((current) => (current ? { ...current, scanning: true } : current));
-    api.refreshCapabilities().then(setSnapshot, (cause: unknown) => setError(String(cause)));
-  };
+  const { snapshot, error, rescan } = useCapabilities();
 
   return (
     <div className={styles.view}>

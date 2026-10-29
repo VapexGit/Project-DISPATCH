@@ -22,7 +22,11 @@ export class FakeAgent implements AgentAdapter {
   constructor(
     readonly id: string,
     private readonly respond: (request: AgentRunRequest) => Promise<string> = async () => `${id} done`,
-    private readonly capabilities: AgentCapabilities = { mcpServers: [{ name: `${id}-tools`, status: "Connected" }], skills: [] },
+    private readonly capabilities: AgentCapabilities = {
+      version: "1.0.0",
+      mcpServers: [{ name: `${id}-tools`, status: "Connected" }],
+      skills: [],
+    },
   ) {}
 
   run(request: AgentRunRequest): Promise<string> {
@@ -35,7 +39,11 @@ export class FakeAgent implements AgentAdapter {
   }
 
   async models(): Promise<readonly ModelOption[]> {
-    return [{ id: `${this.id}-model`, efforts: ["low", "high"] }];
+    return [{ id: `${this.id}-model`, label: `${this.id} model`, efforts: ["low", "high"] }];
+  }
+
+  modelLabel(id: string): string {
+    return id.toUpperCase();
   }
 }
 

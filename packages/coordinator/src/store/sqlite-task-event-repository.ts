@@ -20,6 +20,7 @@ export class SqliteTaskEventRepository implements TaskEventRepository {
   private readonly forTaskStatement: StatementSync;
   private readonly afterStatement: StatementSync;
   private readonly latestStatement: StatementSync;
+  private readonly subagentsStatement: StatementSync;
 
   constructor(database: DatabaseSync) {
     this.appendStatement = database.prepare(`
@@ -31,6 +32,12 @@ export class SqliteTaskEventRepository implements TaskEventRepository {
     this.latestStatement = database.prepare(
       "SELECT * FROM (SELECT * FROM task_events ORDER BY id DESC LIMIT ?) ORDER BY id",
     );
+    this.subagentsStatement = database.prepare(`
+      SELECT event.* FROM task_events event
+      JOIN task_events launch ON launch.task_id = event.task_id AND launch.ref = event.ref AND launch.kind = 'agent'
+      WHERE event.task_id IN (SELECT value FROM json_each(?)) AND event.kind IN ('agent', 'output', 'error')
+      ORDER BY event.id
+    `);
   }
 
   append(event: NewTaskEvent): TaskEvent {
@@ -56,5 +63,9 @@ export class SqliteTaskEventRepository implements TaskEventRepository {
 
   latest(limit: number): TaskEvent[] {
     return this.latestStatement.all(limit).map(toEvent);
+  }
+
+  subagentsOf(taskIds: readonly string[]): TaskEvent[] {
+    return this.subagentsStatement.all(JSON.stringify(taskIds)).map(toEvent);
   }
 }

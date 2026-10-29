@@ -5,10 +5,12 @@ export interface McpServerInfo {
 
 export interface ModelOption {
   readonly id: string;
+  readonly label: string;
   readonly efforts: readonly string[];
 }
 
 export interface AgentCapabilities {
+  readonly version: string | null;
   readonly mcpServers: readonly McpServerInfo[];
   readonly skills: readonly string[];
 }

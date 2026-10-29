@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
+import { learnModels } from "../domain/models.js";
 import { modelSettingSchema } from "../domain/task.js";
 import type { CapabilityService } from "../services/capability-service.js";
 import type { LockService } from "../services/lock-service.js";
@@ -31,6 +32,7 @@ const maxBodyBytes = 1_000_000;
 const taskListLimit = 100;
 const recentProjectLimit = 8;
 const eventPageLimit = 500;
+const modelRunLimit = 500;
 const taskPath = /^\/tasks\/([^/]+)(\/events|\/cancel)?$/;
 const afterSchema = z.coerce.number().int().min(0);
 const pathBody = z.object({ path: z.string().min(1) });
@@ -93,8 +95,21 @@ const routes: Readonly<Record<string, Route>> = {
     const projectDir = deps.projects.currentPath();
     return projectDir ? deps.tasks.list({ limit: taskListLimit, projectDir }) : [];
   },
-  "GET /models": async (_request, _url, deps) =>
-    Object.fromEntries(await Promise.all(deps.agents.all().map(async (agent) => [agent.id, await agent.models()]))),
+  "GET /subagents": (_request, _url, deps) => {
+    const projectDir = deps.projects.currentPath();
+    return projectDir ? deps.tasks.subagentEvents(projectDir, taskListLimit) : [];
+  },
+  "GET /models": async (_request, _url, deps) => {
+    const runs = deps.tasks.list({ limit: modelRunLimit });
+    return Object.fromEntries(
+      await Promise.all(
+        deps.agents.all().map(async (agent) => {
+          const own = runs.filter((task) => task.agent === agent.id);
+          return [agent.id, learnModels(await agent.models(), own, (id) => agent.modelLabel(id))];
+        }),
+      ),
+    );
+  },
   "POST /tasks": async (request, _url, deps) => {
     const body = parse(
       z.object({

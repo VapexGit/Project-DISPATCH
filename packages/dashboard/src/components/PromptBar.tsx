@@ -1,5 +1,6 @@
 import { type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type ModelChoice, defaultModelChoice } from "../api";
+import { lookFor } from "../cli";
 import { type DictationState, useDictation } from "../dictation";
 import type { Transcriber } from "../transcriber";
 import { MicIcon } from "./icons";
@@ -114,11 +115,12 @@ export function PromptBar(props: PromptBarProps) {
 
   const rows = Math.min(maxRows, Math.max(minRows, prompt.split("\n").length));
   const keys = "Enter to send · Shift+Enter for a new line";
+  const look = lookFor(agent);
 
   return (
-    <form className={styles.bar} data-agent={agent} onSubmit={submit}>
+    <form className={styles.bar} data-agent={agent} data-look={look.id} onSubmit={submit}>
       <div className={styles.box} onClick={focusInput}>
-        <span className={styles.caret}>❯</span>
+        <span className={styles.caret}>{look.caret}</span>
         <textarea
           ref={input}
           className={styles.input}
@@ -165,10 +167,11 @@ export function PromptBar(props: PromptBarProps) {
           </div>
         )}
         <ModelPicker
-          options={models.options[agent] ?? []}
+          models={models.options[agent]}
           choice={choice}
           onChange={(next) => models.onChange(agent, next)}
         />
+        {look.mode && <span className={styles.mode}>{look.mode}</span>}
         <span className={styles.grow} />
         {notice ? (
           <span className={styles.error}>{notice}</span>

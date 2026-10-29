@@ -5,6 +5,7 @@ export interface ProcessOptions {
   readonly stdin: string;
   readonly signal: AbortSignal;
   readonly onLine: (line: string) => void;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface ProcessResult {
@@ -60,7 +61,7 @@ export function runProcess(command: string, args: readonly string[], options: Pr
       return;
     }
 
-    const env = agentEnvironment();
+    const env = { ...agentEnvironment(), ...options.env };
     const child = isWindows
       ? spawn([command, ...args].map(quoteForCmd).join(" "), { cwd: options.cwd, env, shell: true, windowsHide: true })
       : spawn(command, args, { cwd: options.cwd, env });

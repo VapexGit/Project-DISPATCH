@@ -76,6 +76,56 @@ describe("ClaudeStreamParser", () => {
     expect(sessions).toEqual(["claude-session"]);
   });
 
+  it("finishes a background subagent when its notification arrives, not at launch", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const launch = { subagent_type: "general-purpose", description: "say hi", run_in_background: true };
+    const lines = [
+      assistant([{ type: "tool_use", id: "b1", name: "Agent", input: launch }]),
+      user([{ type: "tool_result", tool_use_id: "b1", content: [{ type: "text", text: "Async agent launched successfully." }] }]),
+      assistant([{ type: "text", text: "hi" }], "b1"),
+      { type: "system", subtype: "task_notification", task_id: "a1", tool_use_id: "b1", status: "completed", summary: "hi" },
+      assistant([{ type: "tool_use", id: "b2", name: "Agent", input: { ...launch, description: "fail" } }]),
+      user([{ type: "tool_result", tool_use_id: "b2", content: "Async agent launched successfully." }]),
+      { type: "system", subtype: "task_notification", task_id: "a2", tool_use_id: "b2", status: "failed" },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events).toEqual([
+      { kind: "agent", title: "general-purpose", text: "say hi", ref: "b1" },
+      { kind: "message", text: "hi", parent: "b1" },
+      { kind: "output", text: "hi", ref: "b1" },
+      { kind: "agent", title: "general-purpose", text: "fail", ref: "b2" },
+      { kind: "error", text: "Agent failed", ref: "b2" },
+    ]);
+  });
+
+  it("uses a background subagent's last message as its result, and stops the ones Claude exits on", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const launch = { subagent_type: "general-purpose", run_in_background: true };
+    const lines = [
+      assistant([{ type: "tool_use", id: "b1", name: "Agent", input: { ...launch, description: "audit" } }]),
+      assistant([{ type: "tool_use", id: "b2", name: "Agent", input: { ...launch, description: "edit" } }]),
+      user([{ type: "text", text: "Audit the vehicles folder." }], "b1"),
+      assistant([{ type: "text", text: "Full report:\n- one\n- two" }], "b1"),
+      { type: "system", subtype: "task_notification", tool_use_id: "b1", status: "completed", summary: 'Agent "audit" finished' },
+      user([{ type: "text", text: "[Request interrupted by user]" }], "b2"),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+    parser.finish();
+
+    expect(events).toEqual([
+      { kind: "agent", title: "general-purpose", text: "audit", ref: "b1" },
+      { kind: "agent", title: "general-purpose", text: "edit", ref: "b2" },
+      { kind: "message", text: "Full report:\n- one\n- two", parent: "b1" },
+      { kind: "output", text: "Full report:\n- one\n- two", ref: "b1" },
+      { kind: "error", text: "Stopped: Claude exited before this agent finished", ref: "b2" },
+    ]);
+  });
+
   it("saves images in tool results as pictures in place of Claude's source note", () => {
     const { events, onEvent } = collect();
     const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
@@ -147,6 +197,32 @@ describe("CodexStreamParser", () => {
     expect(sessions).toEqual(["codex-thread"]);
   });
 
+  it("keeps the start of long output, reads MCP text, and finishes silent commands", () => {
+    const { events, onEvent } = collect();
+    const parser = new CodexStreamParser(cwd, onEvent);
+    const long = `first line\n${"x".repeat(5000)}`;
+    const mcpResult = {
+      content: [
+        { type: "text", text: '{\n  "released": "file:a.md"\n}' },
+        { type: "image", data: "iVBOR", mimeType: "image/png" },
+      ],
+      structured_content: null,
+    };
+    const lines = [
+      { type: "item.completed", item: { id: "1", type: "command_execution", command: "cat big", aggregated_output: long, exit_code: 0 } },
+      { type: "item.completed", item: { id: "2", type: "command_execution", command: "mkdir x", aggregated_output: "", exit_code: 0 } },
+      { type: "item.completed", item: { id: "3", type: "mcp_tool_call", server: "coordinator", tool: "release_lock", result: mcpResult } },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events).toEqual([
+      { kind: "output", text: long, ref: "1" },
+      { kind: "output", text: "", ref: "2" },
+      { kind: "output", text: '{\n  "released": "file:a.md"\n}', ref: "3" },
+    ]);
+  });
+
   it("unwraps PowerShell commands in either quote style", () => {
     expect(unwrapShell(`"C:\\pwsh.exe" -Command 'Get-Content ''a b'''`)).toBe("Get-Content 'a b'");
     expect(unwrapShell(`"C:\\pwsh.exe" -Command "Get-ChildItem -Force; echo \\"hi\\""`)).toBe('Get-ChildItem -Force; echo "hi"');
@@ -177,7 +253,7 @@ describe("CodexRolloutParser", () => {
 
   it("turns image generation in the rollout into an image event and its saved file", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexRolloutParser(cwd, since, images, onEvent);
+    const parser = new CodexRolloutParser(cwd, since, images, onEvent, () => {});
     const lines = [
       generated("2026-10-28T11:40:23.856Z", "old", { savedPath: "C:\\old.png", failure: null }),
       toolCall("2026-10-28T12:09:07.000Z", "call_skill", "text(await tools.exec_command({cmd:\"Get-Content image_gen/SKILL.md\"}))"),
@@ -197,9 +273,36 @@ describe("CodexRolloutParser", () => {
     ]);
   });
 
+  it("gives each overlapping image generation its own image", () => {
+    const { events, onEvent } = collect();
+    const parser = new CodexRolloutParser(cwd, since, images, onEvent, () => {});
+    const output = (callId: string) => ({
+      timestamp: "2026-10-28T12:09:30.000Z",
+      type: "response_item",
+      payload: { type: "function_call_output", call_id: callId, output: [{ type: "input_image", image_url: "data:image/png;base64,gen" }] },
+    });
+    const lines = [
+      toolCall("2026-10-28T12:09:01.000Z", "call_a", "await tools.image_gen__imagegen({prompt:'a'})"),
+      toolCall("2026-10-28T12:09:02.000Z", "call_b", "await tools.image_gen__imagegen({prompt:'b'})"),
+      generated("2026-10-28T12:09:20.000Z", "exec-a", { savedPath: "C:\\a.png", failure: null }),
+      output("call_a"),
+      generated("2026-10-28T12:09:25.000Z", "exec-b", { savedPath: "C:\\b.png", failure: null }),
+      output("call_b"),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events).toEqual([
+      { kind: "image", text: "Generating image", ref: "call_a" },
+      { kind: "image", text: "Generating image", ref: "call_b" },
+      { kind: "output", text: "C:\\a.png", ref: "call_a" },
+      { kind: "output", text: "C:\\b.png", ref: "call_b" },
+    ]);
+  });
+
   it("opens an image event when only the finished image is seen", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexRolloutParser(cwd, since, images, onEvent);
+    const parser = new CodexRolloutParser(cwd, since, images, onEvent, () => {});
     parser.push(JSON.stringify(generated("2026-10-28T12:09:22.803Z", "exec-1", { savedPath: "C:\\a.png", failure: null })));
     expect(events).toEqual([
       { kind: "image", text: "Generating image", ref: "exec-1" },
@@ -209,7 +312,7 @@ describe("CodexRolloutParser", () => {
 
   it("saves images that tools return to Codex as pictures, except generated ones", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexRolloutParser(cwd, since, images, onEvent);
+    const parser = new CodexRolloutParser(cwd, since, images, onEvent, () => {});
     const output = (timestamp: string, callId: string, parts: unknown[]) => ({
       timestamp,
       type: "response_item",
@@ -236,9 +339,20 @@ describe("CodexRolloutParser", () => {
     ]);
   });
 
+  it("reports the model and effort each new turn ran with", () => {
+    const infos: unknown[] = [];
+    const parser = new CodexRolloutParser(cwd, since, images, () => {}, (info) => infos.push(info));
+    const turn = (timestamp: string, model: string) => ({ timestamp, type: "turn_context", payload: { model, effort: "high", cwd } });
+
+    parser.push(JSON.stringify(turn("2026-10-28T11:00:00.000Z", "gpt-old")));
+    parser.push(JSON.stringify(turn("2026-10-28T12:09:00.000Z", "gpt-6.1-sol")));
+
+    expect(infos).toEqual([{ model: "gpt-6.1-sol", effort: "high" }]);
+  });
+
   it("turns file changes in the rollout into file events with their diffs", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexRolloutParser(cwd, since, images, onEvent);
+    const parser = new CodexRolloutParser(cwd, since, images, onEvent, () => {});
     const changed = (timestamp: string, changes: Record<string, unknown>) => ({
       timestamp,
       type: "event_msg",

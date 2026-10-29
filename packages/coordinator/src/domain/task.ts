@@ -32,6 +32,8 @@ export const taskSchema = z.object({
   projectDir: z.string().nullable(),
   model: z.string().nullable(),
   effort: z.string().nullable(),
+  ranModel: z.string().nullable(),
+  ranEffort: z.string().nullable(),
   depth: z.number().int().positive(),
   status: taskStatusSchema,
   result: z.string().nullable(),

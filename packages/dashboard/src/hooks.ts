@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type CoordinatorStatus, type Task, type TaskEvent, api } from "./api";
+import { type CapabilitySnapshot, type CoordinatorStatus, type Task, type TaskEvent, api } from "./api";
 import { type Settings, defaultSettings, settingsSchema } from "./settings";
 
 const pollMs = 1500;
@@ -48,6 +48,40 @@ export function useCoordinator() {
   return { ...state, refresh };
 }
 
+const pollWhileScanningMs = 2000;
+
+export function useCapabilities() {
+  const [snapshot, setSnapshot] = useState<CapabilitySnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = (): void => {
+      api.capabilities().then(
+        (next) => {
+          if (!active) return;
+          setSnapshot(next);
+          if (next.scanning || !next.scannedAt) timer = setTimeout(load, pollWhileScanningMs);
+        },
+        (cause: unknown) => active && setError(String(cause)),
+      );
+    };
+    load();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  const rescan = (): void => {
+    setSnapshot((current) => (current ? { ...current, scanning: true } : current));
+    api.refreshCapabilities().then(setSnapshot, (cause: unknown) => setError(String(cause)));
+  };
+
+  return { snapshot, error, rescan };
+}
+
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -89,26 +123,31 @@ export function useSettings() {
   return { settings, update, reset };
 }
 
+export function mergeEvents(known: ReadonlyMap<number, TaskEvent>, incoming: readonly TaskEvent[]): ReadonlyMap<number, TaskEvent> {
+  if (incoming.every((event) => known.has(event.id))) return known;
+  const next = new Map(known);
+  for (const event of incoming) next.set(event.id, event);
+  return next;
+}
+
 export function useTaskEvents(taskId: string, live: readonly TaskEvent[]): TaskEvent[] {
-  const [history, setHistory] = useState<readonly TaskEvent[]>([]);
+  const [known, setKnown] = useState<ReadonlyMap<number, TaskEvent>>(new Map());
 
   useEffect(() => {
     let active = true;
-    setHistory([]);
+    setKnown(new Map());
     api.taskEvents(taskId).then(
-      (events) => active && setHistory(events),
-      () => active && setHistory([]),
+      (events) => active && setKnown((current) => mergeEvents(current, events)),
+      () => {},
     );
     return () => {
       active = false;
     };
   }, [taskId]);
 
-  return useMemo(() => {
-    const byId = new Map<number, TaskEvent>();
-    for (const event of [...history, ...live]) byId.set(event.id, event);
-    return [...byId.values()].sort((a, b) => a.id - b.id);
-  }, [history, live]);
+  useEffect(() => setKnown((current) => mergeEvents(current, live)), [live]);
+
+  return useMemo(() => [...known.values()].sort((a, b) => a.id - b.id), [known]);
 }
 
 export function useStickToBottom<T extends HTMLElement>(dependency: unknown) {

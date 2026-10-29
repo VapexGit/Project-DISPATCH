@@ -40,11 +40,20 @@ describe("Codex model cache parsing", () => {
   it("lists the visible models with their reasoning efforts", () => {
     const cache = {
       models: [
-        { slug: "gpt-6-sol", visibility: "list", supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }] },
+        {
+          slug: "gpt-6-sol",
+          display_name: "GPT-6-Sol",
+          visibility: "list",
+          supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }],
+        },
+        { slug: "gpt-6-luna", visibility: "list", supported_reasoning_levels: [] },
         { slug: "gpt-reserve", visibility: "hide", supported_reasoning_levels: [{ effort: "low" }] },
       ],
     };
-    expect(parseCodexModels(JSON.stringify(cache))).toEqual([{ id: "gpt-6-sol", efforts: ["low", "high"] }]);
+    expect(parseCodexModels(JSON.stringify(cache))).toEqual([
+      { id: "gpt-6-sol", label: "GPT-6-Sol", efforts: ["low", "high"] },
+      { id: "gpt-6-luna", label: "gpt-6-luna", efforts: [] },
+    ]);
     expect(parseCodexModels("not json")).toEqual([]);
   });
 });

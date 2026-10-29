@@ -26,4 +26,21 @@ describe("RolloutFollower", () => {
 
     expect(lines).toEqual(["first", "second ✓", "third"]);
   });
+
+  it("catches up on demand, before its next poll", async () => {
+    sessionsDir = mkdtempSync(join(tmpdir(), "dispatch-sessions-"));
+    const rollout = join(sessionsDir, "rollout-2026-10-28T18-09-01-thread-2.jsonl");
+    writeFileSync(rollout, "file change\n");
+
+    const lines: string[] = [];
+    const follower = new RolloutFollower(sessionsDir, "thread-2", (line) => lines.push(line));
+    follower.start();
+    await follower.catchUp();
+    expect(lines).toEqual(["file change"]);
+
+    appendFileSync(rollout, "picture\n");
+    await follower.catchUp();
+    expect(lines).toEqual(["file change", "picture"]);
+    await follower.stop();
+  });
 });

@@ -1,11 +1,12 @@
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
-import type { ImageStore } from "../domain/ports.js";
+import type { ImageStore, RunInfo } from "../domain/ports.js";
 import { relativeTo } from "./describe.js";
 import { wholeFileDiff } from "./diff-text.js";
 import { parseJsonLine } from "./process.js";
 
 const imageTool = /image_gen(?:__|\.)imagegen/;
+const watchedLine = /image_gen|"FileChange"|"input_image"|"turn_context"/;
 
 const toolCallSchema = z.object({
   timestamp: z.string(),
@@ -59,7 +60,13 @@ const completedSchema = z.object({
   payload: z.object({ type: z.literal("item_completed"), item: z.union([imageItemSchema, fileChangeItemSchema]) }),
 });
 
-const lineSchema = z.union([toolCallSchema, toolOutputSchema, completedSchema]);
+const turnContextSchema = z.object({
+  timestamp: z.string(),
+  type: z.literal("turn_context"),
+  payload: z.object({ model: z.string(), effort: z.string().nullish() }),
+});
+
+const lineSchema = z.union([toolCallSchema, toolOutputSchema, completedSchema, turnContextSchema]);
 
 type ImageItem = z.infer<typeof imageItemSchema>;
 type FileChangeItem = z.infer<typeof fileChangeItemSchema>;
@@ -87,22 +94,26 @@ function dataUrlsIn(output: unknown): string[] {
 }
 
 export class CodexRolloutParser {
-  private imageRef: string | null = null;
+  private readonly waitingImages: string[] = [];
+  private readonly imageCalls = new Set<string>();
 
   constructor(
     private readonly cwd: string,
     private readonly since: Date,
     private readonly images: ImageStore,
     private readonly onEvent: (event: AgentEvent) => void,
+    private readonly onRunInfo: (info: RunInfo) => void,
   ) {}
 
   push(line: string): void {
-    if (!line.includes("image_gen") && !line.includes('"FileChange"') && !line.includes('"input_image"')) return;
+    if (!watchedLine.test(line)) return;
     const parsed = lineSchema.safeParse(parseJsonLine(line));
     if (!parsed.success || Date.parse(parsed.data.timestamp) < this.since.getTime()) return;
     const { payload } = parsed.data;
-    if ("output" in payload) {
-      if (payload.call_id !== this.imageRef) this.pictures(payload.output);
+    if ("model" in payload) {
+      this.onRunInfo({ model: payload.model, effort: payload.effort ?? null });
+    } else if ("output" in payload) {
+      if (!this.imageCalls.has(payload.call_id)) this.pictures(payload.output);
     } else if (!("item" in payload)) {
       if (imageTool.test(`${payload.name} ${payload.input ?? payload.arguments ?? ""}`)) this.started(payload.call_id);
     } else if (payload.item.type === "FileChange") this.changed(payload.item);
@@ -127,13 +138,14 @@ export class CodexRolloutParser {
   }
 
   private started(ref: string): void {
-    this.imageRef = ref;
+    this.waitingImages.push(ref);
+    this.imageCalls.add(ref);
     this.onEvent({ kind: "image", text: "Generating image", ref });
   }
 
   private finished(item: ImageItem): void {
-    const ref = this.imageRef ?? item.id;
-    if (this.imageRef === null) this.started(ref);
+    if (this.waitingImages.length === 0) this.started(item.id);
+    const ref = this.waitingImages.shift() ?? item.id;
     if (item.failure != null || !item.savedPath) {
       this.onEvent({ kind: "error", text: describeFailure(item.failure), ref });
       return;

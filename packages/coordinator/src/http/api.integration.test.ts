@@ -126,14 +126,18 @@ describe("REST API", () => {
   });
 
   it("lists each agent's models and validates the model a task asks for", async () => {
-    expect(await get("/api/models")).toEqual({
-      claude: [{ id: "claude-model", efforts: ["low", "high"] }],
-      codex: [{ id: "codex-model", efforts: ["low", "high"] }],
+    expect(await get("/api/models")).toMatchObject({
+      claude: { options: [{ id: "claude-model", label: "claude model", efforts: ["low", "high"] }], defaultModel: null },
+      codex: { options: [{ id: "codex-model", label: "codex model", efforts: ["low", "high"] }], defaultModel: null },
     });
     const task = await post("/api/tasks", { agent: "claude", prompt: "start", model: "opus", effort: "max" });
     expect(await task.json()).toMatchObject({ model: "opus", effort: "max" });
     expect((await post("/api/tasks", { agent: "claude", prompt: "x", model: 'opus" --evil' })).status).toBe(400);
     await coordinator.tasks.drain();
+  });
+
+  it("serves the open project's subagent events", async () => {
+    expect(await get("/api/subagents")).toEqual([]);
   });
 
   it("queues follow-up turns", async () => {

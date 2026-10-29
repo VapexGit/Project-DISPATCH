@@ -35,7 +35,7 @@ export class CapabilityService {
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           this.logger.error("capability scan failed", { agent: adapter.id, error: message });
-          return [adapter.id, { mcpServers: [], skills: [], error: message }];
+          return [adapter.id, { version: null, mcpServers: [], skills: [], error: message }];
         }
       }),
     );

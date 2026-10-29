@@ -180,6 +180,34 @@
   outline-offset: 2px;
 }
 
+.bar[data-look="claude"] .box {
+  border-radius: 8px;
+}
+
+.bar[data-look="codex"] .box {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--ink) 6%, var(--bg));
+}
+
+.bar[data-look="codex"] .box:focus-within {
+  border-color: transparent;
+  box-shadow: inset 2px 0 0 var(--lane);
+}
+
+.bar[data-look="codex"] .caret {
+  color: var(--ink-dim);
+}
+
+.mode {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  color: var(--ink-faint);
+}
+
+.bar[data-look="claude"] .mode {
+  color: color-mix(in srgb, var(--fail) 80%, var(--ink));
+}
+
 .hint,
 .error {
   font-family: var(--mono);

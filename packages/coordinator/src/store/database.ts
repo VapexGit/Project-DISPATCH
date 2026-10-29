@@ -14,6 +14,8 @@ const schema = `
     project_dir TEXT,
     model TEXT,
     effort TEXT,
+    ran_model TEXT,
+    ran_effort TEXT,
     depth INTEGER NOT NULL,
     status TEXT NOT NULL,
     result TEXT,
@@ -47,13 +49,14 @@ const schema = `
 `;
 
 const addedColumns: Readonly<Record<string, readonly string[]>> = {
-  tasks: ["project_dir", "continues_id", "session_id", "model", "effort"],
+  tasks: ["project_dir", "continues_id", "session_id", "model", "effort", "ran_model", "ran_effort"],
   task_events: ["title", "ref", "parent"],
 };
 
 const indexesOnAddedColumns = `
   CREATE INDEX IF NOT EXISTS tasks_project ON tasks (project_dir, created_at);
   CREATE INDEX IF NOT EXISTS tasks_continues ON tasks (continues_id);
+  CREATE INDEX IF NOT EXISTS task_events_kind ON task_events (task_id, kind, ref);
 `;
 
 export const inMemoryDatabase = ":memory:";

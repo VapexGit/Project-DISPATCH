@@ -20,7 +20,14 @@ const contentPartSchema = z.union([
 type ContentPart = z.infer<typeof contentPartSchema>;
 
 const lineSchema = z.union([
-  z.object({ type: z.literal("system"), subtype: z.literal("init"), session_id: z.string() }),
+  z.object({ type: z.literal("system"), subtype: z.literal("init"), session_id: z.string(), model: z.string().optional() }),
+  z.object({
+    type: z.literal("system"),
+    subtype: z.literal("task_notification"),
+    tool_use_id: z.string(),
+    status: z.string(),
+    summary: z.string().optional(),
+  }),
   z.object({
     type: z.enum(["assistant", "user"]),
     parent_tool_use_id: z.string().nullable().optional(),
@@ -56,6 +63,8 @@ const imagePartSchema = z.object({
   type: z.literal("image"),
   source: z.object({ type: z.literal("base64"), media_type: z.string(), data: z.string() }),
 });
+
+const backgroundInputSchema = z.object({ run_in_background: z.literal(true) });
 
 const imageSourceNote = /^\[Image: source: .*\]$/gm;
 
@@ -99,12 +108,13 @@ function diffOf(toolResult: unknown): string {
 export class ClaudeStreamParser {
   private outcomeValue: ClaudeOutcome | null = null;
   private readonly fileRefs = new Set<string>();
+  private readonly backgroundAgentReplies = new Map<string, string>();
 
   constructor(
     private readonly cwd: string,
     private readonly images: ImageStore,
     private readonly onEvent: (event: AgentEvent) => void,
-    private readonly onSession: (sessionId: string) => void,
+    private readonly onSession: (sessionId: string, model: string | null) => void,
   ) {}
 
   get outcome(): ClaudeOutcome | null {
@@ -117,14 +127,24 @@ export class ClaudeStreamParser {
     const event = parsed.data;
 
     if ("session_id" in event) {
-      this.onSession(event.session_id);
+      this.onSession(event.session_id, event.model ?? null);
+      return;
+    }
+
+    if ("tool_use_id" in event) {
+      const reply = this.backgroundAgentReplies.get(event.tool_use_id);
+      if (reply === undefined) return;
+      this.backgroundAgentReplies.delete(event.tool_use_id);
+      if (event.status === "completed") this.onEvent({ kind: "output", text: reply || (event.summary ?? ""), ref: event.tool_use_id });
+      else this.onEvent({ kind: "error", text: event.summary ?? `Agent ${event.status}`, ref: event.tool_use_id });
       return;
     }
 
     if ("message" in event) {
       const parent = event.parent_tool_use_id ?? undefined;
       const toolResult = "tool_use_result" in event ? event.tool_use_result : undefined;
-      for (const part of event.message.content) this.handlePart(part, parent, toolResult);
+      const fromAssistant = event.type === "assistant";
+      for (const part of event.message.content) this.handlePart(part, parent, toolResult, fromAssistant);
       return;
     }
 
@@ -133,12 +153,21 @@ export class ClaudeStreamParser {
     }
   }
 
+  finish(): void {
+    for (const ref of this.backgroundAgentReplies.keys()) {
+      this.onEvent({ kind: "error", text: "Stopped: Claude exited before this agent finished", ref });
+    }
+    this.backgroundAgentReplies.clear();
+  }
+
   private emit(event: AgentEvent, parent: string | undefined): void {
     this.onEvent(parent ? { ...event, parent } : event);
   }
 
-  private handlePart(part: ContentPart, parent: string | undefined, toolResult: unknown): void {
+  private handlePart(part: ContentPart, parent: string | undefined, toolResult: unknown, fromAssistant: boolean): void {
     if (part.type === "text" && "text" in part) {
+      if (!fromAssistant) return;
+      if (parent && this.backgroundAgentReplies.has(parent)) this.backgroundAgentReplies.set(parent, part.text);
       this.emit({ kind: "message", text: part.text }, parent);
       return;
     }
@@ -149,6 +178,7 @@ export class ClaudeStreamParser {
       if (agentTools.has(part.name)) {
         const title = stringField(part.input, "subagent_type") ?? "agent";
         const text = stringField(part.input, "description") ?? summary;
+        if (backgroundInputSchema.safeParse(part.input).success) this.backgroundAgentReplies.set(ref, "");
         this.emit({ kind: "agent", title, text, ref }, parent);
       } else if (commandTools.has(part.name)) {
         this.emit({ kind: "command", title: part.name, text: summary, ref }, parent);
@@ -163,6 +193,10 @@ export class ClaudeStreamParser {
 
     if ("tool_use_id" in part) {
       const ref = part.tool_use_id;
+      if (this.backgroundAgentReplies.has(ref)) {
+        if (!part.is_error) return;
+        this.backgroundAgentReplies.delete(ref);
+      }
       const diff = !part.is_error && this.fileRefs.has(ref) ? diffOf(toolResult) : "";
       if (diff) {
         this.emit({ kind: "diff", text: diff, ref }, parent);

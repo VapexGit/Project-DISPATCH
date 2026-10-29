@@ -77,6 +77,8 @@ export class TaskService {
       projectDir,
       model: choice.model,
       effort: choice.effort,
+      ranModel: null,
+      ranEffort: null,
       depth: plan.depth,
       status: "queued",
       result: null,
@@ -96,6 +98,8 @@ export class TaskService {
       ...previous,
       model: choice.model === undefined ? previous.model : choice.model,
       effort: choice.effort === undefined ? previous.effort : choice.effort,
+      ranModel: null,
+      ranEffort: null,
       id: randomUUID(),
       prompt,
       requestedBy: "user",
@@ -147,6 +151,10 @@ export class TaskService {
   eventsFor(taskId: string): TaskEvent[] {
     this.get(taskId);
     return this.events.forTask(taskId);
+  }
+
+  subagentEvents(projectDir: string, limit: number): TaskEvent[] {
+    return this.events.subagentsOf(this.tasks.list({ projectDir, limit }).map((task) => task.id));
   }
 
   eventsAfter(afterId: number | null, limit: number): TaskEvent[] {
@@ -217,6 +225,10 @@ export class TaskService {
         onEvent: (event) => this.record(task.id, event),
         onSession: (sessionId) => {
           task = { ...task, sessionId };
+          this.tasks.save(task);
+        },
+        onRunInfo: (info) => {
+          task = { ...task, ranModel: info.model, ranEffort: info.effort };
           this.tasks.save(task);
         },
       });
