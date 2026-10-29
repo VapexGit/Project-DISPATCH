@@ -114,7 +114,7 @@ export class TaskService {
     this.tasks.insert(task);
     this.record(task.id, { kind: "status", text: task.continuesId ? "Follow-up queued" : `Queued by ${task.requestedBy}` });
     this.logger.info("task queued", { taskId: task.id, agent: task.agent, requestedBy: task.requestedBy, depth: task.depth });
-    this.dispatch(task.agent);
+    this.dispatch();
     return task;
   }
 
@@ -158,7 +158,7 @@ export class TaskService {
   }
 
   resumeQueued(): void {
-    for (const agent of this.agents.ids()) this.dispatch(agent);
+    this.dispatch();
   }
 
   async drain(): Promise<void> {
@@ -177,15 +177,15 @@ export class TaskService {
     return lineage;
   }
 
-  private dispatch(agent: string): void {
-    if (this.running.has(agent)) return;
-    const next = this.tasks.nextQueued(agent);
-    if (!next) return;
-    const run = this.execute(next).finally(() => {
-      this.running.delete(agent);
-      this.dispatch(agent);
-    });
-    this.running.set(agent, run);
+  private dispatch(): void {
+    for (const task of this.tasks.runnable()) {
+      if (this.running.has(task.id)) continue;
+      const run = this.execute(task).finally(() => {
+        this.running.delete(task.id);
+        this.dispatch();
+      });
+      this.running.set(task.id, run);
+    }
   }
 
   private resumeSessionFor(task: Task): string | null {

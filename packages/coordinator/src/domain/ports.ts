@@ -30,7 +30,7 @@ export interface TaskRepository {
   save(task: Task): void;
   find(id: string): Task | undefined;
   list(filter: TaskFilter): Task[];
-  nextQueued(agent: string): Task | undefined;
+  runnable(): Task[];
   continuationOf(id: string): Task | undefined;
   failRunning(error: string, finishedAt: string): number;
 }
@@ -65,6 +65,10 @@ export interface AgentAdapter {
   run(request: AgentRunRequest): Promise<string>;
   describe(signal: AbortSignal): Promise<AgentCapabilities>;
   models(): Promise<readonly ModelOption[]>;
+}
+
+export interface ImageStore {
+  save(base64: string, mediaType: string): string | null;
 }
 
 export interface Logger {

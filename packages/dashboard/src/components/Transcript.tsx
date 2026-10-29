@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
 import { clock } from "../format";
 import { DiffView } from "./DiffView";
-import { ImageCall } from "./ImageCall";
+import { ImageCall, Thumbnail } from "./ImageCall";
 import styles from "./Transcript.module.css";
 
 interface TranscriptNode {
@@ -19,7 +19,7 @@ export function buildTranscript(events: readonly TaskEvent[]): TranscriptNode[] 
 
   for (const event of events) {
     const owner = event.ref ? byRef.get(event.ref) : undefined;
-    if (owner && (event.kind === "output" || event.kind === "diff" || event.kind === "error")) {
+    if (owner && (event.kind === "output" || event.kind === "diff" || event.kind === "picture" || event.kind === "error")) {
       owner.outputs.push(event);
       continue;
     }
@@ -53,7 +53,17 @@ function Output({ event }: { readonly event: TaskEvent }) {
   );
 }
 
+function Picture({ event }: { readonly event: TaskEvent }) {
+  return (
+    <div className={styles.output}>
+      <span className={styles.elbow}>⎿</span>
+      <Thumbnail image={event} />
+    </div>
+  );
+}
+
 function OutputView({ event }: { readonly event: TaskEvent }) {
+  if (event.kind === "picture") return <Picture event={event} />;
   return event.kind === "diff" ? <DiffView event={event} /> : <Output event={event} />;
 }
 
@@ -107,7 +117,7 @@ function NodeView({ node, pending, running }: NodeViewProps) {
     );
   }
 
-  if (event.kind === "output" || event.kind === "diff") return <OutputView event={event} />;
+  if (event.kind === "output" || event.kind === "diff" || event.kind === "picture") return <OutputView event={event} />;
 
   if (event.kind === "error") {
     return (

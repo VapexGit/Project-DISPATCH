@@ -53,7 +53,7 @@ export class SqliteTaskRepository implements TaskRepository {
   private readonly saveStatement: StatementSync;
   private readonly findStatement: StatementSync;
   private readonly listStatement: StatementSync;
-  private readonly nextQueuedStatement: StatementSync;
+  private readonly runnableStatement: StatementSync;
   private readonly continuationStatement: StatementSync;
   private readonly failRunningStatement: StatementSync;
 
@@ -73,9 +73,10 @@ export class SqliteTaskRepository implements TaskRepository {
       WHERE (:status IS NULL OR status = :status) AND (:project_dir IS NULL OR project_dir = :project_dir)
       ORDER BY created_at DESC, rowid DESC LIMIT :limit
     `);
-    this.nextQueuedStatement = database.prepare(`
-      SELECT * FROM tasks WHERE agent = ? AND status = 'queued'
-      ORDER BY created_at, rowid LIMIT 1
+    this.runnableStatement = database.prepare(`
+      SELECT task.* FROM tasks task LEFT JOIN tasks previous ON previous.id = task.continues_id
+      WHERE task.status = 'queued' AND (previous.id IS NULL OR previous.status NOT IN ('queued', 'running'))
+      ORDER BY task.created_at, task.rowid
     `);
     this.continuationStatement = database.prepare("SELECT * FROM tasks WHERE continues_id = ? LIMIT 1");
     this.failRunningStatement = database.prepare(`
@@ -110,9 +111,8 @@ export class SqliteTaskRepository implements TaskRepository {
       .map(toTask);
   }
 
-  nextQueued(agent: string): Task | undefined {
-    const row = this.nextQueuedStatement.get(agent);
-    return row ? toTask(row) : undefined;
+  runnable(): Task[] {
+    return this.runnableStatement.all().map(toTask);
   }
 
   continuationOf(id: string): Task | undefined {

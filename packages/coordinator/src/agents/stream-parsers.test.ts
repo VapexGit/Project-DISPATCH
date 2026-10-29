@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "../domain/event.js";
+import type { ImageStore } from "../domain/ports.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser, unwrapShell } from "./codex-stream.js";
 
 const cwd = "C:\\game";
+
+const images: ImageStore = { save: (data, mediaType) => (mediaType === "image/gif" ? null : `C:\\images\\${data}.${mediaType}`) };
 
 function collect(): { events: AgentEvent[]; onEvent: (event: AgentEvent) => void } {
   const events: AgentEvent[] = [];
@@ -23,7 +26,7 @@ describe("ClaudeStreamParser", () => {
   it("turns stream-json lines into linked events and an outcome", () => {
     const { events, onEvent } = collect();
     const sessions: string[] = [];
-    const parser = new ClaudeStreamParser(cwd, onEvent, (id) => sessions.push(id));
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, (id) => sessions.push(id));
     const lines = [
       { type: "system", subtype: "init", session_id: "claude-session", tools: ["Bash"] },
       assistant([{ type: "tool_use", id: "t1", name: "PowerShell", input: { command: "node --version" } }]),
@@ -71,6 +74,35 @@ describe("ClaudeStreamParser", () => {
     ]);
     expect(parser.outcome).toEqual({ isError: false, subtype: "success", result: "All done." });
     expect(sessions).toEqual(["claude-session"]);
+  });
+
+  it("saves images in tool results as pictures in place of Claude's source note", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const image = (data: string, mediaType: string) => ({ type: "image", source: { type: "base64", media_type: mediaType, data } });
+    const lines = [
+      assistant([{ type: "tool_use", id: "s1", name: "mcp__Roblox_Studio__screen_capture", input: { capture_id: "Shop" } }]),
+      user([
+        {
+          type: "tool_result",
+          tool_use_id: "s1",
+          content: [image("abc", "image/jpeg"), { type: "text", text: "[Image: source: C:\\Users\\me\\.claude\\blob.jpg]" }],
+        },
+      ]),
+      assistant([{ type: "tool_use", id: "s2", name: "mcp__blender__get_screenshot_of_window_as_image", input: {} }]),
+      user([{ type: "tool_result", tool_use_id: "s2", content: [image("def", "image/png"), { type: "text", text: "1920x1080" }] }]),
+      assistant([{ type: "tool_use", id: "s3", name: "mcp__blender__get_screenshot_of_window_as_image", input: {} }]),
+      user([{ type: "tool_result", tool_use_id: "s3", content: [image("ghi", "image/gif")] }]),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events.filter((event) => event.kind !== "tool")).toEqual([
+      { kind: "picture", text: "C:\\images\\abc.image/jpeg", ref: "s1" },
+      { kind: "picture", text: "C:\\images\\def.image/png", ref: "s2" },
+      { kind: "output", text: "1920x1080", ref: "s2" },
+      { kind: "output", text: "", ref: "s3" },
+    ]);
   });
 });
 
@@ -145,7 +177,7 @@ describe("CodexRolloutParser", () => {
 
   it("turns image generation in the rollout into an image event and its saved file", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexRolloutParser(cwd, since, onEvent);
+    const parser = new CodexRolloutParser(cwd, since, images, onEvent);
     const lines = [
       generated("2026-10-28T11:40:23.856Z", "old", { savedPath: "C:\\old.png", failure: null }),
       toolCall("2026-10-28T12:09:07.000Z", "call_skill", "text(await tools.exec_command({cmd:\"Get-Content image_gen/SKILL.md\"}))"),
@@ -167,7 +199,7 @@ describe("CodexRolloutParser", () => {
 
   it("opens an image event when only the finished image is seen", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexRolloutParser(cwd, since, onEvent);
+    const parser = new CodexRolloutParser(cwd, since, images, onEvent);
     parser.push(JSON.stringify(generated("2026-10-28T12:09:22.803Z", "exec-1", { savedPath: "C:\\a.png", failure: null })));
     expect(events).toEqual([
       { kind: "image", text: "Generating image", ref: "exec-1" },
@@ -175,9 +207,38 @@ describe("CodexRolloutParser", () => {
     ]);
   });
 
+  it("saves images that tools return to Codex as pictures, except generated ones", () => {
+    const { events, onEvent } = collect();
+    const parser = new CodexRolloutParser(cwd, since, images, onEvent);
+    const output = (timestamp: string, callId: string, parts: unknown[]) => ({
+      timestamp,
+      type: "response_item",
+      payload: { type: "custom_tool_call_output", call_id: callId, output: parts },
+    });
+    const picture = (url: string) => ({ type: "input_image", image_url: url, detail: "high" });
+
+    parser.push(JSON.stringify(output("2026-10-28T11:00:00.000Z", "old", [picture("data:image/png;base64,old")])));
+    parser.push(JSON.stringify(toolCall("2026-10-28T12:09:01.000Z", "call_cap", "await tools.mcp__roblox_studio__screen_capture({})")));
+    parser.push(
+      JSON.stringify(
+        output("2026-10-28T12:09:02.000Z", "call_cap", [
+          { type: "input_text", text: "Script completed" },
+          picture("data:image/jpeg;base64,/9j/4A"),
+        ]),
+      ),
+    );
+    parser.push(JSON.stringify(toolCall("2026-10-28T12:09:08.000Z", "call_gen", "await tools.image_gen__imagegen({prompt})")));
+    parser.push(JSON.stringify(output("2026-10-28T12:09:20.000Z", "call_gen", [picture("data:image/png;base64,gen")])));
+
+    expect(events).toEqual([
+      { kind: "picture", text: "C:\\images\\/9j/4A.image/jpeg" },
+      { kind: "image", text: "Generating image", ref: "call_gen" },
+    ]);
+  });
+
   it("turns file changes in the rollout into file events with their diffs", () => {
     const { events, onEvent } = collect();
-    const parser = new CodexRolloutParser(cwd, since, onEvent);
+    const parser = new CodexRolloutParser(cwd, since, images, onEvent);
     const changed = (timestamp: string, changes: Record<string, unknown>) => ({
       timestamp,
       type: "event_msg",

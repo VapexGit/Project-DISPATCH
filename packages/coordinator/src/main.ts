@@ -15,6 +15,7 @@ import { LockService } from "./services/lock-service.js";
 import { ProjectService } from "./services/project-service.js";
 import { TaskService } from "./services/task-service.js";
 import { openDatabase } from "./store/database.js";
+import { FileImageStore } from "./store/file-image-store.js";
 import { SqliteLockRepository } from "./store/sqlite-lock-repository.js";
 import { SqliteProjectRepository } from "./store/sqlite-project-repository.js";
 import { SqliteTaskEventRepository } from "./store/sqlite-task-event-repository.js";
@@ -23,7 +24,8 @@ import { SqliteTaskRepository } from "./store/sqlite-task-repository.js";
 const config = loadConfig(process.env);
 const logger = createLogger("coordinator");
 const database = openDatabase(config.databasePath);
-const agents = new AgentRegistry([new ClaudeAgent(), new CodexAgent(config.codexHome)]);
+const images = new FileImageStore(config.imagesDir);
+const agents = new AgentRegistry([new ClaudeAgent(images), new CodexAgent(config.codexHome, images)]);
 const projects = new ProjectService(new SqliteProjectRepository(database));
 const capabilities = new CapabilityService(agents, logger);
 const briefing = (projectDir: string | null): string =>
@@ -53,7 +55,7 @@ const server = createHttpServer({
   api: { agents, tasks, projects, capabilities, locks, briefing },
   handleMcp: createMcpHandler({ agents, tasks, locks, briefingFor }, briefingFor),
   serveStatic: createStaticHandler(config.dashboardDir),
-  serveImage: createImageHandler(join(config.codexHome, "generated_images")),
+  serveImage: createImageHandler([join(config.codexHome, "generated_images"), config.imagesDir]),
   logger,
 });
 

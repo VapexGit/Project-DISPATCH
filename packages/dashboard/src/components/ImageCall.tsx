@@ -25,11 +25,17 @@ function Lightbox({ image, onClose }: { readonly image: TaskEvent; readonly onCl
   );
 }
 
-function Thumbnail({ image }: { readonly image: TaskEvent }) {
+export function Thumbnail({ image }: { readonly image: TaskEvent }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className={styles.thumbnail} onClick={() => setOpen(true)} title="Click to expand">
+      <button
+        type="button"
+        className={styles.thumbnail}
+        data-kind={image.kind}
+        onClick={() => setOpen(true)}
+        title="Click to expand"
+      >
         <img src={imageUrl(image.text)} alt={image.title ?? "Generated image"} />
       </button>
       {open && <Lightbox image={image} onClose={() => setOpen(false)} />}

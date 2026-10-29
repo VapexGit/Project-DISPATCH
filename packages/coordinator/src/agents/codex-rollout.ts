@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
+import type { ImageStore } from "../domain/ports.js";
 import { relativeTo } from "./describe.js";
 import { wholeFileDiff } from "./diff-text.js";
 import { parseJsonLine } from "./process.js";
@@ -17,6 +18,20 @@ const toolCallSchema = z.object({
     arguments: z.string().optional(),
   }),
 });
+
+const toolOutputSchema = z.object({
+  timestamp: z.string(),
+  type: z.literal("response_item"),
+  payload: z.object({
+    type: z.enum(["custom_tool_call_output", "function_call_output"]),
+    call_id: z.string(),
+    output: z.unknown(),
+  }),
+});
+
+const inputImageSchema = z.object({ type: z.literal("input_image"), image_url: z.string() });
+
+const dataUrl = /^data:(image\/[\w.+-]+);base64,(.+)$/s;
 
 const imageItemSchema = z.object({
   type: z.literal("Extension"),
@@ -44,7 +59,7 @@ const completedSchema = z.object({
   payload: z.object({ type: z.literal("item_completed"), item: z.union([imageItemSchema, fileChangeItemSchema]) }),
 });
 
-const lineSchema = z.union([toolCallSchema, completedSchema]);
+const lineSchema = z.union([toolCallSchema, toolOutputSchema, completedSchema]);
 
 type ImageItem = z.infer<typeof imageItemSchema>;
 type FileChangeItem = z.infer<typeof fileChangeItemSchema>;
@@ -63,21 +78,32 @@ function diffOf(change: FileChange): string {
   return "unified_diff" in change ? change.unified_diff : wholeFileDiff(change.content, change.type);
 }
 
+function dataUrlsIn(output: unknown): string[] {
+  if (!Array.isArray(output)) return [];
+  return output.flatMap((part) => {
+    const parsed = inputImageSchema.safeParse(part);
+    return parsed.success ? [parsed.data.image_url] : [];
+  });
+}
+
 export class CodexRolloutParser {
   private imageRef: string | null = null;
 
   constructor(
     private readonly cwd: string,
     private readonly since: Date,
+    private readonly images: ImageStore,
     private readonly onEvent: (event: AgentEvent) => void,
   ) {}
 
   push(line: string): void {
-    if (!line.includes("image_gen") && !line.includes('"FileChange"')) return;
+    if (!line.includes("image_gen") && !line.includes('"FileChange"') && !line.includes('"input_image"')) return;
     const parsed = lineSchema.safeParse(parseJsonLine(line));
     if (!parsed.success || Date.parse(parsed.data.timestamp) < this.since.getTime()) return;
     const { payload } = parsed.data;
-    if (!("item" in payload)) {
+    if ("output" in payload) {
+      if (payload.call_id !== this.imageRef) this.pictures(payload.output);
+    } else if (!("item" in payload)) {
       if (imageTool.test(`${payload.name} ${payload.input ?? payload.arguments ?? ""}`)) this.started(payload.call_id);
     } else if (payload.item.type === "FileChange") this.changed(payload.item);
     else this.finished(payload.item);
@@ -89,6 +115,14 @@ export class CodexRolloutParser {
       this.onEvent({ kind: "file", title: capitalize(change.type), text: relativeTo(this.cwd, path), ref });
       const diff = diffOf(change);
       if (diff) this.onEvent({ kind: "diff", text: diff, ref });
+    }
+  }
+
+  private pictures(output: unknown): void {
+    for (const url of dataUrlsIn(output)) {
+      const [, mediaType = "", data = ""] = dataUrl.exec(url) ?? [];
+      const path = this.images.save(data, mediaType);
+      if (path) this.onEvent({ kind: "picture", text: path });
     }
   }
 

@@ -102,13 +102,14 @@ describe("TaskService", () => {
     expect(tasks.get(queued.id)).toMatchObject({ status: "failed", error: "rate limited" });
   });
 
-  it("runs one task per agent at a time, in order", async () => {
+  it("runs separate sessions of one agent at once and each session's turns in order", async () => {
     let active = 0;
     let maxActive = 0;
     const order: string[] = [];
     const codex = new FakeAgent("codex", async (request) => {
       active += 1;
       maxActive = Math.max(maxActive, active);
+      request.onSession(`thread-${request.prompt.split("\n").at(-1)}`);
       await new Promise((resolve) => setTimeout(resolve, 10));
       order.push(request.prompt.split("\n").at(-1) ?? "");
       active -= 1;
@@ -116,12 +117,14 @@ describe("TaskService", () => {
     });
     const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
 
-    tasks.delegate(claude, "codex", "first");
+    const first = tasks.delegate(claude, "codex", "first");
     tasks.delegate(claude, "codex", "second");
+    tasks.followUp(first.id, "first again");
     await tasks.drain();
 
-    expect(maxActive).toBe(1);
-    expect(order).toEqual(["first", "second"]);
+    expect(maxActive).toBe(2);
+    expect(order).toEqual(["first", "second", "first again"]);
+    expect(codex.requests[2]?.resumeSessionId).toBe("thread-first");
   });
 
   it("rejects delegation back up the chain", async () => {
@@ -163,7 +166,7 @@ describe("TaskService", () => {
   it("cancels running and queued tasks", async () => {
     const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", untilAborted)]);
     const running = tasks.delegate(claude, "codex", "long");
-    const queued = tasks.delegate(claude, "codex", "next");
+    const queued = tasks.followUp(running.id, "next");
 
     expect(tasks.cancel(queued.id).status).toBe("failed");
     tasks.cancel(running.id);
@@ -179,9 +182,13 @@ describe("TaskService", () => {
     tempDirs.push(dir);
     const databasePath = join(dir, "coordinator.db");
 
-    const first = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", never)], { databasePath });
+    const stuck = new FakeAgent("codex", (request) => {
+      request.onSession("thread-1");
+      return never();
+    });
+    const first = await createCoordinator([new FakeAgent("claude"), stuck], { databasePath });
     const interrupted = first.tasks.delegate(claude, "codex", "long job");
-    const waiting = first.tasks.delegate(claude, "codex", "next job");
+    const waiting = first.tasks.followUp(interrupted.id, "next job");
     first.database.close();
 
     const second = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")], { databasePath, projectDir: null });

@@ -35,6 +35,15 @@
   object-fit: cover;
 }
 
+.thumbnail[data-kind="picture"] {
+  width: min(360px, 100%);
+  aspect-ratio: 16 / 10;
+}
+
+.thumbnail[data-kind="picture"] img {
+  object-fit: contain;
+}
+
 .creating {
   display: grid;
   place-items: end start;

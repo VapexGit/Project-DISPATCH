@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
+import type { ImageStore } from "../domain/ports.js";
 import { describeToolName, stringField, summarizeInput } from "./describe.js";
 import { hunksToDiff, wholeFileDiff } from "./diff-text.js";
 import { parseJsonLine } from "./process.js";
@@ -51,6 +52,13 @@ const fileResultSchema = z.object({
     .optional(),
 });
 
+const imagePartSchema = z.object({
+  type: z.literal("image"),
+  source: z.object({ type: z.literal("base64"), media_type: z.string(), data: z.string() }),
+});
+
+const imageSourceNote = /^\[Image: source: .*\]$/gm;
+
 const commandTools = new Set(["Bash", "PowerShell"]);
 const fileTools = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const agentTools = new Set(["Task", "Agent"]);
@@ -72,6 +80,14 @@ function textOf(content: unknown): string {
   return JSON.stringify(content);
 }
 
+function imagesOf(content: unknown): z.infer<typeof imagePartSchema>["source"][] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((part) => {
+    const parsed = imagePartSchema.safeParse(part);
+    return parsed.success ? [parsed.data.source] : [];
+  });
+}
+
 function diffOf(toolResult: unknown): string {
   const parsed = fileResultSchema.safeParse(toolResult);
   if (!parsed.success) return "";
@@ -86,6 +102,7 @@ export class ClaudeStreamParser {
 
   constructor(
     private readonly cwd: string,
+    private readonly images: ImageStore,
     private readonly onEvent: (event: AgentEvent) => void,
     private readonly onSession: (sessionId: string) => void,
   ) {}
@@ -151,7 +168,10 @@ export class ClaudeStreamParser {
         this.emit({ kind: "diff", text: diff, ref }, parent);
         return;
       }
-      this.emit({ kind: part.is_error ? "error" : "output", text: textOf(part.content), ref }, parent);
+      const pictures = imagesOf(part.content).flatMap((image) => this.images.save(image.data, image.media_type) ?? []);
+      for (const path of pictures) this.emit({ kind: "picture", text: path, ref }, parent);
+      const text = textOf(part.content).replace(imageSourceNote, "").trim();
+      if (pictures.length === 0 || text) this.emit({ kind: part.is_error ? "error" : "output", text, ref }, parent);
     }
   }
 }

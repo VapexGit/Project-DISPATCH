@@ -12,13 +12,15 @@ const imageTypes: Readonly<Record<string, string>> = {
 
 export type ImageHandler = (path: string | null, response: ServerResponse) => Promise<void>;
 
-export function createImageHandler(directory: string): ImageHandler {
-  const root = resolve(directory) + sep;
+export function createImageHandler(directories: readonly string[]): ImageHandler {
+  const roots = directories.map((directory) => resolve(directory) + sep);
 
   return async (path, response) => {
     const requested = path ? resolve(path) : "";
     const type = imageTypes[extname(requested).toLowerCase()];
-    if (!type || !requested.startsWith(root)) throw new NotFoundError("Only generated images can be served");
+    if (!type || !roots.some((root) => requested.startsWith(root))) {
+      throw new NotFoundError("Only agent images can be served");
+    }
     const body = await readFile(requested).catch(() => {
       throw new NotFoundError(`No image at ${requested}`);
     });

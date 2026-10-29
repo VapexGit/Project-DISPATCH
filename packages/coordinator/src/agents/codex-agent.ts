@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
-import type { AgentAdapter, AgentRunRequest } from "../domain/ports.js";
+import type { AgentAdapter, AgentRunRequest, ImageStore } from "../domain/ports.js";
 import { collectLines, skillsIn } from "./capability-scan.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser } from "./codex-stream.js";
@@ -42,6 +42,7 @@ export class CodexAgent implements AgentAdapter {
 
   constructor(
     private readonly codexHome: string,
+    private readonly images: ImageStore,
     private readonly command = "codex",
   ) {}
 
@@ -60,7 +61,7 @@ export class CodexAgent implements AgentAdapter {
   }
 
   async run(request: AgentRunRequest): Promise<string> {
-    const rollout = new CodexRolloutParser(request.cwd, new Date(), request.onEvent);
+    const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent);
     const followers: RolloutFollower[] = [];
     const parser = new CodexStreamParser(request.cwd, request.onEvent, (sessionId) => {
       request.onSession(sessionId);

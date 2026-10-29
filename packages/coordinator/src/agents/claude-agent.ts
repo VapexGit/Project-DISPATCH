@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
-import type { AgentAdapter, AgentRunRequest } from "../domain/ports.js";
+import type { AgentAdapter, AgentRunRequest, ImageStore } from "../domain/ports.js";
 import { collectLines, skillsIn } from "./capability-scan.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
 import { runProcess, tail } from "./process.js";
@@ -28,7 +28,10 @@ export function parseClaudeMcpList(lines: readonly string[]): McpServerInfo[] {
 export class ClaudeAgent implements AgentAdapter {
   readonly id = "claude";
 
-  constructor(private readonly command = "claude") {}
+  constructor(
+    private readonly images: ImageStore,
+    private readonly command = "claude",
+  ) {}
 
   async describe(signal: AbortSignal): Promise<AgentCapabilities> {
     const [lines, skills] = await Promise.all([
@@ -50,7 +53,7 @@ export class ClaudeAgent implements AgentAdapter {
         JSON.stringify({ mcpServers: { coordinator: { type: "http", url: request.coordinatorUrl } } }),
       );
 
-      const parser = new ClaudeStreamParser(request.cwd, request.onEvent, request.onSession);
+      const parser = new ClaudeStreamParser(request.cwd, this.images, request.onEvent, request.onSession);
       const resume = request.resumeSessionId ? ["--resume", request.resumeSessionId] : [];
       const model = request.model ? ["--model", request.model] : [];
       const effort = request.effort ? ["--effort", request.effort] : [];

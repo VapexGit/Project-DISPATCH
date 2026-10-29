@@ -81,7 +81,7 @@ export function createTestServer(coordinator: Coordinator, dashboardDir: string,
     api: { agents, tasks, projects, capabilities, locks, briefing },
     handleMcp: createMcpHandler({ agents, tasks, locks, briefingFor }, briefingFor),
     serveStatic: createStaticHandler(dashboardDir),
-    serveImage: createImageHandler(imagesDir),
+    serveImage: createImageHandler([imagesDir]),
     logger: silentLogger,
   });
 }

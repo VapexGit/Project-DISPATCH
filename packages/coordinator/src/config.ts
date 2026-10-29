@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
@@ -21,6 +21,7 @@ export interface Config {
   readonly host: string;
   readonly port: number;
   readonly databasePath: string;
+  readonly imagesDir: string;
   readonly dashboardDir: string;
   readonly maxDepth: number;
   readonly taskTimeoutMs: number;
@@ -36,6 +37,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     host: parsed.COORDINATOR_HOST,
     port: parsed.COORDINATOR_PORT,
     databasePath: resolve(parsed.COORDINATOR_DB),
+    imagesDir: join(dirname(resolve(parsed.COORDINATOR_DB)), "images"),
     dashboardDir: resolve(parsed.COORDINATOR_DASHBOARD_DIR),
     maxDepth: parsed.COORDINATOR_MAX_DEPTH,
     taskTimeoutMs: parsed.COORDINATOR_TASK_TIMEOUT_MINUTES * 60_000,

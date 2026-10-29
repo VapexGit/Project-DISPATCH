@@ -48,7 +48,7 @@ export function eventLabel(event: TaskEvent): string {
 }
 
 export function isOutput(event: TaskEvent): boolean {
-  return event.kind === "output" || event.kind === "diff";
+  return event.kind === "output" || event.kind === "diff" || event.kind === "picture";
 }
 
 export function basename(path: string): string {
@@ -65,5 +65,6 @@ export const kindGlyphs: Readonly<Record<EventKind, string>> = {
   output: "⎿",
   agent: "◆",
   image: "▣",
+  picture: "▣",
   error: "!",
 };
