@@ -101,6 +101,28 @@ describe("ClaudeStreamParser", () => {
     ]);
   });
 
+  it("treats an agent Claude launched async as running until its notification, even without run_in_background", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const lines = [
+      assistant([{ type: "tool_use", id: "b1", name: "Agent", input: { subagent_type: "Explore", description: "find shop" } }]),
+      {
+        ...user([{ type: "tool_result", tool_use_id: "b1", content: [{ type: "text", text: "Async agent launched successfully." }] }]),
+        tool_use_result: { isAsync: true, status: "async_launched", agentId: "a1" },
+      },
+      assistant([{ type: "text", text: "Shop is in Shop.luau" }], "b1"),
+      { type: "system", subtype: "task_notification", tool_use_id: "b1", status: "completed", summary: "done" },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events).toEqual([
+      { kind: "agent", title: "Explore", text: "find shop", ref: "b1" },
+      { kind: "message", text: "Shop is in Shop.luau", parent: "b1" },
+      { kind: "output", text: "Shop is in Shop.luau", ref: "b1" },
+    ]);
+  });
+
   it("uses a background subagent's last message as its result, and stops the ones Claude exits on", () => {
     const { events, onEvent } = collect();
     const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
@@ -124,6 +146,110 @@ describe("ClaudeStreamParser", () => {
       { kind: "output", text: "Full report:\n- one\n- two", ref: "b1" },
       { kind: "error", text: "Stopped: Claude exited before this agent finished", ref: "b2" },
     ]);
+  });
+
+  it("labels Read, Search, web and fetch results the way Claude Code's terminal does", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const call = (id: string, name: string, input: unknown, toolResult: unknown) => [
+      assistant([{ type: "tool_use", id, name, input }]),
+      { ...user([{ type: "tool_result", tool_use_id: id, content: "body" }]), tool_use_result: toolResult },
+    ];
+    const lines = [
+      ...call("r", "Read", { file_path: "C:\game\a.luau" }, { type: "text", file: { numLines: 130, totalLines: 380 } }),
+      ...call("g", "Glob", { pattern: "**/*.luau" }, { filenames: ["a.luau"], numFiles: 1 }),
+      ...call("c", "Grep", { pattern: "Shop" }, { mode: "count", numFiles: 5, numMatches: 12 }),
+      ...call("l", "Grep", { pattern: "Shop" }, { mode: "content", numFiles: 2, numLines: 1 }),
+      ...call("w", "WebSearch", { query: "roblox" }, { query: "roblox", durationSeconds: 6.05, searchCount: 2 }),
+      ...call("f", "WebFetch", { url: "https://x" }, { bytes: 10077, code: 200, codeText: "OK" }),
+      ...call("b", "Bash", { command: "ls" }, { stdout: "body", stderr: "" }),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events.filter((event) => event.kind === "output").map((event) => event.title)).toEqual([
+      "Read 130 lines",
+      "Found 1 file",
+      "Found 12 matches across 5 files",
+      "Found 1 line",
+      "Did 2 searches in 6s",
+      "Received 9.8KB (200 OK)",
+      undefined,
+    ]);
+  });
+
+  it("adds up each API call's tokens once per message, then trusts each result's totals", () => {
+    const usages: unknown[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
+    const api = { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 5 };
+    const message = (id: string, content: unknown[], parent: string | null = null) => ({
+      type: "assistant",
+      parent_tool_use_id: parent,
+      message: { id, usage: api, content },
+    });
+    const lines = [
+      message("m1", [{ type: "text", text: "a" }]),
+      message("m1", [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }]),
+      message("s1", [{ type: "text", text: "sub" }], "t9"),
+      message("m2", [{ type: "text", text: "b" }]),
+      { type: "result", subtype: "success", is_error: false, result: "b", usage: { ...api, cache_read_input_tokens: 2000, output_tokens: 40 } },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(usages).toEqual([
+      { input: 1102, output: 5 },
+      { input: 2204, output: 10 },
+      { input: 2102, output: 40 },
+    ]);
+  });
+
+  it("closes a background subagent with Claude Code's Done line", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const usage = { total_tokens: 34367, tool_uses: 3, duration_ms: 62000 };
+    const lines = [
+      assistant([{ type: "tool_use", id: "b1", name: "Agent", input: { subagent_type: "Explore", run_in_background: true } }]),
+      assistant([{ type: "text", text: "report" }], "b1"),
+      { type: "system", subtype: "task_notification", tool_use_id: "b1", status: "completed", usage },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events.at(-1)).toEqual({ kind: "output", text: "report", ref: "b1", title: "Done (3 tool uses · 34.4k tokens · 1m 2s)" });
+  });
+
+  it("builds a subagent's edit diff from the tool input when the stream sends no patch", () => {
+    const { events, onEvent } = collect();
+    const files: Record<string, string> = { "C:\\game\\Shop.luau": "local a = 1\r\nlocal price = 20\r\nreturn a\r\n" };
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, (path) => files[path] ?? null);
+    const edit = { file_path: "C:\\game\\Shop.luau", old_string: "local a = 1\nlocal price = 10", new_string: "local a = 1\nlocal price = 20" };
+    const lines = [
+      assistant([{ type: "tool_use", id: "e1", name: "Edit", input: edit }], "a1"),
+      user([{ type: "tool_result", tool_use_id: "e1", content: "The file has been updated." }], "a1"),
+      assistant([{ type: "tool_use", id: "e2", name: "Edit", input: { ...edit, file_path: "C:\\game\\Gone.luau" } }], "a1"),
+      user([{ type: "tool_result", tool_use_id: "e2", content: "The file has been updated." }], "a1"),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events.filter((event) => event.kind !== "file")).toEqual([
+      { kind: "diff", text: "@@ -1,2 +1,2 @@\n local a = 1\n-local price = 10\n+local price = 20", ref: "e1", parent: "a1" },
+      { kind: "output", text: "The file has been updated.", ref: "e2", parent: "a1" },
+    ]);
+  });
+
+  it("finishes a background agent launched inside a subagent under that subagent", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const lines = [
+      assistant([{ type: "tool_use", id: "n1", name: "Agent", input: { subagent_type: "Explore", run_in_background: true } }], "a1"),
+      { type: "system", subtype: "task_notification", tool_use_id: "n1", status: "completed", summary: "nested" },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events.at(-1)).toEqual({ kind: "output", text: "nested", ref: "n1", parent: "a1" });
   });
 
   it("saves images in tool results as pictures in place of Claude's source note", () => {
@@ -250,6 +376,29 @@ describe("CodexRolloutParser", () => {
       payload: { type: "item_completed", item: { type: "Extension", kind: "image_gen.generation", id, result: "iVBOR", ...fields } },
     };
   }
+
+  it("adds up this run's token counts and skips earlier turns", () => {
+    const usages: unknown[] = [];
+    const parser = new CodexRolloutParser(cwd, since, images, () => {}, () => {}, (usage) => usages.push(usage));
+    const count = (timestamp: string, input: number, output: number) => ({
+      timestamp,
+      type: "event_msg",
+      payload: { type: "token_count", info: { last_token_usage: { input_tokens: input, output_tokens: output } } },
+    });
+    const lines = [
+      count("2026-10-28T12:08:00.000Z", 9999, 9999),
+      { timestamp: "2026-10-28T12:09:01.000Z", type: "event_msg", payload: { type: "token_count", info: null } },
+      count("2026-10-28T12:09:02.000Z", 21703, 59),
+      count("2026-10-28T12:09:03.000Z", 22684, 57),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(usages).toEqual([
+      { input: 21703, output: 59 },
+      { input: 44387, output: 116 },
+    ]);
+  });
 
   it("turns image generation in the rollout into an image event and its saved file", () => {
     const { events, onEvent } = collect();

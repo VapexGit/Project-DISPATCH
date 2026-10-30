@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
+import type { TokenUsage } from "../domain/task.js";
 import type { ImageStore } from "../domain/ports.js";
+import { agentDoneSummary, claudeToolSummary } from "./claude-summary.js";
 import { describeToolName, stringField, summarizeInput } from "./describe.js";
-import { hunksToDiff, wholeFileDiff } from "./diff-text.js";
+import { hunksToDiff, replacementDiff, wholeFileDiff } from "./diff-text.js";
 import { parseJsonLine } from "./process.js";
 
 const contentPartSchema = z.union([
@@ -27,11 +31,12 @@ const lineSchema = z.union([
     tool_use_id: z.string(),
     status: z.string(),
     summary: z.string().optional(),
+    usage: z.object({ total_tokens: z.number(), tool_uses: z.number(), duration_ms: z.number() }).optional(),
   }),
   z.object({
     type: z.enum(["assistant", "user"]),
     parent_tool_use_id: z.string().nullable().optional(),
-    message: z.object({ content: z.array(contentPartSchema) }),
+    message: z.object({ id: z.string().optional(), usage: z.unknown().optional(), content: z.array(contentPartSchema) }),
     tool_use_result: z.unknown().optional(),
   }),
   z.object({
@@ -39,6 +44,7 @@ const lineSchema = z.union([
     subtype: z.string(),
     is_error: z.boolean(),
     result: z.string().optional(),
+    usage: z.unknown().optional(),
   }),
   z.object({ type: z.string() }),
 ]);
@@ -59,12 +65,34 @@ const fileResultSchema = z.object({
     .optional(),
 });
 
+const apiUsageSchema = z.object({
+  input_tokens: z.number().default(0),
+  cache_creation_input_tokens: z.number().default(0),
+  cache_read_input_tokens: z.number().default(0),
+  output_tokens: z.number().default(0),
+});
+
+const noUsage: TokenUsage = { input: 0, output: 0 };
+
+function tokensOf(usage: unknown): TokenUsage {
+  const parsed = apiUsageSchema.safeParse(usage);
+  if (!parsed.success) return noUsage;
+  const { input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens } = parsed.data;
+  return { input: input_tokens + cache_creation_input_tokens + cache_read_input_tokens, output: output_tokens };
+}
+
+function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
+  return { input: a.input + b.input, output: a.output + b.output };
+}
+
 const imagePartSchema = z.object({
   type: z.literal("image"),
   source: z.object({ type: z.literal("base64"), media_type: z.string(), data: z.string() }),
 });
 
 const backgroundInputSchema = z.object({ run_in_background: z.literal(true) });
+
+const asyncLaunchSchema = z.object({ status: z.literal("async_launched") });
 
 const imageSourceNote = /^\[Image: source: .*\]$/gm;
 
@@ -97,6 +125,36 @@ function imagesOf(content: unknown): z.infer<typeof imagePartSchema>["source"][]
   });
 }
 
+const replacementSchema = z.object({ old_string: z.string(), new_string: z.string() });
+const editInputSchema = replacementSchema.extend({ file_path: z.string() });
+const multiEditInputSchema = z.object({ file_path: z.string(), edits: z.array(replacementSchema) });
+const writeInputSchema = z.object({ file_path: z.string(), content: z.string() });
+
+export type ReadText = (path: string) => string | null;
+
+function readTextFile(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function inputDiff(input: unknown, cwd: string, readText: ReadText): string {
+  const write = writeInputSchema.safeParse(input);
+  if (write.success) return wholeFileDiff(write.data.content, "add");
+  const edit = editInputSchema.safeParse(input);
+  const multi = multiEditInputSchema.safeParse(input);
+  const filePath = edit.data?.file_path ?? multi.data?.file_path;
+  if (!filePath) return "";
+  const fileText = readText(isAbsolute(filePath) ? filePath : join(cwd, filePath));
+  const replacements = edit.data ? [edit.data] : (multi.data?.edits ?? []);
+  return replacements
+    .map((replacement) => replacementDiff(replacement.old_string, replacement.new_string, fileText))
+    .filter(Boolean)
+    .join("\n");
+}
+
 function diffOf(toolResult: unknown): string {
   const parsed = fileResultSchema.safeParse(toolResult);
   if (!parsed.success) return "";
@@ -107,14 +165,21 @@ function diffOf(toolResult: unknown): string {
 
 export class ClaudeStreamParser {
   private outcomeValue: ClaudeOutcome | null = null;
-  private readonly fileRefs = new Set<string>();
+  private readonly fileInputs = new Map<string, unknown>();
+  private readonly agentParents = new Map<string, string | undefined>();
+  private readonly toolNames = new Map<string, string>();
   private readonly backgroundAgentReplies = new Map<string, string>();
+  private readonly countedMessages = new Set<string>();
+  private finishedTurns: TokenUsage = noUsage;
+  private currentTurn: TokenUsage = noUsage;
 
   constructor(
     private readonly cwd: string,
     private readonly images: ImageStore,
     private readonly onEvent: (event: AgentEvent) => void,
     private readonly onSession: (sessionId: string, model: string | null) => void,
+    private readonly onUsage: (usage: TokenUsage) => void = () => {},
+    private readonly readText: ReadText = readTextFile,
   ) {}
 
   get outcome(): ClaudeOutcome | null {
@@ -135,8 +200,13 @@ export class ClaudeStreamParser {
       const reply = this.backgroundAgentReplies.get(event.tool_use_id);
       if (reply === undefined) return;
       this.backgroundAgentReplies.delete(event.tool_use_id);
-      if (event.status === "completed") this.onEvent({ kind: "output", text: reply || (event.summary ?? ""), ref: event.tool_use_id });
-      else this.onEvent({ kind: "error", text: event.summary ?? `Agent ${event.status}`, ref: event.tool_use_id });
+      const ref = event.tool_use_id;
+      const parent = this.agentParents.get(ref);
+      const done = event.usage
+        ? { title: agentDoneSummary(event.usage.tool_uses, event.usage.total_tokens, event.usage.duration_ms) }
+        : {};
+      if (event.status === "completed") this.emit({ kind: "output", text: reply || (event.summary ?? ""), ref, ...done }, parent);
+      else this.emit({ kind: "error", text: event.summary ?? `Agent ${event.status}`, ref }, parent);
       return;
     }
 
@@ -144,18 +214,29 @@ export class ClaudeStreamParser {
       const parent = event.parent_tool_use_id ?? undefined;
       const toolResult = "tool_use_result" in event ? event.tool_use_result : undefined;
       const fromAssistant = event.type === "assistant";
+      if (fromAssistant && !parent) this.countMessage(event.message.id, event.message.usage);
       for (const part of event.message.content) this.handlePart(part, parent, toolResult, fromAssistant);
       return;
     }
 
     if ("is_error" in event) {
       this.outcomeValue = { isError: event.is_error, subtype: event.subtype, result: event.result ?? "" };
+      this.finishedTurns = addUsage(this.finishedTurns, tokensOf(event.usage));
+      this.currentTurn = noUsage;
+      this.onUsage(this.finishedTurns);
     }
+  }
+
+  private countMessage(id: string | undefined, usage: unknown): void {
+    if (!id || usage === undefined || this.countedMessages.has(id)) return;
+    this.countedMessages.add(id);
+    this.currentTurn = addUsage(this.currentTurn, tokensOf(usage));
+    this.onUsage(addUsage(this.finishedTurns, this.currentTurn));
   }
 
   finish(): void {
     for (const ref of this.backgroundAgentReplies.keys()) {
-      this.onEvent({ kind: "error", text: "Stopped: Claude exited before this agent finished", ref });
+      this.emit({ kind: "error", text: "Stopped: Claude exited before this agent finished", ref }, this.agentParents.get(ref));
     }
     this.backgroundAgentReplies.clear();
   }
@@ -174,16 +255,18 @@ export class ClaudeStreamParser {
 
     if ("name" in part) {
       const ref = part.id;
+      this.toolNames.set(ref, part.name);
       const summary = summarizeInput(part.input, this.cwd);
       if (agentTools.has(part.name)) {
         const title = stringField(part.input, "subagent_type") ?? "agent";
         const text = stringField(part.input, "description") ?? summary;
         if (backgroundInputSchema.safeParse(part.input).success) this.backgroundAgentReplies.set(ref, "");
+        this.agentParents.set(ref, parent);
         this.emit({ kind: "agent", title, text, ref }, parent);
       } else if (commandTools.has(part.name)) {
         this.emit({ kind: "command", title: part.name, text: summary, ref }, parent);
       } else if (fileTools.has(part.name)) {
-        this.fileRefs.add(ref);
+        this.fileInputs.set(ref, part.input);
         this.emit({ kind: "file", title: part.name, text: summary, ref }, parent);
       } else {
         this.emit({ kind: "tool", title: describeToolName(part.name), text: summary, ref }, parent);
@@ -193,11 +276,16 @@ export class ClaudeStreamParser {
 
     if ("tool_use_id" in part) {
       const ref = part.tool_use_id;
+      if (!part.is_error && asyncLaunchSchema.safeParse(toolResult).success) {
+        if (!this.backgroundAgentReplies.has(ref)) this.backgroundAgentReplies.set(ref, "");
+        return;
+      }
       if (this.backgroundAgentReplies.has(ref)) {
         if (!part.is_error) return;
         this.backgroundAgentReplies.delete(ref);
       }
-      const diff = !part.is_error && this.fileRefs.has(ref) ? diffOf(toolResult) : "";
+      const input = this.fileInputs.get(ref);
+      const diff = !part.is_error && this.fileInputs.has(ref) ? diffOf(toolResult) || inputDiff(input, this.cwd, this.readText) : "";
       if (diff) {
         this.emit({ kind: "diff", text: diff, ref }, parent);
         return;
@@ -205,7 +293,9 @@ export class ClaudeStreamParser {
       const pictures = imagesOf(part.content).flatMap((image) => this.images.save(image.data, image.media_type) ?? []);
       for (const path of pictures) this.emit({ kind: "picture", text: path, ref }, parent);
       const text = textOf(part.content).replace(imageSourceNote, "").trim();
-      if (pictures.length === 0 || text) this.emit({ kind: part.is_error ? "error" : "output", text, ref }, parent);
+      if (pictures.length > 0 && !text) return;
+      const title = part.is_error ? undefined : claudeToolSummary(this.toolNames.get(ref) ?? "", toolResult);
+      this.emit({ kind: part.is_error ? "error" : "output", text, ref, ...(title ? { title } : {}) }, parent);
     }
   }
 }

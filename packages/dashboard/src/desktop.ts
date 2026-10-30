@@ -1,5 +1,6 @@
 export interface DesktopBridge {
   chooseFolder(title: string): Promise<string | null>;
+  requestAttention(): void;
 }
 
 declare global {

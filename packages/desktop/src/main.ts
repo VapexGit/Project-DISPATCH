@@ -41,6 +41,7 @@ function createWindow(): BrowserWindow {
     void shell.openExternal(url);
     return { action: "deny" };
   });
+  created.on("focus", () => created.flashFrame(false));
   created.on("closed", () => {
     window = null;
   });
@@ -86,6 +87,10 @@ ipcMain.handle("folder:choose", async (_event, title: unknown) => {
   return result.canceled ? null : (result.filePaths[0] ?? null);
 });
 
+ipcMain.on("window:attention", () => {
+  if (window && !window.isFocused()) window.flashFrame(true);
+});
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -99,5 +104,6 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault();
     void coordinator.stop().finally(() => app.quit());
   });
+  app.setAppUserModelId("dev.dispatch.workspace");
   void app.whenReady().then(boot);
 }

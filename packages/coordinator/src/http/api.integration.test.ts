@@ -201,6 +201,32 @@ describe("REST API", () => {
     }
   });
 
+  it("streams events after a cursor, then pushes new ones as they are recorded", async () => {
+    const before = coordinator.feed.latest(1).at(-1)?.id ?? 0;
+    const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "claude", "stream me");
+    await coordinator.tasks.drain();
+    const recorded = coordinator.tasks.eventsFor(task.id);
+
+    const controller = new AbortController();
+    const response = await fetch(`${baseUrl}/api/events/stream?after=${before}`, { signal: controller.signal });
+    expect(response.headers.get("content-type")).toBe("text/event-stream");
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    const readUntil = async (needle: string): Promise<void> => {
+      while (!text.includes(needle)) text += (await reader.read()).value ?? "";
+    };
+
+    await readUntil(`id: ${recorded.at(-1)?.id}\n`);
+    const followUp = coordinator.tasks.followUp(task.id, "again");
+    await coordinator.tasks.drain();
+    const live = coordinator.tasks.eventsFor(followUp.id).at(-1);
+    await readUntil(`id: ${live?.id}\n`);
+    controller.abort();
+
+    const ids = [...text.matchAll(/^id: (\d+)$/gm)].map((match) => Number(match[1]));
+    expect(ids).toEqual([...recorded, ...coordinator.tasks.eventsFor(followUp.id)].map((event) => event.id));
+  });
+
   it("serves generated images and nothing outside their folder", async () => {
     const image = await fetch(`${baseUrl}/api/image?path=${encodeURIComponent(join(imagesDir, "thread", "picture.png"))}`);
     expect(image.headers.get("content-type")).toBe("image/png");

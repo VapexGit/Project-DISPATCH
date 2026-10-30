@@ -29,18 +29,28 @@ function Row({ row }: { readonly row: DiffRow }) {
   );
 }
 
-export function DiffView({ event }: { readonly event: TaskEvent }) {
+interface DiffViewProps {
+  readonly event: TaskEvent;
+  readonly describe?: (added: number, removed: number) => string | null;
+}
+
+export function DiffView({ event, describe }: DiffViewProps) {
   const [expanded, setExpanded] = useState(false);
   const diff = useMemo(() => parseDiff(event.text), [event.text]);
   const hidden = diff.rows.length - collapsedRows;
   const shown = expanded || hidden <= 0 ? diff.rows : diff.rows.slice(0, collapsedRows);
+  const summary = describe?.(diff.added, diff.removed);
 
   return (
     <div className={styles.output}>
       <span className={styles.elbow}>⎿</span>
       <div className={styles.body}>
         <div className={styles.summary}>
-          <span className={styles.added}>+{diff.added}</span> <span className={styles.removed}>−{diff.removed}</span>
+          {summary ?? (
+            <>
+              <span className={styles.added}>+{diff.added}</span> <span className={styles.removed}>−{diff.removed}</span>
+            </>
+          )}
         </div>
         <div className={styles.frame}>
           <table className={styles.table}>

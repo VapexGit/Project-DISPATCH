@@ -1,0 +1,143 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  animation: rise 0.25s ease both;
+}
+
+.card[data-open="true"] {
+  border-color: var(--lane);
+  box-shadow: 0 0 0 1px var(--lane);
+}
+
+.heading {
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--ink-faint);
+}
+
+.card[data-open="true"] .heading {
+  color: var(--lane);
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.question legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.chip {
+  margin-right: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+}
+
+.option {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.option:hover {
+  border-color: var(--line-strong);
+}
+
+.option:has(input:checked) {
+  border-color: var(--lane);
+}
+
+.question:disabled .option {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.option input[type="radio"],
+.option input[type="checkbox"] {
+  margin: 3px 0 0;
+  accent-color: var(--lane);
+}
+
+.option strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.description {
+  display: block;
+  color: var(--ink-dim);
+}
+
+.own {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+
+.own:focus {
+  border-color: var(--lane);
+}
+
+.answer {
+  padding-left: 10px;
+  border-left: 2px solid var(--lane);
+  color: var(--content);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.submit {
+  padding: 5px 14px;
+  border: 0;
+  background: var(--lane);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.submit:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.error {
+  color: var(--fail);
+}

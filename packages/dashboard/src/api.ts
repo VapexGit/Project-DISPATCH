@@ -13,6 +13,7 @@ export const taskSchema = z.object({
   effort: z.string().nullable(),
   ranModel: z.string().nullable(),
   ranEffort: z.string().nullable(),
+  usage: z.object({ input: z.number(), output: z.number() }).nullable(),
   depth: z.number(),
   status: z.enum(["queued", "running", "succeeded", "failed"]),
   result: z.string().nullable(),
@@ -26,11 +27,13 @@ export type Task = z.infer<typeof taskSchema>;
 
 export type TaskStatus = Task["status"];
 
+export type TokenUsage = NonNullable<Task["usage"]>;
+
 export const taskEventSchema = z.object({
   id: z.number(),
   taskId: z.string(),
   at: z.string(),
-  kind: z.enum(["status", "message", "command", "tool", "file", "diff", "output", "agent", "image", "picture", "error"]),
+  kind: z.enum(["status", "message", "command", "tool", "file", "diff", "output", "agent", "image", "picture", "question", "answer", "prompt", "error"]),
   title: z.string().nullable(),
   text: z.string(),
   ref: z.string().nullable(),
@@ -152,8 +155,6 @@ export const imageUrl = (path: string) => `/api/image?path=${query(path)}`;
 export const api = {
   status: () => request("/api/status", statusSchema),
   tasks: () => request("/api/tasks", z.array(taskSchema)),
-  events: (after: number | null) =>
-    request(after === null ? "/api/events" : `/api/events?after=${after}`, z.array(taskEventSchema)),
   taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
   subagents: () => request("/api/subagents", z.array(taskEventSchema)),
   models: () => request("/api/models", z.record(z.string(), agentModelsSchema)),
@@ -161,6 +162,10 @@ export const api = {
   cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
   followUp: (taskId: string, prompt: string, choice: ModelChoice) =>
     post(`/api/tasks/${query(taskId)}/follow-up`, taskSchema, { prompt, ...choice }),
+  answerQuestion: (questionId: string, answers: string[][]) =>
+    post(`/api/questions/${query(questionId)}/answer`, z.array(z.object({ question: z.string(), answer: z.array(z.string()) })), {
+      answers,
+    }),
   saveFile: (path: string, content: string, baseHash: string | null, force = false) =>
     send("PUT", "/api/file", savedFileSchema, { path, content, baseHash, force }),
   files: (path: string) => request(`/api/files?path=${query(path)}`, z.array(fileEntrySchema)),

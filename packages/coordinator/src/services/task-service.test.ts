@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DelegationRejectedError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
 import { FakeAgent, createCoordinator, testProjectDir, untilAborted } from "../testing/fixtures.js";
 
@@ -197,6 +197,48 @@ describe("TaskService", () => {
       ["output", "Shop is in Shop.luau", "a1"],
     ]);
     expect(tasks.subagentEvents("C:/elsewhere", 10)).toEqual([]);
+  });
+
+  it("hands a reply to a running turn that is listening, and queues it when the turn isn't", async () => {
+    const heard: string[] = [];
+    let finish = (_result: string): void => {};
+    const claudeAgent = new FakeAgent("claude", (request) => {
+      request.onSession("claude-session");
+      if (request.resumeSessionId) return Promise.resolve("next turn");
+      request.inbox.listen((text) => heard.push(text));
+      return new Promise((resolve) => (finish = resolve));
+    });
+    const { tasks } = await createCoordinator([claudeAgent, new FakeAgent("codex")]);
+    const running = tasks.delegate({ agent: "user", taskId: null }, "claude", "build the shop");
+    await vi.waitFor(() => expect(tasks.get(running.id).status).toBe("running"));
+
+    expect(tasks.followUp(running.id, "also add a sell button").id).toBe(running.id);
+    expect(heard).toEqual(["also add a sell button"]);
+    expect(tasks.eventsFor(running.id).at(-1)).toMatchObject({ kind: "prompt", text: "also add a sell button" });
+
+    const queued = tasks.followUp(running.id, "switch model", { model: "opus" });
+    expect(queued.id).not.toBe(running.id);
+    expect(heard).toHaveLength(1);
+
+    finish("shop built");
+    await tasks.drain();
+    expect(tasks.get(queued.id)).toMatchObject({ status: "succeeded", continuesId: running.id });
+  });
+
+  it("lists the earlier turns of a session even when they fall outside the recent limit", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onSession("thread");
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const first = tasks.delegate(claude, "codex", "one");
+    await tasks.drain();
+    const second = tasks.followUp(first.id, "two");
+    await tasks.drain();
+    const third = tasks.followUp(second.id, "three");
+    await tasks.drain();
+
+    expect(tasks.listWithEarlierTurns({ limit: 1 }).map((task) => task.id)).toEqual([third.id, second.id, first.id]);
   });
 
   it("cancels running and queued tasks", async () => {

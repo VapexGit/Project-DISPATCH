@@ -1,9 +1,11 @@
 import { createContext, useContext, useState } from "react";
-import type { Task, TaskEvent } from "../api";
+import type { Task, TaskEvent, TokenUsage } from "../api";
 import { type CliLook, lookFor } from "../cli";
 import { clock, duration } from "../format";
 import { DiffView } from "./DiffView";
 import { ImageCall, Thumbnail } from "./ImageCall";
+import { Markdown } from "./Markdown";
+import { QuestionCard } from "./QuestionCard";
 import styles from "./Transcript.module.css";
 
 interface TranscriptNode {
@@ -14,15 +16,25 @@ interface TranscriptNode {
 
 const collapsedLines = 4;
 
+const attachedKinds: ReadonlySet<TaskEvent["kind"]> = new Set(["output", "diff", "picture", "answer", "error"]);
+
+const hiddenTools: ReadonlySet<string | null> = new Set(["coordinator.ask_user", "ToolSearch"]);
+
 const LookContext = createContext<CliLook>(lookFor("claude"));
 
 export function buildTranscript(events: readonly TaskEvent[]): TranscriptNode[] {
   const roots: TranscriptNode[] = [];
   const byRef = new Map<string, TranscriptNode>();
+  const hiddenCalls = new Set<string>();
 
   for (const event of events) {
+    if (event.ref && event.kind === "tool" && hiddenTools.has(event.title)) {
+      hiddenCalls.add(event.ref);
+      continue;
+    }
+    if (event.ref && hiddenCalls.has(event.ref) && event.kind !== "error") continue;
     const owner = event.ref ? byRef.get(event.ref) : undefined;
-    if (owner && (event.kind === "output" || event.kind === "diff" || event.kind === "picture" || event.kind === "error")) {
+    if (owner && attachedKinds.has(event.kind)) {
       owner.outputs.push(event);
       continue;
     }
@@ -39,8 +51,29 @@ function Elbow() {
   return <span className={styles.elbow}>{useContext(LookContext).elbow}</span>;
 }
 
+function SummaryOutput({ event, summary }: { readonly event: TaskEvent; readonly summary: string }) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className={styles.output}>
+      <Elbow />
+      <div className={styles.outputBody}>
+        {event.text ? (
+          <button type="button" className={styles.summary} onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+            {summary} <span className={styles.expandHint}>{expanded ? "(click to collapse)" : "(click to expand)"}</span>
+          </button>
+        ) : (
+          <span>{summary}</span>
+        )}
+        {expanded && <pre className={styles.expanded}>{event.text}</pre>}
+      </div>
+    </div>
+  );
+}
+
 function Output({ event }: { readonly event: TaskEvent }) {
   const [expanded, setExpanded] = useState(false);
+  if (event.kind === "output" && event.title) return <SummaryOutput event={event} summary={event.title} />;
   const lines = event.text.split("\n");
   const hidden = lines.length - collapsedLines;
   const shown = expanded || hidden <= 0 ? lines : lines.slice(0, collapsedLines);
@@ -69,9 +102,12 @@ function Picture({ event }: { readonly event: TaskEvent }) {
   );
 }
 
-function OutputView({ event }: { readonly event: TaskEvent }) {
+function OutputView({ event, call }: { readonly event: TaskEvent; readonly call?: TaskEvent }) {
+  const look = useContext(LookContext);
   if (event.kind === "picture") return <Picture event={event} />;
-  return event.kind === "diff" ? <DiffView event={event} /> : <Output event={event} />;
+  if (event.kind !== "diff") return <Output event={event} />;
+  if (!call) return <DiffView event={event} />;
+  return <DiffView event={event} describe={(added, removed) => look.diffSummary(call, added, removed)} />;
 }
 
 function ImageNodeView({ node, running }: { readonly node: TranscriptNode; readonly running: boolean }) {
@@ -107,6 +143,8 @@ function NodeView({ node, pending, running }: NodeViewProps) {
 
   if (event.kind === "image") return <ImageNodeView node={node} running={running} />;
 
+  if (event.kind === "question") return <QuestionCard event={event} replies={node.outputs} running={running} />;
+
   if (event.kind === "status") {
     return (
       <div className={styles.status}>
@@ -116,11 +154,22 @@ function NodeView({ node, pending, running }: NodeViewProps) {
     );
   }
 
+  if (event.kind === "prompt") {
+    return (
+      <div className={styles.prompt} data-kind="prompt">
+        <span className={styles.caret}>{look.caret}</span>
+        <pre>{event.text}</pre>
+      </div>
+    );
+  }
+
   if (event.kind === "message") {
     return (
       <div className={styles.entry} data-kind="message">
         <span className={styles.bullet}>{look.bullet}</span>
-        <div className={styles.message}>{event.text}</div>
+        <div className={styles.message}>
+          <Markdown text={event.text} />
+        </div>
       </div>
     );
   }
@@ -161,7 +210,7 @@ function NodeView({ node, pending, running }: NodeViewProps) {
           </div>
         )}
         {node.outputs.map((output) => (
-          <OutputView key={output.id} event={output} />
+          <OutputView key={output.id} event={output} call={event} />
         ))}
         {waiting && (
           <div className={styles.output}>
@@ -180,13 +229,16 @@ interface TranscriptProps {
   readonly events: readonly TaskEvent[];
   readonly running: boolean;
   readonly startedAt: string | null;
+  readonly finishedAt?: string | null;
+  readonly usage?: TokenUsage | null;
   readonly now: number;
 }
 
-export function Transcript({ agent, prompt, events, running, startedAt, now }: TranscriptProps) {
+export function Transcript({ agent, prompt, events, running, startedAt, finishedAt = null, usage = null, now }: TranscriptProps) {
   const nodes = buildTranscript(events);
   const look = lookFor(agent);
   const elapsed = startedAt ? duration(Date.parse(startedAt), now) : null;
+  const took = startedAt && finishedAt ? duration(Date.parse(startedAt), Date.parse(finishedAt)) : null;
 
   return (
     <LookContext.Provider value={look}>
@@ -198,7 +250,8 @@ export function Transcript({ agent, prompt, events, running, startedAt, now }: T
         {nodes.map((node, index) => (
           <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} running={running} />
         ))}
-        {running && <div className={styles.thinking}>{look.working(elapsed, Math.floor(now / 1000))}</div>}
+        {running && <div className={styles.thinking}>{look.working(elapsed, Math.floor(now / 1000), usage)}</div>}
+        {!running && usage && <div className={styles.turnUsage}>{look.turnUsage(took, usage)}</div>}
       </div>
     </LookContext.Provider>
   );

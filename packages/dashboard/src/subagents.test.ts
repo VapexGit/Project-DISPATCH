@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "./api";
-import { subagentEvents, subagentResult, subagentsOf } from "./subagents";
+import { subagentEvents, subagentRecords, subagentResult, subagentsOf } from "./subagents";
 
 let nextId = 0;
 
@@ -39,5 +39,18 @@ describe("subagent transcript", () => {
     expect(subagentEvents(events, "a1").map((item) => item.text)).toEqual(["Shop.luau", "local Shop", "Found it"]);
     expect(subagentResult(events, "a1")?.text).toBe("Shop is in Shop.luau");
     expect(subagentResult(events, "a2")).toBeUndefined();
+  });
+});
+
+describe("subagentRecords", () => {
+  it("keeps launches and the results that finish them, including launches seen earlier", () => {
+    const earlier = [event({ kind: "agent", title: "Explore", text: "old", ref: "a0" })];
+    const live = [
+      event({ kind: "tool", title: "Read", text: "x", ref: "t1", parent: "a0" }),
+      event({ kind: "output", text: "x body", ref: "t1", parent: "a0" }),
+      event({ kind: "output", text: "old report", ref: "a0" }),
+      event({ kind: "agent", title: "Explore", text: "new", ref: "a9" }),
+    ];
+    expect(subagentRecords(live, earlier).map((item) => item.text)).toEqual(["old report", "new"]);
   });
 });

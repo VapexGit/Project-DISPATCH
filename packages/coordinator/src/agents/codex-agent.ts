@@ -11,6 +11,7 @@ import { parseJsonLine, runProcess, tail } from "./process.js";
 import { RolloutFollower } from "./rollout-follower.js";
 
 const statusWord = /\b(enabled|disabled)\b/;
+const questionWaitSeconds = 86_400;
 
 export function parseCodexMcpList(lines: readonly string[]): McpServerInfo[] {
   return lines
@@ -71,7 +72,7 @@ export class CodexAgent implements AgentAdapter {
   }
 
   async run(request: AgentRunRequest): Promise<string> {
-    const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo);
+    const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo, request.onUsage);
     const followers: RolloutFollower[] = [];
     const parser = new CodexStreamParser(request.cwd, request.onEvent, (sessionId) => {
       request.onSession(sessionId);
@@ -102,6 +103,8 @@ export class CodexAgent implements AgentAdapter {
         `mcp_servers.coordinator.url='${request.coordinatorUrl}'`,
         "-c",
         "mcp_servers.coordinator.default_tools_approval_mode='approve'",
+        "-c",
+        `mcp_servers.coordinator.tool_timeout_sec=${questionWaitSeconds}`,
         ...model,
         ...effort,
         ...session,

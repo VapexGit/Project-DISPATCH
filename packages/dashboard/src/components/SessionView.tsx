@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { type AgentModels, type ModelChoice, type Task, type TaskEvent, api } from "../api";
 import { type BannerInfo, lookFor } from "../cli";
 import type { Conversation } from "../conversations";
-import { displayName, shortId, timing } from "../format";
+import { displayName, shortId, timing, tokenCount } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import type { Transcriber } from "../transcriber";
 import { type ModelSettings, defaultEffortOf } from "./ModelPicker";
@@ -43,6 +43,8 @@ function Turn({ task, live, index, now }: TurnProps) {
         events={events}
         running={task.status === "running"}
         startedAt={task.startedAt}
+        finishedAt={task.finishedAt}
+        usage={task.usage}
         now={now}
       />
       {task.error !== null && (
@@ -80,13 +82,18 @@ function CliBanner({ agent, info }: { readonly agent: string; readonly info: Ban
   );
 }
 
+function activePlaceholder(agent: string, status: Task["status"]): string {
+  if (status === "running" && lookFor(agent).hearsMidTurn) return `Message ${agent}. It reads it at its next step.`;
+  return `Queue a reply for ${agent}. It runs when the current turn finishes.`;
+}
+
 export function SessionView(props: SessionViewProps) {
   const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, onOpenTask, onReplied } = props;
-  const { latest, root, turns } = conversation;
+  const { latest, current, root, turns } = conversation;
   const banner = bannerInfo(turns, latest, models.options[root.agent], version);
   const modelLine = [banner.modelLabel, banner.effort && `${banner.effort} effort`].filter(Boolean).join(", ") || "default model";
-  const liveCount = turns.reduce((count, turn) => count + (eventsByTask.get(turn.id)?.length ?? 0), 0);
-  const scroll = useStickToBottom<HTMLDivElement>(`${liveCount}:${latest.status}:${turns.length}`);
+  const sessionTokens = turns.reduce((sum, turn) => sum + (turn.usage ? turn.usage.input + turn.usage.output : 0), 0);
+  const scroll = useStickToBottom<HTMLDivElement>();
   const [actionError, setActionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const active = latest.status === "queued" || latest.status === "running";
@@ -115,11 +122,12 @@ export function SessionView(props: SessionViewProps) {
   return (
     <div className={styles.view} data-agent={root.agent}>
       <header className={styles.toolbar}>
-        <StatusIcon status={latest.status} />
+        <StatusIcon status={current.status} />
         <span className={styles.agentLabel}>{root.agent}</span>
         <span className={styles.meta}>
           {displayName(root.requestedBy)} → {root.agent} · {shortId(root.id)} · {turns.length} {turns.length === 1 ? "turn" : "turns"} ·{" "}
-          {timing(latest, now)} · {modelLine}
+          {timing(current, now)} · {modelLine}
+          {sessionTokens > 0 && ` · ${tokenCount(sessionTokens)} tokens`}
         </span>
         {parent && (
           <button type="button" className={styles.chip} data-agent={parent.agent} onClick={() => onOpenTask(parent.id)}>
@@ -158,7 +166,7 @@ export function SessionView(props: SessionViewProps) {
         agents={agents}
         defaultAgent={root.agent}
         fixedAgent
-        placeholder={active ? `Queue a reply for ${root.agent}. It runs when the current turn finishes.` : `Reply to ${root.agent}…`}
+        placeholder={active ? activePlaceholder(root.agent, latest.status) : `Reply to ${root.agent}…`}
         transcriber={transcriber}
         models={models}
         onStop={stop}

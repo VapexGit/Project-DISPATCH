@@ -1,4 +1,5 @@
-import type { TaskEvent } from "./api";
+import type { TaskEvent, TokenUsage } from "./api";
+import { tokenCount } from "./format";
 
 export interface CallLine {
   readonly verb: string;
@@ -20,9 +21,12 @@ export interface CliLook {
   readonly elbow: string;
   readonly caret: string;
   readonly mode: string;
+  readonly hearsMidTurn: boolean;
   banner(info: BannerInfo): readonly string[];
   call(event: TaskEvent): CallLine;
-  working(elapsed: string | null, tick: number): string;
+  diffSummary(call: TaskEvent, added: number, removed: number): string | null;
+  working(elapsed: string | null, tick: number, usage: TokenUsage | null): string;
+  turnUsage(took: string | null, usage: TokenUsage): string;
 }
 
 const claudeSpinner = ["·", "✢", "✳", "✶", "✻", "✽"];
@@ -31,6 +35,19 @@ const codexFileVerbs: Readonly<Record<string, string>> = { Add: "Added", Update:
 
 function present(lines: readonly (string | null)[]): string[] {
   return lines.filter((line): line is string => Boolean(line));
+}
+
+function count(amount: number, one: string): string {
+  return `${amount} ${amount === 1 ? one : `${one}s`}`;
+}
+
+const claudeSearchTools = new Set(["Grep", "Glob"]);
+
+function claudeToolCall(title: string, detail: string): CallLine {
+  if (claudeSearchTools.has(title)) return { verb: "Search", detail: `pattern: "${detail}"`, wrapped: true };
+  if (title === "WebSearch") return { verb: "Web Search", detail: `"${detail}"`, wrapped: true };
+  if (title === "WebFetch") return { verb: "Fetch", detail, wrapped: true };
+  return { verb: claudeToolName(title), detail, wrapped: true };
 }
 
 function claudeToolName(title: string): string {
@@ -44,17 +61,26 @@ const claudeLook: CliLook = {
   elbow: "⎿",
   caret: ">",
   mode: "⏵⏵ bypass permissions on",
+  hearsMidTurn: true,
   banner: ({ version, modelLabel, effort, cwd }) =>
     present([`✻ Claude Code${version ? ` v${version}` : ""}`, present([modelLabel, effort]).join(" · "), cwd]),
   call: (event) => {
     const title = event.title ?? event.kind;
     if (event.kind === "agent") return { verb: title, detail: event.text, wrapped: true };
     if (event.kind === "file") return { verb: claudeFileVerbs[title] ?? title, detail: event.text, wrapped: true };
-    if (event.kind === "tool") return { verb: claudeToolName(title), detail: event.text, wrapped: true };
+    if (event.kind === "tool") return claudeToolCall(title, event.text);
     return { verb: title, detail: event.text, wrapped: true };
   },
-  working: (elapsed, tick) =>
-    `${claudeSpinner[tick % claudeSpinner.length]} Working…${elapsed ? ` (${elapsed} · esc to interrupt)` : ""}`,
+  diffSummary: (call, added, removed) =>
+    call.title === "Write" && removed === 0
+      ? `Wrote ${count(added, "line")} to ${call.text}`
+      : `Updated ${call.text} with ${count(added, "addition")} and ${count(removed, "removal")}`,
+  working: (elapsed, tick, usage) => {
+    const details = present([elapsed, usage && `↓ ${tokenCount(usage.output)} tokens`, elapsed && "esc to interrupt"]);
+    return `${claudeSpinner[tick % claudeSpinner.length]} Working…${details.length > 0 ? ` (${details.join(" · ")})` : ""}`;
+  },
+  turnUsage: (took, usage) =>
+    present([took ? `✻ Worked for ${took}` : "✻ Done", `↑ ${tokenCount(usage.input)} ↓ ${tokenCount(usage.output)} tokens`]).join(" · "),
 };
 
 const codexLook: CliLook = {
@@ -63,6 +89,7 @@ const codexLook: CliLook = {
   elbow: "└",
   caret: "›",
   mode: "full access · no sandbox",
+  hearsMidTurn: false,
   banner: ({ version, model, effort, cwd }) => [
     `>_ OpenAI Codex${version ? ` (v${version})` : ""}`,
     "",
@@ -76,7 +103,10 @@ const codexLook: CliLook = {
     if (event.kind === "tool") return { verb: "Called", detail: `${title}(${event.text})`, wrapped: false };
     return { verb: title, detail: event.text, wrapped: false };
   },
+  diffSummary: () => null,
   working: (elapsed) => `Working${elapsed ? ` (${elapsed} • esc to interrupt)` : ""}`,
+  turnUsage: (_took, { input, output }) =>
+    `Token usage: total=${(input + output).toLocaleString("en-US")} input=${input.toLocaleString("en-US")} output=${output.toLocaleString("en-US")}`,
 };
 
 function genericLook(agent: string): CliLook {
@@ -84,6 +114,7 @@ function genericLook(agent: string): CliLook {
     ...claudeLook,
     id: agent,
     mode: "",
+    hearsMidTurn: false,
     banner: ({ version, modelLabel, effort, cwd }) =>
       present([`${agent}${version ? ` v${version}` : ""}`, present([modelLabel, effort]).join(" · "), cwd]),
     working: (elapsed) => `Working…${elapsed ? ` (${elapsed})` : ""}`,

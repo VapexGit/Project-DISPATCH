@@ -4,10 +4,13 @@ import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
 import { learnModels } from "../domain/models.js";
+import { answersSchema } from "../domain/question.js";
 import { modelSettingSchema } from "../domain/task.js";
 import type { CapabilityService } from "../services/capability-service.js";
+import type { EventFeed } from "../services/event-feed.js";
 import type { LockService } from "../services/lock-service.js";
 import type { ProjectService } from "../services/project-service.js";
+import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
 import { sendJson } from "./respond.js";
 
@@ -17,6 +20,8 @@ export interface ApiDependencies {
   readonly projects: ProjectService;
   readonly capabilities: CapabilityService;
   readonly locks: LockService;
+  readonly questions: QuestionService;
+  readonly feed: EventFeed;
   readonly briefing: (projectDir: string | null) => string;
 }
 
@@ -93,7 +98,7 @@ const routes: Readonly<Record<string, Route>> = {
   },
   "GET /tasks": (_request, _url, deps) => {
     const projectDir = deps.projects.currentPath();
-    return projectDir ? deps.tasks.list({ limit: taskListLimit, projectDir }) : [];
+    return projectDir ? deps.tasks.listWithEarlierTurns({ limit: taskListLimit, projectDir }) : [];
   },
   "GET /subagents": (_request, _url, deps) => {
     const projectDir = deps.projects.currentPath();
@@ -144,6 +149,13 @@ async function followUpRoute(request: IncomingMessage, path: string, deps: ApiDe
   return deps.tasks.followUp(decodeURIComponent(taskId), body.prompt, { model: body.model, effort: body.effort });
 }
 
+async function answerRoute(request: IncomingMessage, path: string, deps: ApiDependencies): Promise<unknown> {
+  const questionId = /^\/questions\/([^/]+)\/answer$/.exec(path)?.[1];
+  if (request.method !== "POST" || !questionId) return undefined;
+  const body = parse(z.object({ answers: answersSchema }), await readJson(request));
+  return deps.questions.answer(decodeURIComponent(questionId), body.answers);
+}
+
 export async function handleApi(
   request: IncomingMessage,
   response: ServerResponse,
@@ -154,7 +166,7 @@ export async function handleApi(
   const route = routes[`${request.method} ${path}`];
   const result = route
     ? await route(request, url, deps)
-    : (taskRoute(request, path, deps) ?? (await followUpRoute(request, path, deps)));
+    : (taskRoute(request, path, deps) ?? (await followUpRoute(request, path, deps)) ?? (await answerRoute(request, path, deps)));
   if (result === undefined) throw new NotFoundError(`No API route for ${request.method} /api${path}`);
   const created = request.method === "POST" && (path === "/tasks" || path.endsWith("/follow-up"));
   sendJson(response, created ? 201 : 200, result);

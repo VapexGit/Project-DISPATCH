@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Writable } from "node:stream";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
 import type { AgentAdapter, AgentRunRequest, ImageStore } from "../domain/ports.js";
@@ -10,6 +11,10 @@ import { runProcess, tail } from "./process.js";
 import { withTempDir } from "./temp-dir.js";
 
 const mcpListLine = /^(.+?): .+ - [^\w]*\s*(.+)$/;
+
+function claudeUserLine(text: string): string {
+  return `${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`;
+}
 
 export function parseClaudeMcpList(lines: readonly string[]): McpServerInfo[] {
   return lines
@@ -54,13 +59,25 @@ export class ClaudeAgent implements AgentAdapter {
       );
 
       const settings = await readFile(this.settingsPath, "utf8").catch(() => null);
-      const parser = new ClaudeStreamParser(request.cwd, this.images, request.onEvent, (sessionId, model) => {
-        request.onSession(sessionId);
-        if (model) request.onRunInfo({ model, effort: request.effort ?? effortFromSettings(settings, model) });
-      });
+      const parser = new ClaudeStreamParser(
+        request.cwd,
+        this.images,
+        request.onEvent,
+        (sessionId, model) => {
+          request.onSession(sessionId);
+          if (model) request.onRunInfo({ model, effort: request.effort ?? effortFromSettings(settings, model) });
+        },
+        request.onUsage,
+      );
       const resume = request.resumeSessionId ? ["--resume", request.resumeSessionId] : [];
       const model = request.model ? ["--model", request.model] : [];
       const effort = request.effort ? ["--effort", request.effort] : [];
+      let input: Writable | null = null;
+      const endInput = (): void => {
+        request.inbox.close();
+        input?.end();
+        input = null;
+      };
       const output = await runProcess(
         this.command,
         [
@@ -68,21 +85,32 @@ export class ClaudeAgent implements AgentAdapter {
           ...resume,
           ...model,
           ...effort,
+          "--input-format",
+          "stream-json",
           "--output-format",
           "stream-json",
           "--verbose",
           "--dangerously-skip-permissions",
+          "--disallowedTools",
+          "AskUserQuestion",
           "--mcp-config",
           mcpConfigPath,
         ],
         {
           cwd: request.cwd,
-          stdin: request.prompt,
+          stdin: (stream) => {
+            input = stream;
+            stream.write(claudeUserLine(request.prompt));
+            request.inbox.listen((text) => input?.write(claudeUserLine(text)));
+          },
           signal: request.signal,
           env: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" },
-          onLine: (line) => parser.push(line),
+          onLine: (line) => {
+            parser.push(line);
+            if (parser.outcome) endInput();
+          },
         },
-      );
+      ).finally(endInput);
 
       parser.finish();
       const outcome = parser.outcome;

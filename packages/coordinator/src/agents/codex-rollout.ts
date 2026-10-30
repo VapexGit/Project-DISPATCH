@@ -1,12 +1,13 @@
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
 import type { ImageStore, RunInfo } from "../domain/ports.js";
+import type { TokenUsage } from "../domain/task.js";
 import { relativeTo } from "./describe.js";
 import { wholeFileDiff } from "./diff-text.js";
 import { parseJsonLine } from "./process.js";
 
 const imageTool = /image_gen(?:__|\.)imagegen/;
-const watchedLine = /image_gen|"FileChange"|"input_image"|"turn_context"/;
+const watchedLine = /image_gen|"FileChange"|"input_image"|"turn_context"|"token_count"/;
 
 const toolCallSchema = z.object({
   timestamp: z.string(),
@@ -66,7 +67,16 @@ const turnContextSchema = z.object({
   payload: z.object({ model: z.string(), effort: z.string().nullish() }),
 });
 
-const lineSchema = z.union([toolCallSchema, toolOutputSchema, completedSchema, turnContextSchema]);
+const tokenCountSchema = z.object({
+  timestamp: z.string(),
+  type: z.literal("event_msg"),
+  payload: z.object({
+    type: z.literal("token_count"),
+    info: z.object({ last_token_usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }) }).nullable(),
+  }),
+});
+
+const lineSchema = z.union([toolCallSchema, toolOutputSchema, completedSchema, turnContextSchema, tokenCountSchema]);
 
 type ImageItem = z.infer<typeof imageItemSchema>;
 type FileChangeItem = z.infer<typeof fileChangeItemSchema>;
@@ -96,6 +106,7 @@ function dataUrlsIn(output: unknown): string[] {
 export class CodexRolloutParser {
   private readonly waitingImages: string[] = [];
   private readonly imageCalls = new Set<string>();
+  private usage: TokenUsage = { input: 0, output: 0 };
 
   constructor(
     private readonly cwd: string,
@@ -103,6 +114,7 @@ export class CodexRolloutParser {
     private readonly images: ImageStore,
     private readonly onEvent: (event: AgentEvent) => void,
     private readonly onRunInfo: (info: RunInfo) => void,
+    private readonly onUsage: (usage: TokenUsage) => void = () => {},
   ) {}
 
   push(line: string): void {
@@ -110,7 +122,9 @@ export class CodexRolloutParser {
     const parsed = lineSchema.safeParse(parseJsonLine(line));
     if (!parsed.success || Date.parse(parsed.data.timestamp) < this.since.getTime()) return;
     const { payload } = parsed.data;
-    if ("model" in payload) {
+    if ("info" in payload) {
+      if (payload.info) this.counted(payload.info.last_token_usage);
+    } else if ("model" in payload) {
       this.onRunInfo({ model: payload.model, effort: payload.effort ?? null });
     } else if ("output" in payload) {
       if (!this.imageCalls.has(payload.call_id)) this.pictures(payload.output);
@@ -118,6 +132,11 @@ export class CodexRolloutParser {
       if (imageTool.test(`${payload.name} ${payload.input ?? payload.arguments ?? ""}`)) this.started(payload.call_id);
     } else if (payload.item.type === "FileChange") this.changed(payload.item);
     else this.finished(payload.item);
+  }
+
+  private counted(last: { input_tokens: number; output_tokens: number }): void {
+    this.usage = { input: this.usage.input + last.input_tokens, output: this.usage.output + last.output_tokens };
+    this.onUsage(this.usage);
   }
 
   private changed(item: FileChangeItem): void {

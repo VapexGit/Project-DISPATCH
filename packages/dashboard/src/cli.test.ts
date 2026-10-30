@@ -19,7 +19,12 @@ describe("Claude Code look", () => {
       wrapped: true,
     });
     expect(claude.call(event({ kind: "tool", title: "coordinator.acquire_lock", text: "{}" })).verb).toBe("coordinator - acquire_lock (MCP)");
-    expect(claude.working("12s", 4)).toBe("✻ Working… (12s · esc to interrupt)");
+    expect(claude.working("12s", 4, null)).toBe("✻ Working… (12s · esc to interrupt)");
+    expect(claude.working("12s", 4, { input: 93514, output: 1234 })).toBe("✻ Working… (12s · ↓ 1.2k tokens · esc to interrupt)");
+    expect(claude.turnUsage("1m 2s", { input: 93514, output: 171 })).toBe("✻ Worked for 1m 2s · ↑ 93.5k ↓ 171 tokens");
+    expect(claude.call(event({ kind: "tool", title: "Grep", text: "Shop" }))).toEqual({ verb: "Search", detail: 'pattern: "Shop"', wrapped: true });
+    expect(claude.diffSummary(event({ kind: "file", title: "Edit", text: "a.luau" }), 2, 1)).toBe("Updated a.luau with 2 additions and 1 removal");
+    expect(claude.diffSummary(event({ kind: "file", title: "Write", text: "b.txt" }), 1, 0)).toBe("Wrote 1 line to b.txt");
   });
 
   it("leaves out what it doesn't know yet", () => {
@@ -44,7 +49,8 @@ describe("Codex CLI look", () => {
     });
     expect(codex.call(event({ kind: "file", title: "Update", text: "a.luau" })).verb).toBe("Edited");
     expect(codex.call(event({ kind: "tool", title: "coordinator.acquire_lock", text: "{}" })).detail).toBe("coordinator.acquire_lock({})");
-    expect(codex.working("1m 2s", 0)).toBe("Working (1m 2s • esc to interrupt)");
+    expect(codex.working("1m 2s", 0, { input: 5, output: 1 })).toBe("Working (1m 2s • esc to interrupt)");
+    expect(codex.turnUsage(null, { input: 44387, output: 116 })).toBe("Token usage: total=44,503 input=44,387 output=116");
   });
 });
 

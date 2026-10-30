@@ -1,8 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import type { Writable } from "node:stream";
 
 export interface ProcessOptions {
   readonly cwd: string;
-  readonly stdin: string;
+  readonly stdin: string | ((input: Writable) => void);
   readonly signal: AbortSignal;
   readonly onLine: (line: string) => void;
   readonly env?: Readonly<Record<string, string>>;
@@ -84,7 +85,12 @@ export function runProcess(command: string, args: readonly string[], options: Pr
       resolve({ exitCode, stderr });
     });
 
-    child.stdin.end(options.stdin);
+    if (typeof options.stdin === "string") {
+      child.stdin.end(options.stdin);
+    } else {
+      child.stdin.on("error", () => {});
+      options.stdin(child.stdin);
+    }
   });
 }
 

@@ -23,6 +23,7 @@ import {
   failTask,
   startTask,
 } from "../domain/task.js";
+import { TaskInbox } from "./task-inbox.js";
 
 export interface TaskServiceOptions {
   readonly coordinatorUrl: string;
@@ -35,6 +36,7 @@ const cancelledMessage = "Cancelled by the user";
 export class TaskService {
   private readonly running = new Map<string, Promise<void>>();
   private readonly controllers = new Map<string, AbortController>();
+  private readonly inboxes = new Map<string, TaskInbox>();
 
   constructor(
     private readonly tasks: TaskRepository,
@@ -79,6 +81,7 @@ export class TaskService {
       effort: choice.effort,
       ranModel: null,
       ranEffort: null,
+      usage: null,
       depth: plan.depth,
       status: "queued",
       result: null,
@@ -93,6 +96,7 @@ export class TaskService {
     const previous = this.get(previousId);
     const next = this.tasks.continuationOf(previousId);
     if (next) throw new InvalidRequestError(`Reply to the latest turn of this conversation (${next.id})`);
+    if (this.sendToRunningTurn(previous, prompt, choice)) return previous;
 
     return this.enqueue({
       ...previous,
@@ -100,6 +104,7 @@ export class TaskService {
       effort: choice.effort === undefined ? previous.effort : choice.effort,
       ranModel: null,
       ranEffort: null,
+      usage: null,
       id: randomUUID(),
       prompt,
       requestedBy: "user",
@@ -112,6 +117,14 @@ export class TaskService {
       startedAt: null,
       finishedAt: null,
     });
+  }
+
+  private sendToRunningTurn(task: Task, prompt: string, choice: ModelChoiceChange): boolean {
+    const sameModel = (choice.model ?? task.model) === task.model && (choice.effort ?? task.effort) === task.effort;
+    if (task.status !== "running" || !sameModel) return false;
+    if (!this.inboxes.get(task.id)?.deliver(prompt)) return false;
+    this.record(task.id, { kind: "prompt", text: prompt });
+    return true;
   }
 
   private enqueue(task: Task): Task {
@@ -146,6 +159,19 @@ export class TaskService {
 
   list(filter: TaskFilter): Task[] {
     return this.tasks.list(filter);
+  }
+
+  listWithEarlierTurns(filter: TaskFilter): Task[] {
+    const recent = this.tasks.list(filter);
+    const known = new Map(recent.map((task) => [task.id, task]));
+    for (const task of recent) {
+      for (let id = task.continuesId; id && !known.has(id); ) {
+        const earlier = this.get(id);
+        known.set(id, earlier);
+        id = earlier.continuesId;
+      }
+    }
+    return [...known.values()];
   }
 
   eventsFor(taskId: string): TaskEvent[] {
@@ -206,7 +232,9 @@ export class TaskService {
   private async execute(queued: Task): Promise<void> {
     let task = startTask(queued, this.now());
     const controller = new AbortController();
+    const inbox = new TaskInbox();
     this.controllers.set(task.id, controller);
+    this.inboxes.set(task.id, inbox);
     this.tasks.save(task);
     this.record(task.id, { kind: "status", text: task.continuesId ? `Resumed ${task.agent}` : `Started ${task.agent}` });
     this.logger.info("task started", { taskId: task.id, agent: task.agent });
@@ -222,6 +250,7 @@ export class TaskService {
         resumeSessionId,
         model: task.model,
         effort: task.effort,
+        inbox,
         onEvent: (event) => this.record(task.id, event),
         onSession: (sessionId) => {
           task = { ...task, sessionId };
@@ -229,6 +258,10 @@ export class TaskService {
         },
         onRunInfo: (info) => {
           task = { ...task, ranModel: info.model, ranEffort: info.effort };
+          this.tasks.save(task);
+        },
+        onUsage: (usage) => {
+          task = { ...task, usage };
           this.tasks.save(task);
         },
       });
@@ -241,7 +274,9 @@ export class TaskService {
       this.record(task.id, { kind: "status", text: `Failed: ${message}` });
       this.logger.error("task failed", { taskId: task.id, agent: task.agent, error: message });
     } finally {
+      inbox.close();
       this.controllers.delete(task.id);
+      this.inboxes.delete(task.id);
     }
   }
 }

@@ -17,8 +17,10 @@ import { ToolsView } from "./components/ToolsView";
 import { buildConversations } from "./conversations";
 import { basename, firstLine, shortId } from "./format";
 import { mergeEvents, useCapabilities, type useCoordinator, useNow, type useSettings } from "./hooks";
+import { useQuestionAlerts } from "./alerts";
+import { waitingQuestions } from "./questions";
 import { type ThemeId, themeLabels } from "./settings";
-import { subagentStatus } from "./subagents";
+import { subagentRecords, subagentStatus } from "./subagents";
 import { Transcriber } from "./transcriber";
 import styles from "./App.module.css";
 
@@ -109,15 +111,21 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const conversations = useMemo(() => buildConversations(tasks), [tasks]);
   const events = useMemo(() => allEvents.filter((event) => tasksById.has(event.taskId)), [allEvents, tasksById]);
   const eventsByTask = useMemo(() => groupByTask(events), [events]);
-  const [subagentHistory, setSubagentHistory] = useState<readonly TaskEvent[]>([]);
+  const [subagentLog, setSubagentLog] = useState<ReadonlyMap<number, TaskEvent>>(new Map());
   const finishedTasks = tasks.filter((task) => task.finishedAt !== null).length;
   useEffect(() => {
-    api.subagents().then(setSubagentHistory, () => {});
+    api.subagents().then((history) => setSubagentLog((current) => mergeEvents(current, history)), () => {});
   }, [finishedTasks]);
+  useEffect(() => setSubagentLog((current) => mergeEvents(current, subagentRecords(events, current.values()))), [events]);
   const subagentEventsByTask = useMemo(() => {
-    const merged = mergeEvents(new Map(subagentHistory.map((event) => [event.id, event])), events);
+    const merged = mergeEvents(subagentLog, events);
     return groupByTask([...merged.values()].sort((a, b) => a.id - b.id));
-  }, [subagentHistory, events]);
+  }, [subagentLog, events]);
+  const waiting = useMemo(
+    () => waitingQuestions(events, new Set(tasks.filter((task) => task.status === "running").map((task) => task.id))),
+    [events, tasks],
+  );
+  const waitingTasks = useMemo(() => new Set(waiting.map((question) => question.taskId)), [waiting]);
   const fileChanges = useMemo(() => fileChangesFrom(events, tasksById), [events, tasksById]);
   const fileRevision = useMemo(() => events.findLast((event) => event.kind === "file")?.id ?? 0, [events]);
   const activeTab = tabs.find((tab) => keyOf(tab) === activeKey) ?? overviewTab;
@@ -152,6 +160,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
     (taskId: string) => open({ kind: "session", conversationId: conversations.rootOf.get(taskId) ?? taskId }),
     [open, conversations],
   );
+  useQuestionAlerts(waiting, openTask);
   const openSubagent = useCallback((taskId: string, ref: string) => open({ kind: "subagent", taskId, ref }), [open]);
   const openFile = useCallback((path: string) => open({ kind: "file", path }), [open]);
 
@@ -239,7 +248,8 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
           label: `${conversation.agent}: ${firstLine(conversation.root.prompt, 32)}`,
           closable: true,
           agent: conversation.agent,
-          status: conversation.latest.status,
+          status: conversation.current.status,
+          waiting: conversation.turns.some((turn) => waitingTasks.has(turn.id)),
         }
       : { key, label: shortId(tab.conversationId), closable: true, italic: true };
   });
@@ -321,6 +331,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
         eventsByTask={subagentEventsByTask}
         activeId={activeTab.kind === "session" ? activeTab.conversationId : null}
         activeSubagentRef={activeTab.kind === "subagent" ? activeTab.ref : null}
+        waitingTasks={waitingTasks}
         now={now}
         onOpenTask={openTask}
         onOpenSubagent={openSubagent}
@@ -382,6 +393,8 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
         project={project}
         agents={agents}
         tasks={tasks}
+        waiting={waiting.length}
+        onOpenWaiting={() => waiting[0] && openTask(waiting[0].taskId)}
         theme={settings.theme}
         onCloseProject={closeProject}
         onCycleTheme={cycleTheme}

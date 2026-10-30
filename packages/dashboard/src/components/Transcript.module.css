@@ -205,3 +205,31 @@
     background-position: 0 0;
   }
 }
+
+.summary {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+.summary:hover {
+  color: var(--ink);
+}
+
+.expandHint {
+  font-style: italic;
+  opacity: 0.7;
+}
+
+.expanded {
+  margin-top: 4px;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.turnUsage {
+  color: var(--ink-faint);
+}

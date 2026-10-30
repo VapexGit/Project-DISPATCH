@@ -69,3 +69,9 @@ button.item:disabled {
 .grow {
   flex: 1;
 }
+
+.item[data-waiting="true"] {
+  background: color-mix(in srgb, var(--claude) 22%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}

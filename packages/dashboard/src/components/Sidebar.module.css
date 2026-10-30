@@ -377,3 +377,8 @@ button.child[data-active="true"] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.action[data-waiting="true"] {
+  font-weight: 600;
+  animation: pulse 1.2s ease-in-out infinite;
+}

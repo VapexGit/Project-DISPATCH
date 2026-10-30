@@ -6,6 +6,7 @@ export interface Conversation {
   readonly turns: readonly Task[];
   readonly root: Task;
   readonly latest: Task;
+  readonly current: Task;
 }
 
 export interface Conversations {
@@ -30,7 +31,8 @@ export function buildConversations(tasks: readonly Task[]): Conversations {
       rootOf.set(turn.id, root.id);
     }
     const latest = turns.at(-1) ?? root;
-    list.push({ id: root.id, agent: root.agent, turns, root, latest });
+    const current = turns.find((turn) => turn.status === "running") ?? latest;
+    list.push({ id: root.id, agent: root.agent, turns, root, latest, current });
   }
 
   return { list, byId: new Map(list.map((conversation) => [conversation.id, conversation])), rootOf };

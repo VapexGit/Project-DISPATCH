@@ -24,6 +24,10 @@ export function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+export function tokenCount(amount: number): string {
+  return amount < 1000 ? String(amount) : `${(amount / 1000).toFixed(1)}k`;
+}
+
 export function firstLine(text: string, max = 160): string {
   const line = text.trim().split("\n")[0] ?? "";
   return line.length > max ? `${line.slice(0, max)}…` : line;
@@ -66,5 +70,8 @@ export const kindGlyphs: Readonly<Record<EventKind, string>> = {
   agent: "◆",
   image: "▣",
   picture: "▣",
+  question: "?",
+  answer: "✓",
+  prompt: ">",
   error: "!",
 };

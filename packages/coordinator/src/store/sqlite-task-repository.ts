@@ -18,6 +18,7 @@ function toRow(task: Task): Record<string, string | number | null> {
     effort: task.effort,
     ran_model: task.ranModel,
     ran_effort: task.ranEffort,
+    usage: task.usage ? JSON.stringify(task.usage) : null,
     depth: task.depth,
     status: task.status,
     result: task.result,
@@ -42,6 +43,7 @@ function toTask(row: Row): Task {
     effort: row["effort"] ?? null,
     ranModel: row["ran_model"] ?? null,
     ranEffort: row["ran_effort"] ?? null,
+    usage: typeof row["usage"] === "string" ? JSON.parse(row["usage"]) : null,
     depth: row["depth"],
     status: row["status"],
     result: row["result"],
@@ -63,12 +65,12 @@ export class SqliteTaskRepository implements TaskRepository {
 
   constructor(database: DatabaseSync) {
     this.insertStatement = database.prepare(`
-      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, continues_id, session_id, project_dir, model, effort, ran_model, ran_effort, depth, status, result, error, created_at, started_at, finished_at)
-      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :continues_id, :session_id, :project_dir, :model, :effort, :ran_model, :ran_effort, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
+      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, continues_id, session_id, project_dir, model, effort, ran_model, ran_effort, usage, depth, status, result, error, created_at, started_at, finished_at)
+      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :continues_id, :session_id, :project_dir, :model, :effort, :ran_model, :ran_effort, :usage, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
     `);
     this.saveStatement = database.prepare(`
       UPDATE tasks SET status = :status, result = :result, error = :error, session_id = :session_id,
-        ran_model = :ran_model, ran_effort = :ran_effort, started_at = :started_at, finished_at = :finished_at
+        ran_model = :ran_model, ran_effort = :ran_effort, usage = :usage, started_at = :started_at, finished_at = :finished_at
       WHERE id = :id
     `);
     this.findStatement = database.prepare("SELECT * FROM tasks WHERE id = ?");
@@ -101,6 +103,7 @@ export class SqliteTaskRepository implements TaskRepository {
       session_id: task.sessionId,
       ran_model: task.ranModel,
       ran_effort: task.ranEffort,
+      usage: task.usage ? JSON.stringify(task.usage) : null,
       started_at: task.startedAt,
       finished_at: task.finishedAt,
     });

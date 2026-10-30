@@ -1,35 +1,66 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type CapabilitySnapshot, type CoordinatorStatus, type Task, type TaskEvent, api } from "./api";
+import { type CapabilitySnapshot, type CoordinatorStatus, type Task, type TaskEvent, api, taskEventSchema } from "./api";
 import { type Settings, defaultSettings, settingsSchema } from "./settings";
 
-const pollMs = 1500;
+const pollMs = 3000;
 const maxEvents = 3000;
+const eventBatchMs = 50;
 const settingsKey = "dispatch.settings";
 
 interface CoordinatorState {
   readonly status: CoordinatorStatus | null;
   readonly tasks: Task[];
-  readonly events: TaskEvent[];
+  readonly events: readonly TaskEvent[];
   readonly online: boolean;
+}
+
+export function appendEvents(current: readonly TaskEvent[], incoming: readonly TaskEvent[], max = maxEvents): readonly TaskEvent[] {
+  const known = current.at(-1)?.id ?? -1;
+  const fresh = incoming.filter((event) => event.id > known).sort((a, b) => a.id - b.id);
+  return fresh.length === 0 ? current : [...current, ...fresh].slice(-max);
 }
 
 export function useCoordinator() {
   const [state, setState] = useState<CoordinatorState>({ status: null, tasks: [], events: [], online: true });
-  const lastEventId = useRef<number | null>(null);
+
+  const latestRefresh = useRef(0);
 
   const refresh = useCallback(async () => {
+    const request = ++latestRefresh.current;
     try {
-      const [status, tasks, events] = await Promise.all([api.status(), api.tasks(), api.events(lastEventId.current)]);
-      lastEventId.current = events.at(-1)?.id ?? lastEventId.current;
-      setState((current) => {
-        const known = current.events.at(-1)?.id ?? -1;
-        const fresh = events.filter((event) => event.id > known);
-        return { status, tasks, online: true, events: [...current.events, ...fresh].slice(-maxEvents) };
-      });
+      const [status, tasks] = await Promise.all([api.status(), api.tasks()]);
+      if (request !== latestRefresh.current) return;
+      setState((current) => ({ ...current, status, tasks, online: true }));
     } catch {
       setState((current) => ({ ...current, online: false }));
     }
   }, []);
+
+  useEffect(() => {
+    const source = new EventSource("/api/events/stream");
+    let pending: TaskEvent[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = (): void => {
+      timer = undefined;
+      const batch = pending;
+      pending = [];
+      setState((current) => {
+        const events = appendEvents(current.events, batch);
+        return events === current.events ? current : { ...current, events };
+      });
+      if (batch.some((event) => event.kind === "status")) void refresh();
+    };
+    source.onmessage = (message: MessageEvent<string>) => {
+      const parsed = taskEventSchema.safeParse(JSON.parse(message.data));
+      if (!parsed.success) return;
+      pending.push(parsed.data);
+      timer ??= setTimeout(flush, eventBatchMs);
+    };
+    return () => {
+      source.close();
+      clearTimeout(timer);
+    };
+  }, [refresh]);
 
   useEffect(() => {
     let active = true;
@@ -150,19 +181,44 @@ export function useTaskEvents(taskId: string, live: readonly TaskEvent[]): TaskE
   return useMemo(() => [...known.values()].sort((a, b) => a.id - b.id), [known]);
 }
 
-export function useStickToBottom<T extends HTMLElement>(dependency: unknown) {
+export function useStickToBottom<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const stuck = useRef(true);
+  const lastTop = useRef(0);
 
   const onScroll = useCallback(() => {
     const box = ref.current;
-    if (box) stuck.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+    if (!box) return;
+    const distance = box.scrollHeight - box.scrollTop - box.clientHeight;
+    if (box.scrollTop < lastTop.current && distance > 1) stuck.current = false;
+    else if (distance < 48) stuck.current = true;
+    lastTop.current = box.scrollTop;
   }, []);
 
   useEffect(() => {
     const box = ref.current;
-    if (box && stuck.current) box.scrollTop = box.scrollHeight;
-  }, [dependency]);
+    if (!box) return;
+    const follow = (): void => {
+      if (stuck.current) box.scrollTop = box.scrollHeight;
+    };
+    const resized = new ResizeObserver(follow);
+    const watchChildren = (): void => {
+      resized.disconnect();
+      resized.observe(box);
+      for (const child of box.children) resized.observe(child);
+    };
+    const changed = new MutationObserver(() => {
+      watchChildren();
+      follow();
+    });
+    watchChildren();
+    changed.observe(box, { childList: true, subtree: true, characterData: true });
+    follow();
+    return () => {
+      resized.disconnect();
+      changed.disconnect();
+    };
+  }, []);
 
   return { ref, onScroll };
 }

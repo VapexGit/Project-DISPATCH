@@ -26,7 +26,7 @@ export function SubagentView({ task, agentRef, live, now, onOpenTask }: Subagent
   const own = subagentEvents(events, agentRef);
   const result = subagentResult(events, agentRef);
   const status = subagentStatus(events, agentRef, task.status);
-  const scroll = useStickToBottom<HTMLDivElement>(`${own.length}:${status}`);
+  const scroll = useStickToBottom<HTMLDivElement>();
 
   return (
     <div className={styles.view} data-agent={task.agent}>

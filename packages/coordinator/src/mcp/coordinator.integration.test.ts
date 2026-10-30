@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Coordinator, FakeAgent, createCoordinator, createTestServer } from "../testing/fixtures.js";
 
 interface ToolText {
@@ -42,11 +42,12 @@ afterAll(async () => {
 });
 
 describe("coordinator over MCP", () => {
-  it("exposes the six tools and the workflow briefing as server instructions", async () => {
+  it("exposes the seven tools and the workflow briefing as server instructions", async () => {
     const client = await connect("/mcp/claude");
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "acquire_lock",
+      "ask_user",
       "delegate_task",
       "get_task_result",
       "get_workflow",
@@ -89,6 +90,56 @@ describe("coordinator over MCP", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toMatch(/already part of this delegation chain/);
     await client.close();
+  });
+
+  it("waits for the user's answers in the Dispatch app and returns them to the agent", async () => {
+    const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "claude", "pick a theme");
+    await coordinator.tasks.drain();
+    const client = await connect(`/mcp/claude?task=${task.id}`);
+    const questions = [
+      { question: "Which theme?", header: "Theme", options: [{ label: "Dark" }, { label: "Light" }] },
+      { question: "Which pages?", options: [{ label: "Shop" }, { label: "Inventory" }], multiSelect: true },
+    ];
+
+    const asking = call(client, "ask_user", { questions });
+    await vi.waitFor(() => expect(coordinator.tasks.eventsFor(task.id).some((event) => event.kind === "question")).toBe(true));
+    const question = coordinator.tasks.eventsFor(task.id).find((event) => event.kind === "question");
+    const answer = (answers: string[][]) =>
+      fetch(`${baseUrl}/api/questions/${question?.ref}/answer`, { method: "POST", body: JSON.stringify({ answers }) });
+
+    expect((await answer([["Dark", "Light"], ["Shop"]])).status).toBe(400);
+    expect((await answer([["Dark"], ["Shop", "Make a settings page"]])).status).toBe(200);
+    expect(json(await asking)).toEqual([
+      { question: "Which theme?", answer: ["Dark"] },
+      { question: "Which pages?", answer: ["Shop", "Make a settings page"] },
+    ]);
+    expect(coordinator.tasks.eventsFor(task.id).find((event) => event.kind === "answer")).toMatchObject({
+      ref: question?.ref,
+      text: JSON.stringify([["Dark"], ["Shop", "Make a settings page"]]),
+    });
+    expect((await answer([["Dark"], ["Shop"]])).status).toBe(404);
+    await client.close();
+  });
+
+  it("withdraws a question when the agent stops waiting, and refuses sessions Dispatch does not run", async () => {
+    const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "claude", "ask then quit");
+    await coordinator.tasks.drain();
+    const client = await connect(`/mcp/claude?task=${task.id}`);
+    const options = [{ label: "Yes" }, { label: "No" }];
+
+    const asking = client.callTool({ name: "ask_user", arguments: { questions: [{ question: "Ship it?", options }] } });
+    await vi.waitFor(() => expect(coordinator.tasks.eventsFor(task.id).some((event) => event.kind === "question")).toBe(true));
+    await client.close();
+    await asking.catch(() => undefined);
+    await vi.waitFor(() =>
+      expect(coordinator.tasks.eventsFor(task.id).at(-1)).toMatchObject({ kind: "error", text: "The agent stopped waiting for an answer" }),
+    );
+
+    const topLevel = await connect("/mcp/claude");
+    const refused = await call(topLevel, "ask_user", { questions: [{ question: "Ship it?", options }] });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toMatch(/only works in sessions Dispatch runs/);
+    await topLevel.close();
   });
 
   it("rejects endpoints for unknown agents or foreign tasks", async () => {

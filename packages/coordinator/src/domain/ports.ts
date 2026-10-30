@@ -2,7 +2,7 @@ import type { AgentCapabilities, ModelOption } from "./capabilities.js";
 import type { AgentEvent, NewTaskEvent, TaskEvent } from "./event.js";
 import type { Lock } from "./lock.js";
 import type { Project } from "./project.js";
-import type { Task, TaskStatus } from "./task.js";
+import type { Task, TaskStatus, TokenUsage } from "./task.js";
 
 export interface TaskFilter {
   readonly status?: TaskStatus;
@@ -49,6 +49,11 @@ export interface TaskEventRepository {
   subagentsOf(taskIds: readonly string[]): TaskEvent[];
 }
 
+export interface Inbox {
+  listen(onMessage: (text: string) => void): void;
+  close(): void;
+}
+
 export interface AgentRunRequest {
   readonly prompt: string;
   readonly cwd: string;
@@ -57,9 +62,11 @@ export interface AgentRunRequest {
   readonly resumeSessionId: string | null;
   readonly model: string | null;
   readonly effort: string | null;
+  readonly inbox: Inbox;
   readonly onEvent: (event: AgentEvent) => void;
   readonly onSession: (sessionId: string) => void;
   readonly onRunInfo: (info: RunInfo) => void;
+  readonly onUsage: (usage: TokenUsage) => void;
 }
 
 export interface RunInfo {

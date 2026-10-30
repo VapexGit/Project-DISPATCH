@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const eventKindSchema = z.enum(["status", "message", "command", "tool", "file", "diff", "output", "agent", "image", "picture", "error"]);
+export const eventKindSchema = z.enum(["status", "message", "command", "tool", "file", "diff", "output", "agent", "image", "picture", "question", "answer", "prompt", "error"]);
 
 export type EventKind = z.infer<typeof eventKindSchema>;
 
@@ -29,7 +29,7 @@ export type NewTaskEvent = Omit<TaskEvent, "id">;
 
 const maxEventText = 4000;
 const maxLongText = 40000;
-const longKinds: ReadonlySet<EventKind> = new Set(["diff", "message"]);
+const longKinds: ReadonlySet<EventKind> = new Set(["diff", "message", "question", "prompt"]);
 
 export function clipEventText(text: string, max = maxEventText): string {
   const trimmed = text.trim();

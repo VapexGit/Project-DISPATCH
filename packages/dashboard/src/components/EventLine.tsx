@@ -1,5 +1,6 @@
 import type { TaskEvent } from "../api";
 import { clock, kindGlyphs } from "../format";
+import { questionSummary } from "../questions";
 import styles from "./EventLine.module.css";
 
 interface EventLineProps {
@@ -19,7 +20,7 @@ export function EventLine({ event, agent, clamp = false, onSelect }: EventLinePr
       </span>
       <span className={styles.text} data-clamp={clamp}>
         {event.title && event.kind !== "command" && <strong className={styles.title}>{event.title} </strong>}
-        {event.text}
+        {questionSummary(event)}
       </span>
     </>
   );

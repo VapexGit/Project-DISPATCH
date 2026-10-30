@@ -16,6 +16,7 @@ interface AgentsViewProps {
   readonly eventsByTask: ReadonlyMap<string, readonly TaskEvent[]>;
   readonly activeId: string | null;
   readonly activeSubagentRef: string | null;
+  readonly waitingTasks: ReadonlySet<string>;
   readonly now: number;
   readonly onOpenTask: (taskId: string) => void;
   readonly onOpenSubagent: (taskId: string, ref: string) => void;
@@ -27,7 +28,8 @@ function currentAction(events: readonly TaskEvent[]): TaskEvent | undefined {
 }
 
 export function AgentsView(props: AgentsViewProps) {
-  const { agents, conversations, tasks, eventsByTask, activeId, activeSubagentRef, now, onOpenTask, onOpenSubagent, onNewTask } = props;
+  const { agents, conversations, tasks, eventsByTask, activeId, activeSubagentRef, waitingTasks, now, onOpenTask, onOpenSubagent, onNewTask } =
+    props;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
   const toggle = (agent: string): void =>
@@ -49,10 +51,10 @@ export function AgentsView(props: AgentsViewProps) {
             .filter((conversation) => conversation.agent === agent)
             .sort(
               (a, b) =>
-                statusOrder[a.latest.status] - statusOrder[b.latest.status] || b.latest.createdAt.localeCompare(a.latest.createdAt),
+                statusOrder[a.current.status] - statusOrder[b.current.status] || b.latest.createdAt.localeCompare(a.latest.createdAt),
             )
             .slice(0, sessionsPerAgent);
-          const running = own.some((conversation) => conversation.latest.status === "running");
+          const running = own.some((conversation) => conversation.current.status === "running");
           const open = !collapsed.has(agent);
 
           return (
@@ -74,13 +76,14 @@ export function AgentsView(props: AgentsViewProps) {
 
               {open &&
                 own.map((conversation) => {
-                  const { latest, root, turns } = conversation;
+                  const { current, root, turns } = conversation;
                   const subagents = turns.flatMap((turn) =>
                     subagentsOf(eventsByTask.get(turn.id) ?? [], turn.status).map((subagent) => ({ ...subagent, taskId: turn.id })),
                   );
-                  const action = latest.status === "running" ? currentAction(eventsByTask.get(latest.id) ?? []) : undefined;
+                  const action = current.status === "running" ? currentAction(eventsByTask.get(current.id) ?? []) : undefined;
                   const turnIds = new Set(turns.map((turn) => turn.id));
                   const delegated = tasks.filter((task) => task.parentId !== null && turnIds.has(task.parentId));
+                  const waiting = turns.some((turn) => waitingTasks.has(turn.id));
                   return (
                     <div key={conversation.id} className={styles.session}>
                       <button
@@ -90,12 +93,18 @@ export function AgentsView(props: AgentsViewProps) {
                         onClick={() => onOpenTask(root.id)}
                         title={root.prompt}
                       >
-                        <StatusIcon status={latest.status} />
+                        <StatusIcon status={current.status} />
                         <span className={styles.sessionTitle}>{firstLine(root.prompt, 80)}</span>
                         {turns.length > 1 && <span className={styles.turns}>{turns.length}</span>}
-                        <span className={styles.sessionTime}>{shortTiming(latest, now)}</span>
+                        <span className={styles.sessionTime}>{shortTiming(current, now)}</span>
                       </button>
-                      {action && <div className={styles.action}>⏺ {eventLabel(action)}</div>}
+                      {waiting ? (
+                        <div className={styles.action} data-waiting="true">
+                          ? Waiting for your answer
+                        </div>
+                      ) : (
+                        action && <div className={styles.action}>⏺ {eventLabel(action)}</div>
+                      )}
                       {subagents.map(({ event, status, taskId }) => (
                         <button
                           key={event.id}

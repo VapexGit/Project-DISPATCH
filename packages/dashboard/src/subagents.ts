@@ -17,6 +17,13 @@ export function subagentsOf(events: readonly TaskEvent[], turnStatus: Task["stat
     .map((event) => ({ event, status: subagentStatus(events, event.ref, turnStatus) }));
 }
 
+export function subagentRecords(events: readonly TaskEvent[], known: Iterable<TaskEvent>): TaskEvent[] {
+  const launches = new Set([...known, ...events].filter((event) => event.kind === "agent").map((event) => event.ref));
+  return events.filter(
+    (event) => event.kind === "agent" || ((event.kind === "output" || event.kind === "error") && launches.has(event.ref)),
+  );
+}
+
 export function subagentEvents(events: readonly TaskEvent[], ref: string): TaskEvent[] {
   return events.filter((event) => event.parent === ref);
 }

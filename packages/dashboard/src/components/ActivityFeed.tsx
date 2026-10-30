@@ -23,7 +23,7 @@ export function ActivityFeed({ agents, events, tasksById, onSelect, onClose }: A
     .filter((event) => showOutput || !isOutput(event))
     .filter((event) => !filter || tasksById.get(event.taskId)?.agent === filter)
     .slice(-visibleCount);
-  const scroll = useStickToBottom<HTMLDivElement>(visible.at(-1)?.id);
+  const scroll = useStickToBottom<HTMLDivElement>();
 
   return (
     <section className={styles.feed} aria-label="Activity">

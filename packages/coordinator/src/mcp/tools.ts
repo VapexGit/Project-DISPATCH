@@ -5,20 +5,23 @@ import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { DomainError } from "../domain/errors.js";
 import { resourceSchema } from "../domain/lock.js";
+import { questionsSchema } from "../domain/question.js";
 import { type Task, taskStatusSchema } from "../domain/task.js";
 import type { LockService } from "../services/lock-service.js";
+import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
 
 export interface ToolServices {
   readonly agents: AgentRegistry;
   readonly tasks: TaskService;
   readonly locks: LockService;
+  readonly questions: QuestionService;
   readonly briefingFor: (caller: Caller) => string;
 }
 
-function respond(action: () => unknown): CallToolResult {
+async function respond(action: () => unknown): Promise<CallToolResult> {
   try {
-    return { content: [{ type: "text", text: JSON.stringify(action(), null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(await action(), null, 2) }] };
   } catch (error) {
     if (error instanceof DomainError) return { isError: true, content: [{ type: "text", text: error.message }] };
     throw error;
@@ -99,5 +102,15 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
         services.locks.release(caller, resource);
         return { released: resource };
       }),
+  );
+
+  server.registerTool(
+    "ask_user",
+    {
+      description:
+        "Ask the user 1-4 questions in the Dispatch app and wait for the answers. Each question offers 2-4 options to pick from, or several to tick when multiSelect is true, and the user can always write their own answer instead. Use it when a decision is genuinely the user's to make.",
+      inputSchema: { questions: questionsSchema },
+    },
+    ({ questions }, extra) => respond(() => services.questions.ask(caller, questions, extra.signal)),
   );
 }

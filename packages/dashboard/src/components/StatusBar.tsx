@@ -7,13 +7,16 @@ interface StatusBarProps {
   readonly project: Project;
   readonly agents: readonly string[];
   readonly tasks: readonly Task[];
+  readonly waiting: number;
+  readonly onOpenWaiting: () => void;
   readonly theme: ThemeId;
   readonly onCloseProject: () => void;
   readonly onCycleTheme: () => void;
   readonly onOpenSettings: () => void;
 }
 
-export function StatusBar({ online, project, agents, tasks, theme, onCloseProject, onCycleTheme, onOpenSettings }: StatusBarProps) {
+export function StatusBar(props: StatusBarProps) {
+  const { online, project, agents, tasks, waiting, onOpenWaiting, theme, onCloseProject, onCycleTheme, onOpenSettings } = props;
   const queued = tasks.filter((task) => task.status === "queued").length;
 
   return (
@@ -35,6 +38,11 @@ export function StatusBar({ online, project, agents, tasks, theme, onCloseProjec
         );
       })}
       {queued > 0 && <span className={styles.item}>{queued} queued</span>}
+      {waiting > 0 && (
+        <button type="button" className={styles.item} data-waiting="true" onClick={onOpenWaiting}>
+          ? {waiting === 1 ? "1 question waiting" : `${waiting} questions waiting`}
+        </button>
+      )}
       <span className={styles.grow} />
       <span className={styles.item}>Ctrl+B sidebar · Ctrl+J panel</span>
       <button type="button" className={styles.item} onClick={onCycleTheme} title="Switch theme">

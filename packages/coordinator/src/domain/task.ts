@@ -21,6 +21,10 @@ export interface ModelChoiceChange {
 
 export const defaultModelChoice: ModelChoice = { model: null, effort: null };
 
+export const tokenUsageSchema = z.object({ input: z.number().int().min(0), output: z.number().int().min(0) });
+
+export type TokenUsage = z.infer<typeof tokenUsageSchema>;
+
 export const taskSchema = z.object({
   id: z.string(),
   agent: z.string(),
@@ -34,6 +38,7 @@ export const taskSchema = z.object({
   effort: z.string().nullable(),
   ranModel: z.string().nullable(),
   ranEffort: z.string().nullable(),
+  usage: tokenUsageSchema.nullable(),
   depth: z.number().int().positive(),
   status: taskStatusSchema,
   result: z.string().nullable(),

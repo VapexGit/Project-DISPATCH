@@ -1,0 +1,107 @@
+.markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.markdown p,
+.markdown li,
+.markdown pre {
+  white-space: pre-wrap;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown pre,
+.markdown blockquote,
+.markdown table {
+  margin: 0 0 0.7em;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  margin: 0.9em 0 0.4em;
+  font-family: inherit;
+  font-size: 1em;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.markdown h1 {
+  text-decoration: underline;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 1.6em;
+}
+
+.markdown li + li {
+  margin-top: 0.15em;
+}
+
+.markdown strong {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.markdown code {
+  padding: 0 0.3em;
+  font-family: var(--mono);
+  font-size: 0.95em;
+  color: var(--lane);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.markdown pre {
+  padding: 8px 10px;
+  border-left: 2px solid var(--line-strong);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.markdown pre code {
+  padding: 0;
+  color: var(--content);
+  background: none;
+}
+
+.markdown blockquote {
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-dim);
+}
+
+.markdown a {
+  color: var(--lane);
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown th,
+.markdown td {
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+
+.markdown th {
+  color: var(--ink);
+}
+
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}

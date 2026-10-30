@@ -83,3 +83,15 @@
   background: var(--panel-raised);
   color: var(--ink);
 }
+
+.waiting {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--lane);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  animation: pulse 1.2s ease-in-out infinite;
+}

@@ -4,6 +4,7 @@ import type { Logger } from "../domain/ports.js";
 import type { McpHandler } from "../mcp/handler.js";
 import { type ApiDependencies, handleApi } from "./api.js";
 import type { ImageHandler } from "./images.js";
+import { streamEvents } from "./event-stream.js";
 import { sendJson } from "./respond.js";
 import type { StaticHandler } from "./static.js";
 
@@ -31,6 +32,10 @@ async function route(request: IncomingMessage, response: ServerResponse, deps: H
 
   if (url.pathname === "/api/image" && request.method === "GET") {
     return deps.serveImage(url.searchParams.get("path"), response);
+  }
+
+  if (url.pathname === "/api/events/stream" && request.method === "GET") {
+    return streamEvents(request, response, url, deps.api.feed);
   }
 
   if (url.pathname.startsWith("/api/")) {

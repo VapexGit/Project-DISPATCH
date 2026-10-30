@@ -11,8 +11,10 @@ import { createStaticHandler } from "./http/static.js";
 import { createLogger } from "./logger.js";
 import { createMcpHandler } from "./mcp/handler.js";
 import { CapabilityService } from "./services/capability-service.js";
+import { EventFeed } from "./services/event-feed.js";
 import { LockService } from "./services/lock-service.js";
 import { ProjectService } from "./services/project-service.js";
+import { QuestionService } from "./services/question-service.js";
 import { TaskService } from "./services/task-service.js";
 import { openDatabase } from "./store/database.js";
 import { FileImageStore } from "./store/file-image-store.js";
@@ -31,9 +33,10 @@ const capabilities = new CapabilityService(agents, logger);
 const briefing = (projectDir: string | null): string =>
   buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current() });
 
+const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
 const tasks = new TaskService(
   new SqliteTaskRepository(database),
-  new SqliteTaskEventRepository(database),
+  taskEvents,
   agents,
   projects,
   { forProject: briefing },
@@ -45,6 +48,7 @@ const tasks = new TaskService(
   logger,
 );
 const locks = new LockService(new SqliteLockRepository(database));
+const questions = new QuestionService(taskEvents);
 const briefingFor = (caller: Caller): string => briefing(tasks.projectDirFor(caller));
 
 const interrupted = tasks.recoverInterrupted();
@@ -52,8 +56,8 @@ if (interrupted > 0) logger.info("marked interrupted tasks as failed", { count: 
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
-  api: { agents, tasks, projects, capabilities, locks, briefing },
-  handleMcp: createMcpHandler({ agents, tasks, locks, briefingFor }, briefingFor),
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, briefing },
+  handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor }, briefingFor),
   serveStatic: createStaticHandler(config.dashboardDir),
   serveImage: createImageHandler([join(config.codexHome, "generated_images"), config.imagesDir]),
   logger,
