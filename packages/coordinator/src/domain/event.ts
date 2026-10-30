@@ -10,6 +10,7 @@ export interface AgentEvent {
   readonly title?: string;
   readonly ref?: string;
   readonly parent?: string;
+  readonly long?: boolean;
 }
 
 export const taskEventSchema = z.object({
@@ -42,7 +43,7 @@ export function toNewTaskEvent(taskId: string, at: string, event: AgentEvent): N
     at,
     kind: event.kind,
     title: event.title ?? null,
-    text: clipEventText(event.text, longKinds.has(event.kind) ? maxLongText : maxEventText),
+    text: clipEventText(event.text, event.long || longKinds.has(event.kind) ? maxLongText : maxEventText),
     ref: event.ref ?? null,
     parent: event.parent ?? null,
   };

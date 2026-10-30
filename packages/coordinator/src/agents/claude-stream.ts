@@ -205,7 +205,7 @@ export class ClaudeStreamParser {
       const done = event.usage
         ? { title: agentDoneSummary(event.usage.tool_uses, event.usage.total_tokens, event.usage.duration_ms) }
         : {};
-      if (event.status === "completed") this.emit({ kind: "output", text: reply || (event.summary ?? ""), ref, ...done }, parent);
+      if (event.status === "completed") this.emit({ kind: "output", text: reply || (event.summary ?? ""), ref, long: true, ...done }, parent);
       else this.emit({ kind: "error", text: event.summary ?? `Agent ${event.status}`, ref }, parent);
       return;
     }
@@ -294,8 +294,10 @@ export class ClaudeStreamParser {
       for (const path of pictures) this.emit({ kind: "picture", text: path, ref }, parent);
       const text = textOf(part.content).replace(imageSourceNote, "").trim();
       if (pictures.length > 0 && !text) return;
-      const title = part.is_error ? undefined : claudeToolSummary(this.toolNames.get(ref) ?? "", toolResult);
-      this.emit({ kind: part.is_error ? "error" : "output", text, ref, ...(title ? { title } : {}) }, parent);
+      const tool = this.toolNames.get(ref) ?? "";
+      const title = part.is_error ? undefined : claudeToolSummary(tool, toolResult);
+      const report = agentTools.has(tool) ? { long: true } : {};
+      this.emit({ kind: part.is_error ? "error" : "output", text, ref, ...report, ...(title ? { title } : {}) }, parent);
     }
   }
 }

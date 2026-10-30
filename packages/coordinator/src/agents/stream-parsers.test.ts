@@ -63,7 +63,7 @@ describe("ClaudeStreamParser", () => {
       { kind: "agent", title: "Explore", text: "Find shop files", ref: "t2" },
       { kind: "tool", title: "Read", text: "src/Shop.luau", ref: "t3", parent: "t2" },
       { kind: "output", text: "local Shop", ref: "t3", parent: "t2" },
-      { kind: "output", text: "Found Shop.luau", ref: "t2" },
+      { kind: "output", text: "Found Shop.luau", ref: "t2", long: true },
       { kind: "file", title: "Edit", text: "src/Shop.luau", ref: "t4" },
       { kind: "diff", text: "@@ -3,3 +3,3 @@\n a\n-b\n+B\n c", ref: "t4" },
       { kind: "file", title: "Write", text: "note.txt", ref: "t6" },
@@ -95,7 +95,7 @@ describe("ClaudeStreamParser", () => {
     expect(events).toEqual([
       { kind: "agent", title: "general-purpose", text: "say hi", ref: "b1" },
       { kind: "message", text: "hi", parent: "b1" },
-      { kind: "output", text: "hi", ref: "b1" },
+      { kind: "output", text: "hi", ref: "b1", long: true },
       { kind: "agent", title: "general-purpose", text: "fail", ref: "b2" },
       { kind: "error", text: "Agent failed", ref: "b2" },
     ]);
@@ -119,7 +119,7 @@ describe("ClaudeStreamParser", () => {
     expect(events).toEqual([
       { kind: "agent", title: "Explore", text: "find shop", ref: "b1" },
       { kind: "message", text: "Shop is in Shop.luau", parent: "b1" },
-      { kind: "output", text: "Shop is in Shop.luau", ref: "b1" },
+      { kind: "output", text: "Shop is in Shop.luau", ref: "b1", long: true },
     ]);
   });
 
@@ -143,7 +143,7 @@ describe("ClaudeStreamParser", () => {
       { kind: "agent", title: "general-purpose", text: "audit", ref: "b1" },
       { kind: "agent", title: "general-purpose", text: "edit", ref: "b2" },
       { kind: "message", text: "Full report:\n- one\n- two", parent: "b1" },
-      { kind: "output", text: "Full report:\n- one\n- two", ref: "b1" },
+      { kind: "output", text: "Full report:\n- one\n- two", ref: "b1", long: true },
       { kind: "error", text: "Stopped: Claude exited before this agent finished", ref: "b2" },
     ]);
   });
@@ -216,7 +216,7 @@ describe("ClaudeStreamParser", () => {
 
     lines.forEach((line) => parser.push(JSON.stringify(line)));
 
-    expect(events.at(-1)).toEqual({ kind: "output", text: "report", ref: "b1", title: "Done (3 tool uses · 34.4k tokens · 1m 2s)" });
+    expect(events.at(-1)).toEqual({ kind: "output", text: "report", ref: "b1", long: true, title: "Done (3 tool uses · 34.4k tokens · 1m 2s)" });
   });
 
   it("builds a subagent's edit diff from the tool input when the stream sends no patch", () => {
@@ -249,7 +249,7 @@ describe("ClaudeStreamParser", () => {
 
     lines.forEach((line) => parser.push(JSON.stringify(line)));
 
-    expect(events.at(-1)).toEqual({ kind: "output", text: "nested", ref: "n1", parent: "a1" });
+    expect(events.at(-1)).toEqual({ kind: "output", text: "nested", ref: "n1", long: true, parent: "a1" });
   });
 
   it("saves images in tool results as pictures in place of Claude's source note", () => {
