@@ -13,7 +13,7 @@ export const taskSchema = z.object({
   effort: z.string().nullable(),
   ranModel: z.string().nullable(),
   ranEffort: z.string().nullable(),
-  usage: z.object({ input: z.number(), output: z.number() }).nullable(),
+  usage: z.object({ input: z.number(), output: z.number(), subagents: z.record(z.string(), z.number()).optional() }).nullable(),
   depth: z.number(),
   status: z.enum(["queued", "running", "succeeded", "failed"]),
   result: z.string().nullable(),

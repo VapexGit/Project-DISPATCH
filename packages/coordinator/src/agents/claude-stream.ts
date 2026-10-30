@@ -34,10 +34,21 @@ const lineSchema = z.union([
     usage: z.object({ total_tokens: z.number(), tool_uses: z.number(), duration_ms: z.number() }).optional(),
   }),
   z.object({
+    type: z.literal("system"),
+    subtype: z.literal("task_progress"),
+    tool_use_id: z.string(),
+    usage: z.object({ total_tokens: z.number() }),
+  }),
+  z.object({
     type: z.enum(["assistant", "user"]),
     parent_tool_use_id: z.string().nullable().optional(),
-    message: z.object({ id: z.string().optional(), usage: z.unknown().optional(), content: z.array(contentPartSchema) }),
+    message: z.object({ content: z.array(contentPartSchema) }),
     tool_use_result: z.unknown().optional(),
+  }),
+  z.object({
+    type: z.literal("stream_event"),
+    parent_tool_use_id: z.string().nullable().optional(),
+    event: z.object({ type: z.literal("message_delta"), usage: z.unknown() }),
   }),
   z.object({
     type: z.literal("result"),
@@ -169,7 +180,7 @@ export class ClaudeStreamParser {
   private readonly agentParents = new Map<string, string | undefined>();
   private readonly toolNames = new Map<string, string>();
   private readonly backgroundAgentReplies = new Map<string, string>();
-  private readonly countedMessages = new Set<string>();
+  private readonly subagentTokens = new Map<string, number>();
   private finishedTurns: TokenUsage = noUsage;
   private currentTurn: TokenUsage = noUsage;
 
@@ -197,6 +208,11 @@ export class ClaudeStreamParser {
     }
 
     if ("tool_use_id" in event) {
+      if (event.subtype === "task_progress") {
+        this.subagentTokens.set(event.tool_use_id, event.usage.total_tokens);
+        this.reportUsage(addUsage(this.finishedTurns, this.currentTurn));
+        return;
+      }
       const reply = this.backgroundAgentReplies.get(event.tool_use_id);
       if (reply === undefined) return;
       this.backgroundAgentReplies.delete(event.tool_use_id);
@@ -214,8 +230,12 @@ export class ClaudeStreamParser {
       const parent = event.parent_tool_use_id ?? undefined;
       const toolResult = "tool_use_result" in event ? event.tool_use_result : undefined;
       const fromAssistant = event.type === "assistant";
-      if (fromAssistant && !parent) this.countMessage(event.message.id, event.message.usage);
       for (const part of event.message.content) this.handlePart(part, parent, toolResult, fromAssistant);
+      return;
+    }
+
+    if ("event" in event) {
+      if (!event.parent_tool_use_id) this.countMessage(event.event.usage);
       return;
     }
 
@@ -223,15 +243,17 @@ export class ClaudeStreamParser {
       this.outcomeValue = { isError: event.is_error, subtype: event.subtype, result: event.result ?? "" };
       this.finishedTurns = addUsage(this.finishedTurns, tokensOf(event.usage));
       this.currentTurn = noUsage;
-      this.onUsage(this.finishedTurns);
+      this.reportUsage(this.finishedTurns);
     }
   }
 
-  private countMessage(id: string | undefined, usage: unknown): void {
-    if (!id || usage === undefined || this.countedMessages.has(id)) return;
-    this.countedMessages.add(id);
+  private countMessage(usage: unknown): void {
     this.currentTurn = addUsage(this.currentTurn, tokensOf(usage));
-    this.onUsage(addUsage(this.finishedTurns, this.currentTurn));
+    this.reportUsage(addUsage(this.finishedTurns, this.currentTurn));
+  }
+
+  private reportUsage(usage: TokenUsage): void {
+    this.onUsage(this.subagentTokens.size > 0 ? { ...usage, subagents: Object.fromEntries(this.subagentTokens) } : usage);
   }
 
   finish(): void {

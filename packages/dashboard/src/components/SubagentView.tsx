@@ -53,6 +53,7 @@ export function SubagentView({ task, agentRef, live, now, onOpenTask }: Subagent
             events={own}
             running={status === "running"}
             startedAt={launch?.at ?? null}
+            subagentTokens={task.usage?.subagents?.[agentRef] ?? null}
             now={now}
           />
           {result?.text && (

@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import type { Task, TaskEvent, TokenUsage } from "../api";
-import { type CliLook, lookFor } from "../cli";
+import { type CliLook, liveTokens, lookFor } from "../cli";
 import { clock, duration } from "../format";
 import { DiffView } from "./DiffView";
 import { ImageCall, Thumbnail } from "./ImageCall";
@@ -231,10 +231,11 @@ interface TranscriptProps {
   readonly startedAt: string | null;
   readonly finishedAt?: string | null;
   readonly usage?: TokenUsage | null;
+  readonly subagentTokens?: number | null;
   readonly now: number;
 }
 
-export function Transcript({ agent, prompt, events, running, startedAt, finishedAt = null, usage = null, now }: TranscriptProps) {
+export function Transcript({ agent, prompt, events, running, startedAt, finishedAt = null, usage = null, subagentTokens = null, now }: TranscriptProps) {
   const nodes = buildTranscript(events);
   const look = lookFor(agent);
   const elapsed = startedAt ? duration(Date.parse(startedAt), now) : null;
@@ -250,7 +251,7 @@ export function Transcript({ agent, prompt, events, running, startedAt, finished
         {nodes.map((node, index) => (
           <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} running={running} />
         ))}
-        {running && <div className={styles.thinking}>{look.working(elapsed, Math.floor(now / 1000), usage)}</div>}
+        {running && <div className={styles.thinking}>{look.working(elapsed, Math.floor(now / 1000), liveTokens(usage, subagentTokens))}</div>}
         {!running && usage && <div className={styles.turnUsage}>{look.turnUsage(took, usage)}</div>}
       </div>
     </LookContext.Provider>

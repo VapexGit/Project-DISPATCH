@@ -178,29 +178,67 @@ describe("ClaudeStreamParser", () => {
     ]);
   });
 
-  it("adds up each API call's tokens once per message, then trusts each result's totals", () => {
+  it("counts each API call's final tokens from message_delta, then trusts each result's totals", () => {
     const usages: unknown[] = [];
     const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
-    const api = { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 5 };
-    const message = (id: string, content: unknown[], parent: string | null = null) => ({
+    const api = { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000 };
+    const placeholder = (id: string, content: unknown[], parent: string | null = null) => ({
       type: "assistant",
       parent_tool_use_id: parent,
-      message: { id, usage: api, content },
+      message: { id, usage: { ...api, output_tokens: 5 }, content },
+    });
+    const finished = (output: number, parent: string | null = null) => ({
+      type: "stream_event",
+      parent_tool_use_id: parent,
+      event: { type: "message_delta", usage: { ...api, output_tokens: output } },
     });
     const lines = [
-      message("m1", [{ type: "text", text: "a" }]),
-      message("m1", [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }]),
-      message("s1", [{ type: "text", text: "sub" }], "t9"),
-      message("m2", [{ type: "text", text: "b" }]),
-      { type: "result", subtype: "success", is_error: false, result: "b", usage: { ...api, cache_read_input_tokens: 2000, output_tokens: 40 } },
+      { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { usage: { ...api, output_tokens: 5 } } } },
+      placeholder("m1", [{ type: "text", text: "a" }]),
+      placeholder("m1", [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }]),
+      finished(279),
+      placeholder("s1", [{ type: "text", text: "sub" }], "t9"),
+      finished(70, "t9"),
+      placeholder("m2", [{ type: "text", text: "b" }]),
+      finished(184),
+      { type: "result", subtype: "success", is_error: false, result: "b", usage: { ...api, cache_read_input_tokens: 2000, output_tokens: 463 } },
     ];
 
     lines.forEach((line) => parser.push(JSON.stringify(line)));
 
     expect(usages).toEqual([
-      { input: 1102, output: 5 },
-      { input: 2204, output: 10 },
-      { input: 2102, output: 40 },
+      { input: 1102, output: 279 },
+      { input: 2204, output: 463 },
+      { input: 2102, output: 463 },
+    ]);
+  });
+
+  it("reports each subagent's latest total from task_progress alongside the turn's tokens", () => {
+    const usages: unknown[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
+    const progress = (ref: string, total: number) => ({
+      type: "system",
+      subtype: "task_progress",
+      tool_use_id: ref,
+      usage: { total_tokens: total, tool_uses: 1, duration_ms: 100 },
+    });
+    const finished = { type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", usage: { input_tokens: 10, output_tokens: 20 } } };
+    const lines = [
+      progress("a1", 29265),
+      finished,
+      progress("a1", 34269),
+      progress("a2", 500),
+      { type: "result", subtype: "success", is_error: false, result: "b", usage: { input_tokens: 10, output_tokens: 20 } },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(usages).toEqual([
+      { input: 0, output: 0, subagents: { a1: 29265 } },
+      { input: 10, output: 20, subagents: { a1: 29265 } },
+      { input: 10, output: 20, subagents: { a1: 34269 } },
+      { input: 10, output: 20, subagents: { a1: 34269, a2: 500 } },
+      { input: 10, output: 20, subagents: { a1: 34269, a2: 500 } },
     ]);
   });
 

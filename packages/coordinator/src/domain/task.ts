@@ -21,7 +21,11 @@ export interface ModelChoiceChange {
 
 export const defaultModelChoice: ModelChoice = { model: null, effort: null };
 
-export const tokenUsageSchema = z.object({ input: z.number().int().min(0), output: z.number().int().min(0) });
+export const tokenUsageSchema = z.object({
+  input: z.number().int().min(0),
+  output: z.number().int().min(0),
+  subagents: z.record(z.string(), z.number().int().min(0)).optional(),
+});
 
 export type TokenUsage = z.infer<typeof tokenUsageSchema>;
 

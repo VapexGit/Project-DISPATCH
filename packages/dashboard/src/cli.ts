@@ -25,7 +25,7 @@ export interface CliLook {
   banner(info: BannerInfo): readonly string[];
   call(event: TaskEvent): CallLine;
   diffSummary(call: TaskEvent, added: number, removed: number): string | null;
-  working(elapsed: string | null, tick: number, usage: TokenUsage | null): string;
+  working(elapsed: string | null, tick: number, tokens: string | null): string;
   turnUsage(took: string | null, usage: TokenUsage): string;
 }
 
@@ -35,6 +35,11 @@ const codexFileVerbs: Readonly<Record<string, string>> = { Add: "Added", Update:
 
 function present(lines: readonly (string | null)[]): string[] {
   return lines.filter((line): line is string => Boolean(line));
+}
+
+export function liveTokens(usage: TokenUsage | null, subagentTokens: number | null): string | null {
+  if (subagentTokens !== null) return `${tokenCount(subagentTokens)} tokens`;
+  return usage && `↓ ${tokenCount(usage.output)} tokens`;
 }
 
 function count(amount: number, one: string): string {
@@ -75,8 +80,8 @@ const claudeLook: CliLook = {
     call.title === "Write" && removed === 0
       ? `Wrote ${count(added, "line")} to ${call.text}`
       : `Updated ${call.text} with ${count(added, "addition")} and ${count(removed, "removal")}`,
-  working: (elapsed, tick, usage) => {
-    const details = present([elapsed, usage && `↓ ${tokenCount(usage.output)} tokens`, elapsed && "esc to interrupt"]);
+  working: (elapsed, tick, tokens) => {
+    const details = present([elapsed, tokens, elapsed && "esc to interrupt"]);
     return `${claudeSpinner[tick % claudeSpinner.length]} Working…${details.length > 0 ? ` (${details.join(" · ")})` : ""}`;
   },
   turnUsage: (took, usage) =>
@@ -104,7 +109,10 @@ const codexLook: CliLook = {
     return { verb: title, detail: event.text, wrapped: false };
   },
   diffSummary: () => null,
-  working: (elapsed) => `Working${elapsed ? ` (${elapsed} • esc to interrupt)` : ""}`,
+  working: (elapsed, _tick, tokens) => {
+    const details = present([elapsed, tokens, elapsed && "esc to interrupt"]);
+    return `Working${details.length > 0 ? ` (${details.join(" • ")})` : ""}`;
+  },
   turnUsage: (_took, { input, output }) =>
     `Token usage: total=${(input + output).toLocaleString("en-US")} input=${input.toLocaleString("en-US")} output=${output.toLocaleString("en-US")}`,
 };

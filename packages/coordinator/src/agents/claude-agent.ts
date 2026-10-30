@@ -90,6 +90,7 @@ export class ClaudeAgent implements AgentAdapter {
           "--output-format",
           "stream-json",
           "--verbose",
+          "--include-partial-messages",
           "--dangerously-skip-permissions",
           "--disallowedTools",
           "AskUserQuestion",
