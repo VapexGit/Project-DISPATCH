@@ -4,7 +4,7 @@
   --scale: 1;
   --gap: 18px;
   --pad: 18px;
-  font-size: calc(16px * var(--scale));
+  font-size: calc(17.6px * var(--scale));
 }
 
 :root[data-density="compact"] {
@@ -51,7 +51,7 @@ body::before {
   content: "";
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: -1;
   pointer-events: none;
   opacity: var(--grain);
   mix-blend-mode: overlay;

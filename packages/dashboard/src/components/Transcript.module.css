@@ -158,7 +158,6 @@
 
 .time {
   color: var(--ink-faint);
-  opacity: 0.7;
 }
 
 .thinking {
@@ -221,7 +220,6 @@
 
 .expandHint {
   font-style: italic;
-  opacity: 0.7;
 }
 
 .expanded {
