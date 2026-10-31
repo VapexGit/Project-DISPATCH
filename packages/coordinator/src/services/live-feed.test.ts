@@ -10,10 +10,10 @@ describe("LiveFeed", () => {
 
     feed.update("a", { phase: "writing", fresh: true });
     feed.update("a", { phase: "writing", delta: "Hel" });
-    feed.update("a", { phase: "writing", delta: "lo" });
+    feed.update("a", { phase: "writing", delta: "lo", tokens: 12 });
 
-    expect(sent.at(-1)).toEqual({ taskId: "a", phase: "writing", detail: null, delta: "lo", fresh: false });
-    expect(feed.snapshot()).toEqual([{ taskId: "a", phase: "writing", detail: null, delta: "Hello", fresh: true }]);
+    expect(sent.at(-1)).toEqual({ taskId: "a", phase: "writing", detail: null, delta: "lo", fresh: false, tokens: 12 });
+    expect(feed.snapshot()).toEqual([{ taskId: "a", phase: "writing", detail: null, delta: "Hello", fresh: true, tokens: 12 }]);
   });
 
   it("starts over on a fresh update and keeps the detail through later ones", () => {
@@ -22,7 +22,7 @@ describe("LiveFeed", () => {
     feed.update("a", { phase: "tool", detail: "Bash", fresh: true });
     feed.update("a", { phase: "tool" });
 
-    expect(feed.snapshot()).toEqual([{ taskId: "a", phase: "tool", detail: "Bash", delta: "", fresh: true }]);
+    expect(feed.snapshot()).toEqual([{ taskId: "a", phase: "tool", detail: "Bash", delta: "", fresh: true, tokens: null }]);
   });
 
   it("forgets a task when it clears, and tells listeners", () => {
@@ -33,6 +33,6 @@ describe("LiveFeed", () => {
     feed.clear("a");
 
     expect(feed.snapshot()).toEqual([]);
-    expect(sent).toEqual([{ taskId: "a", phase: null, detail: null, delta: "", fresh: true }]);
+    expect(sent).toEqual([{ taskId: "a", phase: null, detail: null, delta: "", fresh: true, tokens: null }]);
   });
 });

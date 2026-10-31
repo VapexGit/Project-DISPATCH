@@ -120,7 +120,10 @@ export class ClaudeAgent implements AgentAdapter {
             if (parser.outcome) endInput();
           },
         },
-      ).finally(endInput);
+      ).finally(() => {
+        endInput();
+        parser.reportUnfinishedUsage();
+      });
 
       parser.finish();
       const outcome = parser.outcome;

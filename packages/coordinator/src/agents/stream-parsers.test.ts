@@ -59,17 +59,71 @@ describe("ClaudeStreamParser", () => {
     for (const line of rest) parser.push(JSON.stringify(line));
 
     expect(live).toEqual([
-      { phase: "requesting", fresh: true },
-      { phase: "thinking", fresh: true },
-      { phase: "tool", detail: "blender.get_objects_summary", fresh: true },
-      { phase: "requesting", fresh: true },
-      { phase: "writing", fresh: true },
-      { phase: "writing", delta: "Hel" },
-      { phase: "writing", delta: "lo" },
-      { phase: "compacting", fresh: true },
-      { phase: "retrying", detail: "attempt 2" },
+      { phase: "requesting", fresh: true, tokens: 0 },
+      { phase: "thinking", fresh: true, tokens: 0 },
+      { phase: "tool", detail: "blender.get_objects_summary", fresh: true, tokens: 0 },
+      { phase: "tool", tokens: 0 },
+      { phase: "requesting", fresh: true, tokens: 0 },
+      { phase: "writing", fresh: true, tokens: 0 },
+      { phase: "writing", delta: "Hel", tokens: 1 },
+      { phase: "writing", delta: "lo", tokens: 2 },
+      { phase: "compacting", fresh: true, tokens: 2 },
+      { phase: "retrying", detail: "attempt 2", tokens: 2 },
     ]);
     expect(events).toEqual([{ kind: "thinking", text: "Thought for 12s" }]);
+  });
+
+  it("counts up through a step from thinking, text and tool input, then lands on the real count", () => {
+    const live: LiveUpdate[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, () => {}, (update) => live.push(update));
+    const block = (delta: unknown) => streamEvent({ type: "content_block_delta", index: 0, delta });
+    const lines = [
+      streamEvent({ type: "message_start", message: { usage: { input_tokens: 2, output_tokens: 5 } } }),
+      streamEvent({ type: "content_block_start", index: 0, content_block: { type: "thinking" } }),
+      block({ type: "thinking_delta", thinking: "", estimated_tokens: 50 }),
+      block({ type: "thinking_delta", thinking: "", estimated_tokens: 150 }),
+      block({ type: "thinking_delta", thinking: "", estimated_tokens: null }),
+      block({ type: "signature_delta", signature: "abc" }),
+      streamEvent({ type: "content_block_stop", index: 0 }),
+      streamEvent({ type: "content_block_start", index: 1, content_block: { type: "text" } }),
+      block({ type: "text_delta", text: "a".repeat(40) }),
+      streamEvent({ type: "content_block_start", index: 2, content_block: { type: "tool_use", name: "Write" } }),
+      block({ type: "input_json_delta", partial_json: "b".repeat(80) }),
+      streamEvent({ type: "message_delta", usage: { input_tokens: 2, output_tokens: 300 } }),
+      { type: "system", subtype: "status", status: "requesting", session_id: "s" },
+      streamEvent({ type: "message_start", message: { usage: { input_tokens: 2, output_tokens: 5 } } }),
+      block({ type: "thinking_delta", thinking: "", estimated_tokens: 50 }),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(live.map((update) => [update.phase, update.tokens])).toEqual([
+      ["thinking", 0],
+      ["thinking", 50],
+      ["thinking", 200],
+      ["writing", 200],
+      ["writing", 210],
+      ["tool", 210],
+      ["tool", 230],
+      ["requesting", 300],
+      ["requesting", 350],
+    ]);
+  });
+
+  it("adds a subagent's writing to the live count until the result replaces it", () => {
+    const live: LiveUpdate[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, () => {}, (update) => live.push(update));
+    const lines = [
+      streamEvent({ type: "content_block_start", content_block: { type: "tool_use", name: "Agent" } }),
+      assistant([{ type: "text", text: "a".repeat(400) }], "agent-1"),
+      { type: "result", subtype: "success", is_error: false, result: "b", usage: { input_tokens: 1, output_tokens: 700 } },
+      { type: "system", subtype: "status", status: "requesting", session_id: "s" },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(live.map((update) => update.tokens)).toEqual([0, 100, 700]);
+    expect(live[1]).toEqual({ phase: "tool", tokens: 100 });
   });
 
   it("leaves out thinking under a second, and a subagent's stream", () => {
@@ -81,7 +135,7 @@ describe("ClaudeStreamParser", () => {
     parser.push(JSON.stringify(streamEvent({ type: "content_block_start", content_block: { type: "text" } }, "agent-1")));
 
     expect(events).toEqual([]);
-    expect(live).toEqual([{ phase: "thinking", fresh: true }]);
+    expect(live).toEqual([{ phase: "thinking", fresh: true, tokens: 0 }]);
   });
 
   it("turns stream-json lines into linked events and an outcome", () => {
@@ -268,10 +322,58 @@ describe("ClaudeStreamParser", () => {
     lines.forEach((line) => parser.push(JSON.stringify(line)));
 
     expect(usages).toEqual([
+      { input: 1102, output: 0 },
       { input: 1102, output: 279 },
       { input: 2204, output: 463 },
       { input: 2102, output: 463 },
     ]);
+  });
+
+  it("totals every model's tokens since the last result, so subagents and Haiku calls count", () => {
+    const usages: unknown[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
+    const model = (input: number, read: number, created: number, output: number) => ({
+      inputTokens: input,
+      cacheReadInputTokens: read,
+      cacheCreationInputTokens: created,
+      outputTokens: output,
+    });
+    const result = (mainOutput: number, since: unknown, sessionTotal: unknown) => ({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "b",
+      usage: { input_tokens: 4, cache_read_input_tokens: 40243, cache_creation_input_tokens: 54080, output_tokens: mainOutput },
+      modelUsage: sessionTotal,
+      model_usage_since_last_result: since,
+    });
+    const first = { "claude-haiku-5-5": model(1250, 0, 0, 21), "claude-sonnet-5-5": model(8, 69347, 88862, 737) };
+    const second = { "claude-sonnet-5-5": model(6, 108300, 740, 169) };
+    const carriedOver = { ...first, "claude-sonnet-5-5": model(14, 177647, 89602, 906) };
+
+    parser.push(JSON.stringify(result(260, first, first)));
+    parser.push(JSON.stringify(result(169, second, carriedOver)));
+
+    expect(usages).toEqual([
+      { input: 159467, output: 758 },
+      { input: 268513, output: 927 },
+    ]);
+  });
+
+  it("keeps the unfinished step's tokens when a run stops before its result", () => {
+    const usages: unknown[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
+    parser.reportUnfinishedUsage();
+    expect(usages).toEqual([]);
+
+    const lines = [
+      streamEvent({ type: "message_start", message: { usage: { input_tokens: 2, cache_read_input_tokens: 1000, output_tokens: 5 } } }),
+      streamEvent({ type: "content_block_delta", delta: { type: "thinking_delta", thinking: "", estimated_tokens: 350 } }),
+    ];
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+    parser.reportUnfinishedUsage();
+
+    expect(usages.at(-1)).toEqual({ input: 1002, output: 350 });
   });
 
   it("reports each subagent's latest total from task_progress alongside the turn's tokens", () => {

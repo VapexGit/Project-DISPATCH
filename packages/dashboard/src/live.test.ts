@@ -1,22 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { activityLabel, applyLive, isAlreadyShown, revealStep, splitDraft } from "./live";
+import { activityLabel, applyLive, countUpStep, isAlreadyShown, revealStep, splitDraft } from "./live";
 
-const message = (phase: "thinking" | "writing" | "tool" | null, delta = "", fresh = false, detail: string | null = null) => ({
+const message = (phase: "thinking" | "writing" | "tool" | null, delta = "", fresh = false, detail: string | null = null, tokens: number | null = null) => ({
   taskId: "a",
   phase,
   detail,
   delta,
   fresh,
+  tokens,
 });
 
 describe("applyLive", () => {
   it("adds up text, starts over on a fresh block, and ends with the turn", () => {
     const started = applyLive(undefined, message("writing", "Hel", true));
     const more = applyLive(started, message("writing", "lo"));
-    expect(more).toEqual({ phase: "writing", detail: null, text: "Hello", block: 1 });
+    expect(more).toEqual({ phase: "writing", detail: null, text: "Hello", block: 1, tokens: null });
 
-    const next = applyLive(more, message("tool", "", true, "Bash"));
-    expect(next).toEqual({ phase: "tool", detail: "Bash", text: "", block: 2 });
+    const next = applyLive(more, message("tool", "", true, "Bash", 42));
+    expect(next).toEqual({ phase: "tool", detail: "Bash", text: "", block: 2, tokens: 42 });
 
     expect(applyLive(next, message(null, "", true))).toBeUndefined();
   });
@@ -25,13 +26,22 @@ describe("applyLive", () => {
 describe("activityLabel", () => {
   it("says what the agent is doing", () => {
     const label = (phase: "thinking" | "writing" | "tool", detail: string | null = null) =>
-      activityLabel({ phase, detail, text: "", block: 1 });
+      activityLabel({ phase, detail, text: "", block: 1, tokens: null });
     expect(activityLabel(undefined)).toBe("Working");
     expect(label("thinking")).toBe("Thinking");
-    expect(activityLabel({ phase: "requesting", detail: null, text: "", block: 1 })).toBe("Thinking");
+    expect(activityLabel({ phase: "requesting", detail: null, text: "", block: 1, tokens: null })).toBe("Thinking");
     expect(label("writing")).toBe("Writing");
     expect(label("tool", "Bash")).toBe("Running Bash");
-    expect(activityLabel({ phase: "retrying", detail: "attempt 2", text: "", block: 1 })).toBe("Retrying (attempt 2)");
+    expect(activityLabel({ phase: "retrying", detail: "attempt 2", text: "", block: 1, tokens: null })).toBe("Retrying (attempt 2)");
+  });
+});
+
+describe("countUpStep", () => {
+  it("climbs in small steps, lands exactly on the target, and follows a lower real count down", () => {
+    expect(countUpStep(50, 200)).toBe(75);
+    expect(countUpStep(199, 200)).toBe(200);
+    expect(countUpStep(200, 200)).toBe(200);
+    expect(countUpStep(350, 300)).toBe(300);
   });
 });
 

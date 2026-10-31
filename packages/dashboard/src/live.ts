@@ -3,12 +3,15 @@ import { z } from "zod";
 
 const livePhaseSchema = z.enum(["requesting", "thinking", "writing", "tool", "compacting", "retrying"]);
 
+const countUpTicks = 6;
+
 export const liveMessageSchema = z.object({
   taskId: z.string(),
   phase: livePhaseSchema.nullable(),
   detail: z.string().nullable(),
   delta: z.string(),
   fresh: z.boolean(),
+  tokens: z.number().nullable(),
 });
 
 export type LiveMessage = z.infer<typeof liveMessageSchema>;
@@ -18,13 +21,14 @@ export interface LiveState {
   readonly detail: string | null;
   readonly text: string;
   readonly block: number;
+  readonly tokens: number | null;
 }
 
 export function applyLive(current: LiveState | undefined, message: LiveMessage): LiveState | undefined {
   if (message.phase === null) return undefined;
   const keptText = message.fresh ? "" : (current?.text ?? "");
   const block = (current?.block ?? 0) + (message.fresh ? 1 : 0);
-  return { phase: message.phase, detail: message.detail, text: keptText + message.delta, block };
+  return { phase: message.phase, detail: message.detail, text: keptText + message.delta, block, tokens: message.tokens };
 }
 
 export function activityLabel(live: LiveState | undefined): string {
@@ -57,6 +61,11 @@ export function splitDraft(text: string): { readonly settled: string; readonly t
 export function revealStep(shown: number, length: number): number {
   const backlog = length - shown;
   return shown + Math.min(backlog, Math.max(2, Math.ceil(backlog / 10)));
+}
+
+export function countUpStep(shown: number, target: number): number {
+  if (shown >= target) return target;
+  return shown + Math.ceil((target - shown) / countUpTicks);
 }
 
 export class LiveStore {
@@ -110,4 +119,14 @@ export function useRevealed(text: string): string {
   }, [shown, text.length]);
 
   return text.slice(0, shown);
+}
+
+export function useCountUp(target: number, tick: number): number {
+  const [shown, setShown] = useState(target);
+
+  useEffect(() => {
+    setShown((current) => countUpStep(current, target));
+  }, [target, tick]);
+
+  return shown;
 }

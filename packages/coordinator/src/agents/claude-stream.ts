@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
-import type { LiveUpdate } from "../domain/live.js";
+import type { LivePhase, LiveUpdate } from "../domain/live.js";
 import type { TokenUsage } from "../domain/task.js";
 import type { ImageStore } from "../domain/ports.js";
 import { agentDoneSummary, claudeToolSummary } from "./claude-summary.js";
@@ -24,10 +24,20 @@ const contentPartSchema = z.union([
 
 type ContentPart = z.infer<typeof contentPartSchema>;
 
+const blockDeltaSchema = z.object({
+  type: z.string(),
+  text: z.string().optional(),
+  partial_json: z.string().optional(),
+  estimated_tokens: z.number().nullish(),
+});
+
+type BlockDelta = z.infer<typeof blockDeltaSchema>;
+
 const streamEventSchema = z.union([
+  z.object({ type: z.literal("message_start"), message: z.object({ usage: z.unknown() }) }),
   z.object({ type: z.literal("message_delta"), usage: z.unknown() }),
   z.object({ type: z.literal("content_block_start"), content_block: z.object({ type: z.string(), name: z.string().optional() }) }),
-  z.object({ type: z.literal("content_block_delta"), delta: z.object({ type: z.string(), text: z.string().optional() }) }),
+  z.object({ type: z.literal("content_block_delta"), delta: blockDeltaSchema }),
   z.object({ type: z.literal("content_block_stop") }),
 ]);
 
@@ -68,6 +78,7 @@ const lineSchema = z.union([
     is_error: z.boolean(),
     result: z.string().optional(),
     usage: z.unknown().optional(),
+    model_usage_since_last_result: z.unknown().optional(),
   }),
   z.object({ type: z.string() }),
 ]);
@@ -95,7 +106,13 @@ const apiUsageSchema = z.object({
   output_tokens: z.number().default(0),
 });
 
+const modelUsageSchema = z.record(
+  z.string(),
+  z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() }),
+);
+
 const noUsage: TokenUsage = { input: 0, output: 0 };
+const charsPerToken = 4;
 
 function tokensOf(usage: unknown): TokenUsage {
   const parsed = apiUsageSchema.safeParse(usage);
@@ -106,6 +123,19 @@ function tokensOf(usage: unknown): TokenUsage {
 
 function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
   return { input: a.input + b.input, output: a.output + b.output };
+}
+
+function allModelsTokens(modelUsage: unknown, mainThreadUsage: unknown): TokenUsage {
+  const parsed = modelUsageSchema.safeParse(modelUsage);
+  if (!parsed.success) return tokensOf(mainThreadUsage);
+  return Object.values(parsed.data).reduce(
+    (total, model) =>
+      addUsage(total, {
+        input: model.inputTokens + model.cacheReadInputTokens + model.cacheCreationInputTokens,
+        output: model.outputTokens,
+      }),
+    noUsage,
+  );
 }
 
 const imagePartSchema = z.object({
@@ -139,6 +169,11 @@ function textOf(content: unknown): string {
       .join("\n");
   }
   return JSON.stringify(content);
+}
+
+function writtenLength(part: ContentPart): number {
+  if ("text" in part) return part.text.length;
+  return "input" in part ? JSON.stringify(part.input ?? null).length : 0;
 }
 
 function imagesOf(content: unknown): z.infer<typeof imagePartSchema>["source"][] {
@@ -196,6 +231,10 @@ export class ClaudeStreamParser {
   private readonly subagentTokens = new Map<string, number>();
   private finishedTurns: TokenUsage = noUsage;
   private currentTurn: TokenUsage = noUsage;
+  private openMessage: TokenUsage = noUsage;
+  private messageEstimate = 0;
+  private subagentEstimate = 0;
+  private phase: LivePhase = "requesting";
   private thinkingSince: number | null = null;
 
   constructor(
@@ -226,7 +265,7 @@ export class ClaudeStreamParser {
     if ("tool_use_id" in event) {
       if (event.subtype === "task_progress") {
         this.subagentTokens.set(event.tool_use_id, event.usage.total_tokens);
-        this.reportUsage(addUsage(this.finishedTurns, this.currentTurn));
+        this.reportUsage(this.confirmedUsage());
         return;
       }
       const reply = this.backgroundAgentReplies.get(event.tool_use_id);
@@ -243,12 +282,12 @@ export class ClaudeStreamParser {
     }
 
     if ("status" in event) {
-      if (event.status === "requesting" || event.status === "compacting") this.onLive({ phase: event.status, fresh: true });
+      if (event.status === "requesting" || event.status === "compacting") this.live({ phase: event.status, fresh: true });
       return;
     }
 
     if ("attempt" in event) {
-      this.onLive({ phase: "retrying", detail: `attempt ${event.attempt}` });
+      this.live({ phase: "retrying", detail: `attempt ${event.attempt}` });
       return;
     }
 
@@ -257,6 +296,7 @@ export class ClaudeStreamParser {
       const toolResult = "tool_use_result" in event ? event.tool_use_result : undefined;
       const fromAssistant = event.type === "assistant";
       for (const part of event.message.content) this.handlePart(part, parent, toolResult, fromAssistant);
+      if (parent && fromAssistant) this.countSubagentMessage(event.message.content);
       return;
     }
 
@@ -267,28 +307,59 @@ export class ClaudeStreamParser {
 
     if ("is_error" in event) {
       this.outcomeValue = { isError: event.is_error, subtype: event.subtype, result: event.result ?? "" };
-      this.finishedTurns = addUsage(this.finishedTurns, tokensOf(event.usage));
+      this.finishedTurns = addUsage(this.finishedTurns, allModelsTokens(event.model_usage_since_last_result, event.usage));
       this.currentTurn = noUsage;
+      this.openMessage = noUsage;
+      this.messageEstimate = 0;
+      this.subagentEstimate = 0;
       this.reportUsage(this.finishedTurns);
     }
   }
 
   private handleStream(event: StreamEvent): void {
-    if (event.type === "message_delta") this.countMessage(event.usage);
+    if (event.type === "message_start") this.startMessage(event.message.usage);
+    else if (event.type === "message_delta") this.countMessage(event.usage);
     else if (event.type === "content_block_start") this.startBlock(event.content_block.type, event.content_block.name);
     else if (event.type === "content_block_stop") this.finishThinking();
-    else if (event.delta.type === "text_delta" && event.delta.text) this.onLive({ phase: "writing", delta: event.delta.text });
+    else this.handleDelta(event.delta);
+  }
+
+  private handleDelta(delta: BlockDelta): void {
+    if (delta.type === "text_delta" && delta.text) {
+      this.messageEstimate += delta.text.length / charsPerToken;
+      this.live({ phase: "writing", delta: delta.text });
+    } else if (delta.partial_json) {
+      this.messageEstimate += delta.partial_json.length / charsPerToken;
+      this.live({ phase: this.phase });
+    } else if (delta.estimated_tokens) {
+      this.messageEstimate += delta.estimated_tokens;
+      this.live({ phase: this.phase });
+    }
   }
 
   private startBlock(type: string, name: string | undefined): void {
     if (type === "text") {
-      this.onLive({ phase: "writing", fresh: true });
+      this.live({ phase: "writing", fresh: true });
     } else if (type === "tool_use") {
-      this.onLive({ phase: "tool", detail: describeToolName(name ?? "tool"), fresh: true });
+      this.live({ phase: "tool", detail: describeToolName(name ?? "tool"), fresh: true });
     } else if (thinkingBlocks.has(type)) {
       this.thinkingSince = this.now();
-      this.onLive({ phase: "thinking", fresh: true });
+      this.live({ phase: "thinking", fresh: true });
     }
+  }
+
+  private live(update: LiveUpdate): void {
+    this.phase = update.phase;
+    this.onLive({ ...update, tokens: this.liveOutput() });
+  }
+
+  private liveOutput(): number {
+    return Math.round(this.confirmedUsage().output + this.messageEstimate + this.subagentEstimate);
+  }
+
+  private countSubagentMessage(content: readonly ContentPart[]): void {
+    this.subagentEstimate += content.reduce((length, part) => length + writtenLength(part), 0) / charsPerToken;
+    this.live({ phase: this.phase });
   }
 
   private finishThinking(): void {
@@ -298,13 +369,30 @@ export class ClaudeStreamParser {
     if (seconds >= 1) this.onEvent({ kind: "thinking", text: `Thought for ${seconds}s` });
   }
 
+  private startMessage(usage: unknown): void {
+    this.openMessage = { input: tokensOf(usage).input, output: 0 };
+    this.messageEstimate = 0;
+    this.reportUsage(this.confirmedUsage());
+  }
+
   private countMessage(usage: unknown): void {
     this.currentTurn = addUsage(this.currentTurn, tokensOf(usage));
-    this.reportUsage(addUsage(this.finishedTurns, this.currentTurn));
+    this.openMessage = noUsage;
+    this.messageEstimate = 0;
+    this.reportUsage(this.confirmedUsage());
+  }
+
+  private confirmedUsage(): TokenUsage {
+    return addUsage(addUsage(this.finishedTurns, this.currentTurn), this.openMessage);
   }
 
   private reportUsage(usage: TokenUsage): void {
     this.onUsage(this.subagentTokens.size > 0 ? { ...usage, subagents: Object.fromEntries(this.subagentTokens) } : usage);
+  }
+
+  reportUnfinishedUsage(): void {
+    if (this.openMessage === noUsage && this.subagentEstimate === 0) return;
+    this.reportUsage({ ...this.confirmedUsage(), output: this.liveOutput() });
   }
 
   finish(): void {

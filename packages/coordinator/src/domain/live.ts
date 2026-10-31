@@ -9,6 +9,7 @@ export interface LiveUpdate {
   readonly detail?: string;
   readonly delta?: string;
   readonly fresh?: boolean;
+  readonly tokens?: number;
 }
 
 export interface LiveMessage {
@@ -17,4 +18,5 @@ export interface LiveMessage {
   readonly detail: string | null;
   readonly delta: string;
   readonly fresh: boolean;
+  readonly tokens: number | null;
 }

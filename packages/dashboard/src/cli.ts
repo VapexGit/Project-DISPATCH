@@ -37,9 +37,9 @@ function present(lines: readonly (string | null)[]): string[] {
   return lines.filter((line): line is string => Boolean(line));
 }
 
-export function liveTokens(usage: TokenUsage | null, subagentTokens: number | null): string | null {
+export function liveTokens(output: number, subagentTokens: number | null): string | null {
   if (subagentTokens !== null) return `${tokenCount(subagentTokens)} tokens`;
-  return usage && `↓ ${tokenCount(usage.output)} tokens`;
+  return output > 0 ? `↓ ${tokenCount(output)} tokens` : null;
 }
 
 function count(amount: number, one: string): string {

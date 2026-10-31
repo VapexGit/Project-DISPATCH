@@ -291,7 +291,7 @@ describe("REST API", () => {
       received += (await reader.read()).value ?? "";
     };
     await nextChunk();
-    expect(received).toContain(`event: live\ndata: ${JSON.stringify({ taskId: "task-1", phase: "writing", detail: null, delta: "Hel", fresh: true })}`);
+    expect(received).toContain(`event: live\ndata: ${JSON.stringify({ taskId: "task-1", phase: "writing", detail: null, delta: "Hel", fresh: true, tokens: null })}`);
     received = "";
     live.clear("task-1");
     await nextChunk();

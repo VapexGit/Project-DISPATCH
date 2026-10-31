@@ -2,7 +2,7 @@ import { type TokenUsage } from "../api";
 import { liveTokens, lookFor } from "../cli";
 import { duration } from "../format";
 import { useNow } from "../hooks";
-import { activityLabel, isAlreadyShown, splitDraft, useLive, useRevealed } from "../live";
+import { activityLabel, isAlreadyShown, splitDraft, useCountUp, useLive, useRevealed } from "../live";
 import { Markdown } from "./Markdown";
 import styles from "./Transcript.module.css";
 
@@ -37,12 +37,13 @@ export function LiveTail({ taskId, agent, startedAt, usage, subagentTokens, last
   const now = useNow(spinnerMs);
   const elapsed = startedAt ? duration(Date.parse(startedAt), now) : null;
   const draft = live && !isAlreadyShown(live.text, lastMessage) ? live.text : "";
+  const output = useCountUp(live?.tokens ?? usage?.output ?? 0, now);
 
   return (
     <>
       {draft && <Draft key={live?.block} text={draft} bullet={look.bullet} />}
       <div className={styles.thinking} data-phase={live?.phase ?? "working"}>
-        {look.working(elapsed, Math.floor(now / spinnerMs), liveTokens(usage, subagentTokens), activityLabel(live))}
+        {look.working(elapsed, Math.floor(now / spinnerMs), liveTokens(output, subagentTokens), activityLabel(live))}
       </div>
     </>
   );
