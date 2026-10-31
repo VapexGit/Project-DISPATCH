@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AgentRegistry } from "../domain/agent-registry.js";
-import type { Caller } from "../domain/caller.js";
+import { type Caller, taskIdOf } from "../domain/caller.js";
 import { planDelegation } from "../domain/delegation.js";
 import { AgentRunError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
 import { type AgentEvent, type TaskEvent, toNewTaskEvent } from "../domain/event.js";
@@ -8,6 +8,7 @@ import type {
   BriefingSource,
   Clock,
   Logger,
+  NoticeDelivery,
   ProjectContext,
   TaskEventRepository,
   TaskFilter,
@@ -22,6 +23,7 @@ import {
   delegatedPrompt,
   failTask,
   startTask,
+  withNotices,
 } from "../domain/task.js";
 import { StallTimer } from "./stall-timer.js";
 import { TaskInbox } from "./task-inbox.js";
@@ -134,6 +136,40 @@ export class TaskService {
     this.record(task.id, { kind: "prompt", text: prompt });
     this.recordImages(task.id, images);
     return true;
+  }
+
+  sameSession(caller: Caller, holder: string): boolean {
+    const holderTaskId = taskIdOf(holder);
+    if (!caller.taskId || !holderTaskId) return false;
+    return this.latestStartedTurn(caller.taskId).id === this.latestStartedTurn(holderTaskId).id;
+  }
+
+  notify(holder: string, text: string): NoticeDelivery {
+    const holderTaskId = taskIdOf(holder);
+    if (!holderTaskId) return "unreachable";
+    const turn = this.latestStartedTurn(holderTaskId);
+    if (this.inboxes.get(turn.id)?.deliver(text, [])) {
+      this.record(turn.id, { kind: "prompt", text });
+      return "delivered";
+    }
+    this.record(turn.id, { kind: "notice", text });
+    return "next-turn";
+  }
+
+  private latestStartedTurn(id: string): Task {
+    let turn = this.get(id);
+    for (let next = this.tasks.continuationOf(turn.id); next && next.status !== "queued"; next = this.tasks.continuationOf(turn.id)) {
+      turn = next;
+    }
+    return turn;
+  }
+
+  private pendingNotices(task: Task): string[] {
+    if (!task.continuesId) return [];
+    return this.events
+      .forTask(task.continuesId)
+      .filter((event) => event.kind === "notice")
+      .map((event) => event.text);
   }
 
   private enqueue(task: Task): Task {
@@ -262,7 +298,7 @@ export class TaskService {
       if (!task.projectDir) throw new InvalidRequestError("This task has no project folder");
       const resumeSessionId = this.resumeSessionFor(task);
       const result = await this.agents.get(task.agent).run({
-        prompt: resumeSessionId ? task.prompt : delegatedPrompt(task, this.briefing.forProject(task.projectDir)),
+        prompt: resumeSessionId ? withNotices(task.prompt, this.pendingNotices(task)) : delegatedPrompt(task, this.briefing.forProject(task.projectDir)),
         images: task.images,
         cwd: task.projectDir,
         coordinatorUrl: `${this.options.coordinatorUrl}/mcp/${task.agent}?task=${task.id}`,

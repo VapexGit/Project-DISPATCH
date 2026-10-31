@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { LockHeldError, NotFoundError } from "../domain/errors.js";
+import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
+import type { SessionNotifier } from "../domain/ports.js";
 import { inMemoryDatabase, openDatabase } from "../store/database.js";
 import { SqliteLockRepository } from "../store/sqlite-lock-repository.js";
 import { LockService } from "./lock-service.js";
@@ -9,11 +10,19 @@ const codex = { agent: "codex", taskId: null };
 
 function createService() {
   let now = new Date("2026-01-01T00:00:00.000Z");
-  const service = new LockService(new SqliteLockRepository(openDatabase(inMemoryDatabase)), () => now);
+  const notices: { holder: string; text: string }[] = [];
+  const sessions: SessionNotifier = {
+    sameSession: (caller, holder) => caller.taskId === "turn-2" && holder === "claude:turn-1",
+    notify: (holder, text) => {
+      notices.push({ holder, text });
+      return "delivered";
+    },
+  };
+  const service = new LockService(new SqliteLockRepository(openDatabase(inMemoryDatabase)), sessions, () => now);
   const advance = (seconds: number): void => {
     now = new Date(now.getTime() + seconds * 1000);
   };
-  return { service, advance };
+  return { service, advance, notices };
 }
 
 describe("LockService", () => {
@@ -50,11 +59,44 @@ describe("LockService", () => {
     expect(() => service.acquire({ agent: "codex", taskId: "b" }, "file:x", 60)).toThrow(LockHeldError);
   });
 
-  it("only lets the holder release", () => {
+  it("lets the holder release without a reason or a notice", () => {
+    const { service, notices } = createService();
+    service.acquire(claude, "file:x", 60);
+    expect(service.release(claude, "file:x")).toBeNull();
+    expect(notices).toEqual([]);
+    expect(() => service.release(claude, "file:x")).toThrow(NotFoundError);
+  });
+
+  it("lets anyone release a lock and tells the holder what they are about to do", () => {
+    const { service, notices } = createService();
+    service.acquire(claude, "file:SRC/Shop.luau", 60);
+
+    expect(service.release(codex, "file:src/shop.luau", "fixing the price bug")).toBe("delivered");
+
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.holder).toBe("claude");
+    expect(notices[0]?.text).toContain("codex released your lock on file:src/shop.luau");
+    expect(notices[0]?.text).toContain("fixing the price bug");
+    expect(service.acquire(codex, "file:src/shop.luau", 60).holder).toBe("codex");
+  });
+
+  it("keeps the lock when another session releases it without a reason", () => {
     const { service } = createService();
     service.acquire(claude, "file:x", 60);
-    expect(() => service.release(codex, "file:x")).toThrow(LockHeldError);
-    service.release(claude, "file:x");
-    expect(() => service.release(claude, "file:x")).toThrow(NotFoundError);
+    expect(() => service.release(codex, "file:x")).toThrow(InvalidRequestError);
+    expect(() => service.acquire(codex, "file:x", 60)).toThrow(LockHeldError);
+  });
+
+  it("treats a lock from an earlier turn of the session as the caller's own", () => {
+    const { service, notices } = createService();
+    const firstTurn = { agent: "claude", taskId: "turn-1" };
+    const resumed = { agent: "claude", taskId: "turn-2" };
+
+    service.acquire(firstTurn, "file:x", 60);
+    expect(service.acquire(resumed, "file:x", 60).holder).toBe("claude:turn-2");
+
+    service.acquire(firstTurn, "file:y", 60);
+    expect(service.release(resumed, "file:y")).toBeNull();
+    expect(notices).toEqual([]);
   });
 });

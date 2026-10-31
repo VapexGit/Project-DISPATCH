@@ -84,6 +84,25 @@ describe("coordinator over MCP", () => {
     await Promise.all([claude.close(), codex.close()]);
   });
 
+  it("lets one agent take over another session's lock and leaves it a notice", async () => {
+    const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "claude", "edit the shop");
+    await coordinator.tasks.drain();
+    const holder = await connect(`/mcp/claude?task=${task.id}`);
+    const other = await connect("/mcp/codex");
+    await call(holder, "acquire_lock", { resource: "file:src/Cart.luau", ttlSeconds: 60 });
+
+    const refused = await call(other, "release_lock", { resource: "file:src/Cart.luau" });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toMatch(/Pass a reason/);
+
+    const released = await call(other, "release_lock", { resource: "file:src/Cart.luau", reason: "fixing the total" });
+    expect(json(released)).toEqual({ released: "file:src/Cart.luau", holderNotice: "next-turn" });
+    expect(coordinator.tasks.eventsFor(task.id).at(-1)).toMatchObject({ kind: "notice" });
+    expect(coordinator.tasks.eventsFor(task.id).at(-1)?.text).toContain("fixing the total");
+    expect(json(await call(other, "acquire_lock", { resource: "file:src/Cart.luau", ttlSeconds: 60 }))).toMatchObject({ holder: "codex" });
+    await Promise.all([holder.close(), other.close()]);
+  });
+
   it("returns domain errors as tool errors", async () => {
     const client = await connect("/mcp/claude");
     const result = await call(client, "delegate_task", { agent: "claude", prompt: "loop" });

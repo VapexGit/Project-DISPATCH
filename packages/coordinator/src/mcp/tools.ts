@@ -85,7 +85,7 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "acquire_lock",
     {
       description:
-        "Lease a resource before writing to it. Resources: file:<repo-relative path>, studio:<studio_id>:<instance path>, browser:<profile>. Calling again while holding the lock renews it.",
+        "Lease a resource before writing to it. Resources: file:<repo-relative path>, studio:<studio_id>:<instance path>, browser:<profile>. Calling again while holding the lock renews it, including a lock taken in an earlier turn of your session. If another session holds it, the call fails; release_lock can take it over.",
       inputSchema: { resource: resourceSchema, ttlSeconds: z.number().int().min(1).max(3600).default(600) },
     },
     ({ resource, ttlSeconds }) => respond(() => services.locks.acquire(caller, resource, ttlSeconds)),
@@ -94,14 +94,12 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
   server.registerTool(
     "release_lock",
     {
-      description: "Release a resource lock you hold.",
-      inputSchema: { resource: resourceSchema },
+      description:
+        "Release a resource lock. Any agent can release any lock. For a lock another session holds, reason is required: say what you are about to do, and that session is sent it. holderNotice in the result says what happened to the message: delivered (the session has it now), next-turn (it gets it when it next runs), unreachable (a session Dispatch doesn't run, which can't be messaged) or null (the lock was yours).",
+      inputSchema: { resource: resourceSchema, reason: z.string().trim().min(1).optional() },
     },
-    ({ resource }) =>
-      respond(() => {
-        services.locks.release(caller, resource);
-        return { released: resource };
-      }),
+    ({ resource, reason }) =>
+      respond(() => ({ released: resource, holderNotice: services.locks.release(caller, resource, reason) })),
   );
 
   server.registerTool(

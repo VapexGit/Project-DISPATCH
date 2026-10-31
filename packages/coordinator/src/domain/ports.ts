@@ -1,3 +1,4 @@
+import type { Caller } from "./caller.js";
 import type { AgentCapabilities, ModelOption } from "./capabilities.js";
 import type { AgentEvent, NewTaskEvent, TaskEvent } from "./event.js";
 import type { Lock } from "./lock.js";
@@ -39,6 +40,13 @@ export interface LockRepository {
   find(resource: string): Lock | undefined;
   save(lock: Lock): void;
   delete(resource: string): void;
+}
+
+export type NoticeDelivery = "delivered" | "next-turn" | "unreachable";
+
+export interface SessionNotifier {
+  sameSession(caller: Caller, holder: string): boolean;
+  notify(holder: string, text: string): NoticeDelivery;
 }
 
 export interface TaskEventRepository {

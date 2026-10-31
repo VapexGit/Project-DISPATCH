@@ -84,7 +84,7 @@ export async function createCoordinator(
     },
     silentLogger,
   );
-  const locks = new LockService(new SqliteLockRepository(database));
+  const locks = new LockService(new SqliteLockRepository(database), tasks);
   const projectDir = options.projectDir === undefined ? testProjectDir : options.projectDir;
   if (projectDir) await projects.open(projectDir);
   return { database, agents, tasks, locks, questions, feed: taskEvents, projects, capabilities, briefing };

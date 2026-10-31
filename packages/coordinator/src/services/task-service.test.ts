@@ -199,6 +199,89 @@ describe("TaskService", () => {
     expect(tasks.subagentEvents("C:/elsewhere", 10)).toEqual([]);
   });
 
+  it("delivers a notice to a running turn that is listening", async () => {
+    const heard: string[] = [];
+    let finish = (_result: string): void => {};
+    const claudeAgent = new FakeAgent("claude", (request) => {
+      request.inbox.listen((text) => heard.push(text));
+      return new Promise((resolve) => (finish = resolve));
+    });
+    const { tasks } = await createCoordinator([claudeAgent, new FakeAgent("codex")]);
+    const running = tasks.delegate({ agent: "user", taskId: null }, "claude", "build the shop");
+    await vi.waitFor(() => expect(tasks.get(running.id).status).toBe("running"));
+
+    expect(tasks.notify(`claude:${running.id}`, "your lock was released")).toBe("delivered");
+
+    expect(heard).toEqual(["your lock was released"]);
+    expect(tasks.eventsFor(running.id).at(-1)).toMatchObject({ kind: "prompt", text: "your lock was released" });
+    finish("done");
+    await tasks.drain();
+  });
+
+  it("keeps a notice for a stopped session's next turn without waking it, and sends it once", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onSession("thread-1");
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const first = tasks.delegate(claude, "codex", "build");
+    await tasks.drain();
+
+    expect(tasks.notify(`codex:${first.id}`, "your lock was released")).toBe("next-turn");
+    await tasks.drain();
+    expect(codex.requests).toHaveLength(1);
+    expect(tasks.eventsFor(first.id).at(-1)).toMatchObject({ kind: "notice", text: "your lock was released" });
+
+    const second = tasks.followUp(first.id, "carry on");
+    await tasks.drain();
+    tasks.followUp(second.id, "and again");
+    await tasks.drain();
+
+    expect(codex.requests[1]?.prompt).toBe("your lock was released\n\ncarry on");
+    expect(codex.requests[2]?.prompt).toBe("and again");
+  });
+
+  it("sends a notice to the session's latest turn, not the turn that took the lock", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onSession("thread-1");
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const first = tasks.delegate(claude, "codex", "build");
+    await tasks.drain();
+    const second = tasks.followUp(first.id, "carry on");
+    await tasks.drain();
+
+    tasks.notify(`codex:${first.id}`, "your lock was released");
+    tasks.followUp(second.id, "and again");
+    await tasks.drain();
+
+    expect(codex.requests[2]?.prompt).toBe("your lock was released\n\nand again");
+  });
+
+  it("can't reach a session Dispatch doesn't run", async () => {
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")]);
+    expect(tasks.notify("claude", "your lock was released")).toBe("unreachable");
+  });
+
+  it("recognises every turn of a session as the same session", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onSession("thread-1");
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const first = tasks.delegate(claude, "codex", "build");
+    await tasks.drain();
+    const second = tasks.followUp(first.id, "carry on");
+    const other = tasks.delegate(claude, "codex", "something else");
+    await tasks.drain();
+
+    expect(tasks.sameSession({ agent: "codex", taskId: second.id }, `codex:${first.id}`)).toBe(true);
+    expect(tasks.sameSession({ agent: "codex", taskId: other.id }, `codex:${first.id}`)).toBe(false);
+    expect(tasks.sameSession({ agent: "codex", taskId: null }, `codex:${first.id}`)).toBe(false);
+    expect(tasks.sameSession({ agent: "codex", taskId: first.id }, "codex")).toBe(false);
+  });
+
   it("hands a reply to a running turn that is listening, and queues it when the turn isn't", async () => {
     const heard: string[] = [];
     const heardImages: (readonly string[])[] = [];

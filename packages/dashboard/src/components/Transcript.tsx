@@ -145,7 +145,7 @@ function NodeView({ node, pending, running }: NodeViewProps) {
 
   if (event.kind === "question") return <QuestionCard event={event} replies={node.outputs} running={running} />;
 
-  if (event.kind === "status") {
+  if (event.kind === "status" || event.kind === "notice") {
     return (
       <div className={styles.status}>
         <span>{event.text}</span>

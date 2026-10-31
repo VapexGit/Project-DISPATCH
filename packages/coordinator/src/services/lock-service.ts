@@ -1,11 +1,12 @@
 import { type Caller, holderOf } from "../domain/caller.js";
-import { LockHeldError, NotFoundError } from "../domain/errors.js";
-import { type Lock, isActive, normalizeResource } from "../domain/lock.js";
-import type { Clock, LockRepository } from "../domain/ports.js";
+import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
+import { type Lock, isActive, lockReleasedNotice, normalizeResource } from "../domain/lock.js";
+import type { Clock, LockRepository, NoticeDelivery, SessionNotifier } from "../domain/ports.js";
 
 export class LockService {
   constructor(
     private readonly locks: LockRepository,
+    private readonly sessions: SessionNotifier,
     private readonly now: Clock = () => new Date(),
   ) {}
 
@@ -15,7 +16,7 @@ export class LockService {
     const now = this.now();
     const existing = this.locks.find(key);
 
-    if (existing && existing.holder !== holder && isActive(existing, now)) {
+    if (existing && !this.owns(caller, existing) && isActive(existing, now)) {
       throw new LockHeldError(`${key} is held by ${existing.holder} until ${existing.expiresAt}`);
     }
 
@@ -29,13 +30,26 @@ export class LockService {
     return existing && existing.holder !== holderOf(caller) && isActive(existing, this.now()) ? existing : undefined;
   }
 
-  release(caller: Caller, resource: string): void {
+  release(caller: Caller, resource: string, reason?: string): NoticeDelivery | null {
     const key = normalizeResource(resource);
     const existing = this.locks.find(key);
 
     if (!existing || !isActive(existing, this.now())) throw new NotFoundError(`${key} is not locked`);
-    if (existing.holder !== holderOf(caller)) throw new LockHeldError(`${key} is held by ${existing.holder}`);
+
+    if (this.owns(caller, existing)) {
+      this.locks.delete(key);
+      return null;
+    }
+
+    if (!reason) {
+      throw new InvalidRequestError(`${key} is held by ${existing.holder}. Pass a reason saying what you are about to do; that session is sent it.`);
+    }
 
     this.locks.delete(key);
+    return this.sessions.notify(existing.holder, lockReleasedNotice(key, holderOf(caller), reason));
+  }
+
+  private owns(caller: Caller, lock: Lock): boolean {
+    return lock.holder === holderOf(caller) || this.sessions.sameSession(caller, lock.holder);
   }
 }

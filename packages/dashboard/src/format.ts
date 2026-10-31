@@ -73,5 +73,6 @@ export const kindGlyphs: Readonly<Record<EventKind, string>> = {
   question: "?",
   answer: "✓",
   prompt: ">",
+  notice: "◇",
   error: "!",
 };

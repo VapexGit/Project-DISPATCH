@@ -28,3 +28,11 @@ export function normalizeResource(resource: string): string {
 export function isActive(lock: Lock, now: Date): boolean {
   return Date.parse(lock.expiresAt) > now.getTime();
 }
+
+export function lockReleasedNotice(resource: string, releasedBy: string, reason: string): string {
+  return [
+    `Dispatch notice: ${releasedBy} released your lock on ${resource}.`,
+    `What it is about to do: ${reason}`,
+    `Stop writing to ${resource}, and call acquire_lock before you touch it again.`,
+  ].join("\n");
+}

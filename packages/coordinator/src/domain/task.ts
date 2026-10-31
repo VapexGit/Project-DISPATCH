@@ -75,6 +75,10 @@ export function failTask(task: Task, error: string, now: Date): Task {
   return { ...task, status: "failed", error, finishedAt: now.toISOString() };
 }
 
+export function withNotices(prompt: string, notices: readonly string[]): string {
+  return [...notices, prompt].join("\n\n");
+}
+
 export function delegatedPrompt(task: Task, briefing: string): string {
   return [
     briefing,

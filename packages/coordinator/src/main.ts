@@ -52,7 +52,7 @@ const tasks = new TaskService(
   },
   logger,
 );
-const locks = new LockService(new SqliteLockRepository(database));
+const locks = new LockService(new SqliteLockRepository(database), tasks);
 const briefingFor = (caller: Caller): string => briefing(tasks.projectDirFor(caller));
 
 const interrupted = tasks.recoverInterrupted();

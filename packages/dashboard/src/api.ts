@@ -34,7 +34,7 @@ export const taskEventSchema = z.object({
   id: z.number(),
   taskId: z.string(),
   at: z.string(),
-  kind: z.enum(["status", "message", "command", "tool", "file", "diff", "output", "agent", "image", "picture", "question", "answer", "prompt", "error"]),
+  kind: z.enum(["status", "message", "command", "tool", "file", "diff", "output", "agent", "image", "picture", "question", "answer", "prompt", "notice", "error"]),
   title: z.string().nullable(),
   text: z.string(),
   ref: z.string().nullable(),
