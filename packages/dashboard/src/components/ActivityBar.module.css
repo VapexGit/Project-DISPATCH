@@ -20,7 +20,7 @@
   border-left: 2px solid transparent;
   background: none;
   color: var(--ink-faint);
-  transition: color 0.15s;
+  transition: color var(--fast) var(--ease-soft), border-left-color var(--medium) var(--ease-soft);
 }
 
 .button:hover {

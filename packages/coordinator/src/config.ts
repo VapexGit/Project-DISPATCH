@@ -14,6 +14,7 @@ const environmentSchema = z.object({
   COORDINATOR_MAX_DEPTH: z.coerce.number().int().positive().default(2),
   COORDINATOR_TASK_IDLE_MINUTES: z.coerce.number().positive().default(30),
   COORDINATOR_TOOL_TIMEOUT_MINUTES: z.coerce.number().positive().default(10),
+  COORDINATOR_DESKTOP_TOOLS: z.enum(["on", "off"]).default("on"),
   CODEX_HOME: z.string().min(1).default(join(homedir(), ".codex")),
   CLAUDE_CONFIG_DIR: z.string().min(1).default(join(homedir(), ".claude")),
 });
@@ -28,6 +29,7 @@ export interface Config {
   readonly maxDepth: number;
   readonly taskIdleMs: number;
   readonly toolTimeoutMs: number;
+  readonly desktopTools: boolean;
   readonly codexHome: string;
   readonly claudeSettingsPath: string;
 }
@@ -46,6 +48,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     maxDepth: parsed.COORDINATOR_MAX_DEPTH,
     taskIdleMs: parsed.COORDINATOR_TASK_IDLE_MINUTES * 60_000,
     toolTimeoutMs: parsed.COORDINATOR_TOOL_TIMEOUT_MINUTES * 60_000,
+    desktopTools: parsed.COORDINATOR_DESKTOP_TOOLS === "on",
     codexHome: resolve(parsed.CODEX_HOME),
     claudeSettingsPath: join(resolve(parsed.CLAUDE_CONFIG_DIR), "settings.json"),
   };

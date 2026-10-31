@@ -18,7 +18,7 @@ import { ToolsView } from "./components/ToolsView";
 import { buildConversations } from "./conversations";
 import { basename, firstLine, shortId } from "./format";
 import { mergeEvents, useCapabilities, type useCoordinator, useNow, type useSettings } from "./hooks";
-import { useQuestionAlerts } from "./alerts";
+import { useBackgroundAlerts, useQuestionAlerts } from "./alerts";
 import { waitingQuestions } from "./questions";
 import { type ThemeId, themeLabels } from "./settings";
 import { subagentRecords, subagentStatus } from "./subagents";
@@ -162,6 +162,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
     [open, conversations],
   );
   useQuestionAlerts(waiting, openTask);
+  useBackgroundAlerts(events, tasksById, openTask);
   const openSubagent = useCallback((taskId: string, ref: string) => open({ kind: "subagent", taskId, ref }), [open]);
   const openFile = useCallback((path: string) => open({ kind: "file", path }), [open]);
 
@@ -192,6 +193,8 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
     const index = themeOrder.indexOf(settings.theme);
     update("theme", themeOrder[(index + 1) % themeOrder.length] ?? "dispatch");
   };
+
+  const closePanel = useCallback(() => update("panelOpen", false), [update]);
 
   const closeProject = (): void => {
     if (dirtyFiles.size > 0 && !window.confirm("You have unsaved files. Close the project anyway?")) return;
@@ -267,7 +270,6 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
           task={task}
           agentRef={activeTab.ref}
           live={eventsByTask.get(task.id) ?? []}
-          now={now}
           onOpenTask={openTask}
         />
       );
@@ -382,7 +384,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
             <>
               <ResizeHandle axis="y" invert value={settings.panelHeight} min={120} max={640} onChange={(height) => update("panelHeight", height)} />
               <section className={styles.panel} style={{ height: settings.panelHeight }}>
-                <ActivityFeed agents={agents} events={events} tasksById={tasksById} onSelect={openTask} onClose={() => update("panelOpen", false)} />
+                <ActivityFeed agents={agents} events={events} tasksById={tasksById} onSelect={openTask} onClose={closePanel} />
               </section>
             </>
           )}

@@ -1,9 +1,11 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, memo, useContext, useMemo, useState } from "react";
 import type { Task, TaskEvent, TokenUsage } from "../api";
-import { type CliLook, liveTokens, lookFor } from "../cli";
+import { type CliLook, lookFor } from "../cli";
 import { clock, duration } from "../format";
+import { CopyButton } from "./CopyButton";
 import { DiffView } from "./DiffView";
 import { ImageCall, Thumbnail } from "./ImageCall";
+import { LiveTail } from "./LiveTail";
 import { Markdown } from "./Markdown";
 import { QuestionCard } from "./QuestionCard";
 import styles from "./Transcript.module.css";
@@ -12,6 +14,7 @@ interface TranscriptNode {
   readonly event: TaskEvent;
   readonly outputs: TaskEvent[];
   readonly children: TranscriptNode[];
+  weight: number;
 }
 
 const collapsedLines = 4;
@@ -38,13 +41,19 @@ export function buildTranscript(events: readonly TaskEvent[]): TranscriptNode[] 
       owner.outputs.push(event);
       continue;
     }
-    const node: TranscriptNode = { event, outputs: [], children: [] };
+    const node: TranscriptNode = { event, outputs: [], children: [], weight: 0 };
     if (event.ref) byRef.set(event.ref, node);
     const parent = event.parent ? byRef.get(event.parent) : undefined;
     (parent ? parent.children : roots).push(node);
   }
 
+  roots.forEach(weigh);
   return roots;
+}
+
+function weigh(node: TranscriptNode): number {
+  node.weight = node.children.reduce((total, child) => total + weigh(child), 1 + node.outputs.length);
+  return node.weight;
 }
 
 function Elbow() {
@@ -137,7 +146,16 @@ interface NodeViewProps {
   readonly running: boolean;
 }
 
-function NodeView({ node, pending, running }: NodeViewProps) {
+function sameNode(before: NodeViewProps, after: NodeViewProps): boolean {
+  return (
+    before.node.event.id === after.node.event.id &&
+    before.node.weight === after.node.weight &&
+    before.pending === after.pending &&
+    before.running === after.running
+  );
+}
+
+const NodeView = memo(function NodeView({ node, pending, running }: NodeViewProps) {
   const { event } = node;
   const look = useContext(LookContext);
 
@@ -153,6 +171,10 @@ function NodeView({ node, pending, running }: NodeViewProps) {
       </div>
     );
   }
+
+  if (event.kind === "thinking") return <div className={styles.thought}>✻ {event.text}</div>;
+
+  if (event.kind === "alert") return <div className={styles.alert}>⚑ {event.text}</div>;
 
   if (event.kind === "prompt") {
     return (
@@ -170,6 +192,7 @@ function NodeView({ node, pending, running }: NodeViewProps) {
         <div className={styles.message}>
           <Markdown text={event.text} />
         </div>
+        <CopyButton className={styles.copyMessage} text={() => event.text} />
       </div>
     );
   }
@@ -221,9 +244,10 @@ function NodeView({ node, pending, running }: NodeViewProps) {
       </div>
     </div>
   );
-}
+}, sameNode);
 
 interface TranscriptProps {
+  readonly taskId?: string;
   readonly agent: Task["agent"];
   readonly prompt: string;
   readonly events: readonly TaskEvent[];
@@ -232,13 +256,12 @@ interface TranscriptProps {
   readonly finishedAt?: string | null;
   readonly usage?: TokenUsage | null;
   readonly subagentTokens?: number | null;
-  readonly now: number;
 }
 
-export function Transcript({ agent, prompt, events, running, startedAt, finishedAt = null, usage = null, subagentTokens = null, now }: TranscriptProps) {
-  const nodes = buildTranscript(events);
+export function Transcript({ taskId, agent, prompt, events, running, startedAt, finishedAt = null, usage = null, subagentTokens = null }: TranscriptProps) {
+  const nodes = useMemo(() => buildTranscript(events), [events]);
+  const lastMessage = useMemo(() => events.findLast((event) => event.kind === "message")?.text, [events]);
   const look = lookFor(agent);
-  const elapsed = startedAt ? duration(Date.parse(startedAt), now) : null;
   const took = startedAt && finishedAt ? duration(Date.parse(startedAt), Date.parse(finishedAt)) : null;
 
   return (
@@ -251,7 +274,16 @@ export function Transcript({ agent, prompt, events, running, startedAt, finished
         {nodes.map((node, index) => (
           <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} running={running} />
         ))}
-        {running && <div className={styles.thinking}>{look.working(elapsed, Math.floor(now / 1000), liveTokens(usage, subagentTokens))}</div>}
+        {running && (
+          <LiveTail
+            taskId={taskId}
+            agent={agent}
+            startedAt={startedAt}
+            usage={usage}
+            subagentTokens={subagentTokens}
+            lastMessage={lastMessage}
+          />
+        )}
         {!running && usage && <div className={styles.turnUsage}>{look.turnUsage(took, usage)}</div>}
       </div>
     </LookContext.Provider>

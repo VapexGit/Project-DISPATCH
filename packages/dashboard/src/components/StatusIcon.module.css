@@ -12,10 +12,12 @@
 
 .icon[data-status="succeeded"] {
   color: var(--ok);
+  animation: pop var(--slow) var(--ease-out) backwards;
 }
 
 .icon[data-status="failed"] {
   color: var(--fail);
+  animation: pop var(--slow) var(--ease-out) backwards;
 }
 
 .icon[data-status="running"]::before {

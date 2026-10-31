@@ -93,7 +93,7 @@ export class CodexAgent implements AgentAdapter {
       const follower = new RolloutFollower(join(this.codexHome, "sessions"), sessionId, (line) => rollout.push(line));
       follower.start();
       followers.push(follower);
-    });
+    }, request.onLive);
     let delivered = Promise.resolve();
     const deliverAfterRollout = (line: string): void => {
       delivered = delivered.then(async () => {

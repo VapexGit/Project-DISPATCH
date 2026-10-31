@@ -20,6 +20,7 @@ describe("Claude Code look", () => {
     });
     expect(claude.call(event({ kind: "tool", title: "coordinator.acquire_lock", text: "{}" })).verb).toBe("coordinator - acquire_lock (MCP)");
     expect(claude.working("12s", 4, null)).toBe("✻ Working… (12s · esc to interrupt)");
+    expect(claude.working("12s", 4, null, "Thinking")).toBe("✻ Thinking… (12s · esc to interrupt)");
     expect(claude.working("12s", 4, liveTokens({ input: 93514, output: 1234 }, null))).toBe("✻ Working… (12s · ↓ 1.2k tokens · esc to interrupt)");
     expect(claude.working("12s", 4, liveTokens(null, 34405))).toBe("✻ Working… (12s · 34.4k tokens · esc to interrupt)");
     expect(claude.turnUsage("1m 2s", { input: 93514, output: 171 })).toBe("✻ Worked for 1m 2s · ↑ 93.5k ↓ 171 tokens");
@@ -51,6 +52,7 @@ describe("Codex CLI look", () => {
     expect(codex.call(event({ kind: "file", title: "Update", text: "a.luau" })).verb).toBe("Edited");
     expect(codex.call(event({ kind: "tool", title: "coordinator.acquire_lock", text: "{}" })).detail).toBe("coordinator.acquire_lock({})");
     expect(codex.working("1m 2s", 0, null)).toBe("Working (1m 2s • esc to interrupt)");
+    expect(codex.working("1m 2s", 0, null, "Thinking")).toBe("Thinking (1m 2s • esc to interrupt)");
     expect(codex.working("1m 2s", 0, liveTokens({ input: 5, output: 1200 }, null))).toBe("Working (1m 2s • ↓ 1.2k tokens • esc to interrupt)");
     expect(codex.turnUsage(null, { input: 44387, output: 116 })).toBe("Token usage: total=44,503 input=44,387 output=116");
   });

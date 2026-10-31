@@ -4,6 +4,11 @@
   --scale: 1;
   --gap: 18px;
   --pad: 18px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+  --fast: 120ms;
+  --medium: 200ms;
+  --slow: 320ms;
   font-size: calc(17.6px * var(--scale));
 }
 
@@ -74,6 +79,20 @@ button:disabled {
   cursor: not-allowed;
 }
 
+:where(button, a, select, label, summary) {
+  transition:
+    color var(--fast) var(--ease-soft),
+    background-color var(--fast) var(--ease-soft),
+    border-color var(--fast) var(--ease-soft),
+    box-shadow var(--fast) var(--ease-soft),
+    opacity var(--fast) var(--ease-soft),
+    transform var(--fast) var(--ease-out);
+}
+
+:where(button:not(:disabled):active) {
+  transform: translateY(1px);
+}
+
 ::selection {
   background: var(--ink);
   color: var(--bg);
@@ -93,6 +112,11 @@ button:disabled {
   background: var(--line-strong);
   border: 3px solid transparent;
   background-clip: padding-box;
+  border-radius: 6px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--ink-faint);
 }
 
 ::-webkit-scrollbar-track {
@@ -102,13 +126,13 @@ button:disabled {
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(6px);
   }
 }
 
 @keyframes pulse {
   50% {
-    opacity: 0.3;
+    opacity: 0.45;
   }
 }
 
@@ -116,6 +140,26 @@ button:disabled {
   from {
     transform: translateX(24px);
     opacity: 0;
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
   }
 }
 

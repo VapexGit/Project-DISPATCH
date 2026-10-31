@@ -11,8 +11,8 @@ export type Lock = z.infer<typeof lockSchema>;
 export const resourceSchema = z
   .string()
   .regex(
-    /^(file|studio|browser):.+$/,
-    "Resource must be file:<path>, studio:<studio_id>:<instance path> or browser:<profile>",
+    /^(file|studio|browser|desktop):.+$/,
+    "Resource must be file:<path>, studio:<studio_id>:<instance path>, browser:<profile> or desktop:main",
   );
 
 export function normalizeResource(resource: string): string {

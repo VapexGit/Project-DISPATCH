@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CapabilitySnapshot, type CoordinatorStatus, type Task, type TaskEvent, api, taskEventSchema } from "./api";
+import { LiveStore, liveMessageSchema } from "./live";
 import { type Settings, defaultSettings, settingsSchema } from "./settings";
 
 const pollMs = 3000;
@@ -20,8 +21,13 @@ export function appendEvents(current: readonly TaskEvent[], incoming: readonly T
   return fresh.length === 0 ? current : [...current, ...fresh].slice(-max);
 }
 
+function unchanged<T>(current: T, next: T): T {
+  return JSON.stringify(current) === JSON.stringify(next) ? current : next;
+}
+
 export function useCoordinator() {
   const [state, setState] = useState<CoordinatorState>({ status: null, tasks: [], events: [], online: true });
+  const [live] = useState(() => new LiveStore());
 
   const latestRefresh = useRef(0);
 
@@ -30,7 +36,14 @@ export function useCoordinator() {
     try {
       const [status, tasks] = await Promise.all([api.status(), api.tasks()]);
       if (request !== latestRefresh.current) return;
-      setState((current) => ({ ...current, status, tasks, online: true }));
+      startTransition(() =>
+        setState((current) => ({
+          ...current,
+          status: unchanged(current.status, status),
+          tasks: unchanged(current.tasks, tasks),
+          online: true,
+        })),
+      );
     } catch {
       setState((current) => ({ ...current, online: false }));
     }
@@ -44,10 +57,12 @@ export function useCoordinator() {
       timer = undefined;
       const batch = pending;
       pending = [];
-      setState((current) => {
-        const events = appendEvents(current.events, batch);
-        return events === current.events ? current : { ...current, events };
-      });
+      startTransition(() =>
+        setState((current) => {
+          const events = appendEvents(current.events, batch);
+          return events === current.events ? current : { ...current, events };
+        }),
+      );
       if (batch.some((event) => event.kind === "status")) void refresh();
     };
     source.onmessage = (message: MessageEvent<string>) => {
@@ -56,11 +71,15 @@ export function useCoordinator() {
       pending.push(parsed.data);
       timer ??= setTimeout(flush, eventBatchMs);
     };
+    source.addEventListener("live", (message: MessageEvent<string>) => {
+      const parsed = liveMessageSchema.safeParse(JSON.parse(message.data));
+      if (parsed.success) live.receive(parsed.data);
+    });
     return () => {
       source.close();
       clearTimeout(timer);
     };
-  }, [refresh]);
+  }, [refresh, live]);
 
   useEffect(() => {
     let active = true;
@@ -76,7 +95,7 @@ export function useCoordinator() {
     };
   }, [refresh]);
 
-  return { ...state, refresh };
+  return { ...state, refresh, live };
 }
 
 const pollWhileScanningMs = 2000;
@@ -185,6 +204,7 @@ export function useStickToBottom<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const stuck = useRef(true);
   const lastTop = useRef(0);
+  const [following, setFollowing] = useState(true);
 
   const onScroll = useCallback(() => {
     const box = ref.current;
@@ -193,13 +213,24 @@ export function useStickToBottom<T extends HTMLElement>() {
     if (box.scrollTop < lastTop.current && distance > 1) stuck.current = false;
     else if (distance < 48) stuck.current = true;
     lastTop.current = box.scrollTop;
+    setFollowing(stuck.current);
+  }, []);
+
+  const jump = useCallback(() => {
+    stuck.current = true;
+    setFollowing(true);
+    ref.current?.scrollTo({ top: ref.current.scrollHeight, behavior: "smooth" });
   }, []);
 
   useEffect(() => {
     const box = ref.current;
     if (!box) return;
+    let frame: number | null = null;
     const follow = (): void => {
-      if (stuck.current) box.scrollTop = box.scrollHeight;
+      frame ??= requestAnimationFrame(() => {
+        frame = null;
+        if (stuck.current) box.scrollTop = box.scrollHeight;
+      });
     };
     const resized = new ResizeObserver(follow);
     const watchChildren = (): void => {
@@ -215,12 +246,13 @@ export function useStickToBottom<T extends HTMLElement>() {
     changed.observe(box, { childList: true, subtree: true, characterData: true });
     follow();
     return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
       resized.disconnect();
       changed.disconnect();
     };
   }, []);
 
-  return { ref, onScroll };
+  return { ref, onScroll, following, jump };
 }
 
 export function useEscape(onEscape: () => void): void {

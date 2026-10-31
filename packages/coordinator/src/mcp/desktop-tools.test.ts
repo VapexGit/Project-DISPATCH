@@ -1,0 +1,98 @@
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DesktopControl, KeyboardRequest, MouseRequest } from "../domain/desktop.js";
+import { DesktopError } from "../domain/errors.js";
+import { type Coordinator, FakeAgent, createCoordinator, createTestServer } from "../testing/fixtures.js";
+
+const capture = { originX: 0, originY: 0, width: 3200, height: 1800, imageWidth: 1600, imageHeight: 900 };
+const window = { title: "Roblox Studio", x: 0, y: 0, width: 800, height: 600, minimized: false, focused: true };
+
+class FakeDesktop implements DesktopControl {
+  readonly mouseCalls: MouseRequest[] = [];
+  readonly keyboardCalls: KeyboardRequest[] = [];
+
+  async screenshot(windowTitle: string | undefined) {
+    if (windowTitle === "missing") throw new DesktopError("No window title contains 'missing'");
+    return { base64: "cG5n", capture };
+  }
+
+  async windows() {
+    return [window];
+  }
+
+  async focusWindow() {
+    return window;
+  }
+
+  async mouse(request: MouseRequest) {
+    this.mouseCalls.push(request);
+  }
+
+  async keyboard(request: KeyboardRequest) {
+    this.keyboardCalls.push(request);
+  }
+}
+
+interface ToolContent {
+  type: string;
+  text?: string;
+  data?: string;
+  mimeType?: string;
+}
+
+let server: Server;
+let client: Client;
+let coordinator: Coordinator;
+const desktop = new FakeDesktop();
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  return (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: ToolContent[] };
+}
+
+beforeAll(async () => {
+  coordinator = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")]);
+  server = createTestServer(coordinator, "missing-dashboard", "missing-images", desktop);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  client = new Client({ name: "test", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/codex`)));
+});
+
+afterAll(async () => {
+  await client.close();
+  await coordinator.tasks.drain();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+describe("desktop tools", () => {
+  it("shows a screenshot as an image, with the way back to screen pixels", async () => {
+    const { content } = await call("screenshot");
+    expect(content[0]).toEqual({ type: "image", data: "cG5n", mimeType: "image/png" });
+    expect(content[1]?.text).toContain("screenX = 0 + imageX * 3200 / 1600");
+  });
+
+  it("reports a missing window as a tool error", async () => {
+    const result = await call("screenshot", { window: "missing" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("missing");
+  });
+
+  it("lists and focuses windows", async () => {
+    expect(JSON.parse((await call("list_windows")).content[0]?.text ?? "")).toEqual([window]);
+    expect(JSON.parse((await call("focus_window", { title: "roblox" })).content[0]?.text ?? "")).toEqual(window);
+  });
+
+  it("passes mouse and keyboard requests on", async () => {
+    await call("mouse", { action: "click", x: 10, y: 20 });
+    await call("keyboard", { keys: "ctrl+s" });
+    expect(desktop.mouseCalls).toEqual([{ action: "click", x: 10, y: 20 }]);
+    expect(desktop.keyboardCalls).toEqual([{ keys: "ctrl+s" }]);
+  });
+
+  it("refuses text and keys together", async () => {
+    const result = await call("keyboard", { text: "hi", keys: "enter" });
+    expect(result.isError).toBe(true);
+  });
+});

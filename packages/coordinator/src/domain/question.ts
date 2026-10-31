@@ -11,8 +11,10 @@ export const questionSchema = z.object({
         description: z.string().trim().optional().describe("What picking this choice means."),
       }),
     )
-    .min(2)
-    .max(4),
+    .max(4)
+    .refine((options) => options.length !== 1, "Give 2-4 options, or none for an open question")
+    .default([])
+    .describe("2-4 choices, or leave it out to let the user answer in their own words."),
   multiSelect: z.boolean().default(false).describe("Let the user tick several options instead of one."),
 });
 

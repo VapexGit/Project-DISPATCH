@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { Task, TaskEvent } from "../api";
 import { isOutput } from "../format";
 import { useStickToBottom } from "../hooks";
@@ -15,7 +15,7 @@ interface ActivityFeedProps {
   readonly onClose: () => void;
 }
 
-export function ActivityFeed({ agents, events, tasksById, onSelect, onClose }: ActivityFeedProps) {
+export const ActivityFeed = memo(function ActivityFeed({ agents, events, tasksById, onSelect, onClose }: ActivityFeedProps) {
   const [filter, setFilter] = useState<string | null>(null);
   const [showOutput, setShowOutput] = useState(false);
 
@@ -62,4 +62,4 @@ export function ActivityFeed({ agents, events, tasksById, onSelect, onClose }: A
       </div>
     </section>
   );
-}
+});

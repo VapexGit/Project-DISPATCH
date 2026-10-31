@@ -1,8 +1,9 @@
-import { type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type ModelChoice, defaultModelChoice } from "../api";
 import { type Attachment, attachableTypes, attachmentUrl, isAttachable, maxAttachments, readAttachment } from "../attachments";
 import { lookFor } from "../cli";
 import { type DictationState, useDictation } from "../dictation";
+import { usePromptHistory } from "../prompt-history";
 import type { Transcriber } from "../transcriber";
 import { ImageIcon, MicIcon } from "./icons";
 import { ModelPicker, type ModelSettings } from "./ModelPicker";
@@ -21,7 +22,7 @@ interface PromptBarProps {
 }
 
 const minRows = 3;
-const maxRows = 12;
+const fullLevel = 0.08;
 
 function isTextField(element: Element | null): boolean {
   if (!(element instanceof HTMLElement)) return false;
@@ -44,6 +45,8 @@ export function PromptBar(props: PromptBarProps) {
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
+  const mic = useRef<HTMLButtonElement>(null);
+  const history = usePromptHistory();
 
   const dictationBase = useRef("");
 
@@ -51,7 +54,10 @@ export function PromptBar(props: PromptBarProps) {
     setPrompt([dictationBase.current.trimEnd(), text].filter(Boolean).join(" "));
     input.current?.focus();
   }, []);
-  const dictation = useDictation(transcriber, showDictation);
+  const showLevel = useCallback((level: number) => {
+    mic.current?.style.setProperty("--level", String(Math.min(1, level / fullLevel)));
+  }, []);
+  const dictation = useDictation(transcriber, showDictation, showLevel);
   const recording = dictation.state.phase === "recording";
   const dictating = dictation.state.phase !== "idle";
   const notice = error ?? dictation.error;
@@ -60,6 +66,10 @@ export function PromptBar(props: PromptBarProps) {
     if (!dictating) dictationBase.current = prompt;
     dictation.toggle();
   };
+
+  useLayoutEffect(() => {
+    if (dictating && input.current) input.current.scrollTop = input.current.scrollHeight;
+  }, [dictating, prompt]);
 
   useEffect(() => setAgent(defaultAgent), [defaultAgent]);
 
@@ -124,6 +134,7 @@ export function PromptBar(props: PromptBarProps) {
     setError(null);
     try {
       await onSubmit(agent, text, choice, attachments);
+      if (text) history.add(text);
       setPrompt("");
       setAttachments([]);
     } catch (cause) {
@@ -138,14 +149,26 @@ export function PromptBar(props: PromptBarProps) {
     void send();
   };
 
+  const recall = (event: KeyboardEvent<HTMLTextAreaElement>, text: string | null): void => {
+    if (text === null) return;
+    event.preventDefault();
+    setPrompt(text);
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    const { selectionStart, selectionEnd, value } = event.currentTarget;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void send();
+    } else if (dictating || selectionStart !== selectionEnd) {
+      return;
+    } else if (event.key === "ArrowUp" && selectionStart === 0) {
+      recall(event, history.older(value));
+    } else if (event.key === "ArrowDown" && selectionEnd === value.length) {
+      recall(event, history.newer());
     }
   };
 
-  const rows = Math.min(maxRows, Math.max(minRows, prompt.split("\n").length));
   const keys = "Enter to send · Shift+Enter for a new line";
   const look = lookFor(agent);
 
@@ -174,7 +197,7 @@ export function PromptBar(props: PromptBarProps) {
           ref={input}
           className={styles.input}
           value={prompt}
-          rows={rows}
+          rows={minRows}
           readOnly={dictating}
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={onKeyDown}
@@ -193,6 +216,7 @@ export function PromptBar(props: PromptBarProps) {
           <ImageIcon />
         </button>
         <button
+          ref={mic}
           type="button"
           className={styles.mic}
           data-phase={dictation.state.phase}

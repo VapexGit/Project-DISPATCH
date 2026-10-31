@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { activityLabel, applyLive, isAlreadyShown, revealStep, splitDraft } from "./live";
+
+const message = (phase: "thinking" | "writing" | "tool" | null, delta = "", fresh = false, detail: string | null = null) => ({
+  taskId: "a",
+  phase,
+  detail,
+  delta,
+  fresh,
+});
+
+describe("applyLive", () => {
+  it("adds up text, starts over on a fresh block, and ends with the turn", () => {
+    const started = applyLive(undefined, message("writing", "Hel", true));
+    const more = applyLive(started, message("writing", "lo"));
+    expect(more).toEqual({ phase: "writing", detail: null, text: "Hello", block: 1 });
+
+    const next = applyLive(more, message("tool", "", true, "Bash"));
+    expect(next).toEqual({ phase: "tool", detail: "Bash", text: "", block: 2 });
+
+    expect(applyLive(next, message(null, "", true))).toBeUndefined();
+  });
+});
+
+describe("activityLabel", () => {
+  it("says what the agent is doing", () => {
+    const label = (phase: "thinking" | "writing" | "tool", detail: string | null = null) =>
+      activityLabel({ phase, detail, text: "", block: 1 });
+    expect(activityLabel(undefined)).toBe("Working");
+    expect(label("thinking")).toBe("Thinking");
+    expect(activityLabel({ phase: "requesting", detail: null, text: "", block: 1 })).toBe("Thinking");
+    expect(label("writing")).toBe("Writing");
+    expect(label("tool", "Bash")).toBe("Running Bash");
+    expect(activityLabel({ phase: "retrying", detail: "attempt 2", text: "", block: 1 })).toBe("Retrying (attempt 2)");
+  });
+});
+
+describe("isAlreadyShown", () => {
+  it("hides a draft once its message is in the transcript, and not before", () => {
+    expect(isAlreadyShown("Hello there\n", "Hello there")).toBe(true);
+    expect(isAlreadyShown("Hello", "Hello there")).toBe(false);
+    expect(isAlreadyShown("Hello", undefined)).toBe(false);
+    expect(isAlreadyShown(`${"a".repeat(50)}b`, `${"a".repeat(50)}…`)).toBe(true);
+  });
+});
+
+describe("splitDraft", () => {
+  it("keeps finished paragraphs apart from the one being written", () => {
+    expect(splitDraft("One.\n\nTwo.\n\nThr")).toEqual({ settled: "One.\n\nTwo.", tail: "Thr" });
+    expect(splitDraft("Just one line")).toEqual({ settled: "", tail: "Just one line" });
+  });
+
+  it("doesn't split inside a code block", () => {
+    const text = "Intro\n\n```ts\nconst a = 1;\n\nconst b = 2;";
+    expect(splitDraft(text)).toEqual({ settled: "Intro", tail: "```ts\nconst a = 1;\n\nconst b = 2;" });
+  });
+});
+
+describe("revealStep", () => {
+  it("moves faster the further behind it is, and lands exactly on the end", () => {
+    expect(revealStep(0, 1000)).toBe(100);
+    expect(revealStep(990, 1000)).toBe(992);
+    expect(revealStep(999, 1000)).toBe(1000);
+    expect(revealStep(1000, 1000)).toBe(1000);
+  });
+});

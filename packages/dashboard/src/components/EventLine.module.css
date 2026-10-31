@@ -1,4 +1,5 @@
 .line {
+  animation: fade-in var(--medium) var(--ease-soft) backwards;
   display: grid;
   grid-template-columns: auto auto 1fr;
   align-items: baseline;

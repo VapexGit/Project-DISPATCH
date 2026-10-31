@@ -1,6 +1,8 @@
 export interface SegmenterOptions {
   readonly sampleRate: number;
   readonly pauseMs: number;
+  readonly softPauseMs: number;
+  readonly softPauseAfterSeconds: number;
   readonly leadInMs: number;
   readonly maxSegmentSeconds: number;
   readonly speechLevel: number;
@@ -9,12 +11,14 @@ export interface SegmenterOptions {
 export const defaultSegmenterOptions: SegmenterOptions = {
   sampleRate: 16000,
   pauseMs: 700,
+  softPauseMs: 250,
+  softPauseAfterSeconds: 8,
   leadInMs: 300,
   maxSegmentSeconds: 20,
   speechLevel: 0.01,
 };
 
-function loudness(chunk: Float32Array): number {
+export function loudness(chunk: Float32Array): number {
   let sum = 0;
   for (const sample of chunk) sum += sample * sample;
   return chunk.length === 0 ? 0 : Math.sqrt(sum / chunk.length);
@@ -51,8 +55,10 @@ export class SpeechSegmenter {
       this.keepLeadIn();
       return null;
     }
-    const paused = this.silentSamples >= (this.options.pauseMs / 1000) * this.options.sampleRate;
-    const tooLong = this.length >= this.options.maxSegmentSeconds * this.options.sampleRate;
+    const { sampleRate, softPauseAfterSeconds, maxSegmentSeconds } = this.options;
+    const pauseMs = this.length >= softPauseAfterSeconds * sampleRate ? this.options.softPauseMs : this.options.pauseMs;
+    const paused = this.silentSamples >= (pauseMs / 1000) * sampleRate;
+    const tooLong = this.length >= maxSegmentSeconds * sampleRate;
     return paused || tooLong ? this.take() : null;
   }
 

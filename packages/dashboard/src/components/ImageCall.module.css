@@ -22,6 +22,7 @@
   padding: 0;
   background: var(--panel-raised);
   cursor: zoom-in;
+  animation: fade-in var(--slow) var(--ease-soft) backwards;
 }
 
 .thumbnail:hover {
@@ -81,6 +82,7 @@
   max-height: calc(100% - 64px);
   object-fit: contain;
   border-radius: 8px;
+  animation: pop var(--medium) var(--ease-out) backwards;
 }
 
 .caption {

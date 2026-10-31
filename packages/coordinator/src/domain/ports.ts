@@ -1,6 +1,7 @@
 import type { Caller } from "./caller.js";
 import type { AgentCapabilities, ModelOption } from "./capabilities.js";
 import type { AgentEvent, NewTaskEvent, TaskEvent } from "./event.js";
+import type { LiveUpdate } from "./live.js";
 import type { Lock } from "./lock.js";
 import type { Project } from "./project.js";
 import type { Task, TaskStatus, TokenUsage } from "./task.js";
@@ -57,6 +58,11 @@ export interface TaskEventRepository {
   subagentsOf(taskIds: readonly string[]): TaskEvent[];
 }
 
+export interface LiveSink {
+  update(taskId: string, update: LiveUpdate): void;
+  clear(taskId: string): void;
+}
+
 export interface Inbox {
   listen(onMessage: (text: string, images: readonly string[]) => void): void;
   close(): void;
@@ -76,6 +82,7 @@ export interface AgentRunRequest {
   readonly onSession: (sessionId: string) => void;
   readonly onRunInfo: (info: RunInfo) => void;
   readonly onUsage: (usage: TokenUsage) => void;
+  readonly onLive: (update: LiveUpdate) => void;
 }
 
 export interface RunInfo {

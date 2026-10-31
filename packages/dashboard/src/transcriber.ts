@@ -1,17 +1,26 @@
 export interface TranscriberRequest {
   readonly id: number;
   readonly audio: Float32Array<ArrayBuffer>;
+  readonly final: boolean;
 }
 
 export type TranscriberReply =
   | { readonly type: "loading"; readonly progress: number }
+  | { readonly type: "partial"; readonly id: number; readonly text: string }
   | { readonly type: "result"; readonly id: number; readonly text: string }
+  | { readonly type: "cancelled"; readonly id: number }
   | { readonly type: "error"; readonly id: number; readonly message: string };
 
-interface PendingTranscription {
-  readonly resolve: (text: string) => void;
-  readonly reject: (error: Error) => void;
+export interface TranscribeOptions {
+  readonly final: boolean;
   readonly onLoading: (progress: number) => void;
+  readonly onPartial: (text: string) => void;
+}
+
+interface PendingTranscription {
+  readonly options: TranscribeOptions;
+  readonly resolve: (text: string | null) => void;
+  readonly reject: (error: Error) => void;
 }
 
 export class Transcriber {
@@ -19,11 +28,11 @@ export class Transcriber {
   private nextId = 0;
   private readonly pending = new Map<number, PendingTranscription>();
 
-  transcribe(audio: Float32Array<ArrayBuffer>, onLoading: (progress: number) => void): Promise<string> {
+  transcribe(audio: Float32Array<ArrayBuffer>, options: TranscribeOptions): Promise<string | null> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, onLoading });
-      this.start().postMessage({ id, audio } satisfies TranscriberRequest, [audio.buffer]);
+      this.pending.set(id, { options, resolve, reject });
+      this.start().postMessage({ id, audio, final: options.final } satisfies TranscriberRequest, [audio.buffer]);
     });
   }
 
@@ -48,12 +57,17 @@ export class Transcriber {
 
   private receive(reply: TranscriberReply): void {
     if (reply.type === "loading") {
-      for (const request of this.pending.values()) request.onLoading(reply.progress);
+      for (const request of this.pending.values()) request.options.onLoading(reply.progress);
       return;
     }
     const request = this.pending.get(reply.id);
+    if (reply.type === "partial") {
+      request?.options.onPartial(reply.text);
+      return;
+    }
     this.pending.delete(reply.id);
     if (reply.type === "result") request?.resolve(reply.text);
+    else if (reply.type === "cancelled") request?.resolve(null);
     else request?.reject(new Error(reply.message));
   }
 }

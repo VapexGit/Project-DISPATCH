@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { type AgentModels, type ModelChoice, type Task, type TaskEvent, api } from "../api";
 import type { Attachment } from "../attachments";
 import { type BannerInfo, lookFor } from "../cli";
@@ -30,15 +30,17 @@ interface TurnProps {
   readonly task: Task;
   readonly live: readonly TaskEvent[];
   readonly index: number;
-  readonly now: number;
 }
 
-function Turn({ task, live, index, now }: TurnProps) {
+const noEvents: readonly TaskEvent[] = [];
+
+const Turn = memo(function Turn({ task, live, index }: TurnProps) {
   const events = useTaskEvents(task.id, live);
   return (
     <section className={styles.turn}>
       {index > 0 && <div className={styles.turnDivider}>Turn {index + 1}</div>}
       <Transcript
+        taskId={task.id}
         agent={task.agent}
         prompt={task.prompt}
         events={events}
@@ -46,7 +48,6 @@ function Turn({ task, live, index, now }: TurnProps) {
         startedAt={task.startedAt}
         finishedAt={task.finishedAt}
         usage={task.usage}
-        now={now}
       />
       {task.error !== null && (
         <section className={styles.result} data-tone="error">
@@ -56,7 +57,7 @@ function Turn({ task, live, index, now }: TurnProps) {
       )}
     </section>
   );
-}
+});
 
 function bannerInfo(turns: readonly Task[], latest: Task, models: AgentModels | undefined, version: string | null): BannerInfo {
   const ran = turns.findLast((turn) => turn.ranModel !== null);
@@ -158,9 +159,16 @@ export function SessionView(props: SessionViewProps) {
         <div className={styles.column}>
           <CliBanner agent={root.agent} info={banner} />
           {turns.map((turn, index) => (
-            <Turn key={turn.id} task={turn} live={eventsByTask.get(turn.id) ?? []} index={index} now={now} />
+            <Turn key={turn.id} task={turn} live={eventsByTask.get(turn.id) ?? noEvents} index={index} />
           ))}
         </div>
+        {!scroll.following && (
+          <div className={styles.jumpRail}>
+            <button type="button" className={styles.jump} onClick={scroll.jump}>
+              ↓ Latest
+            </button>
+          </div>
+        )}
       </div>
 
       <PromptBar

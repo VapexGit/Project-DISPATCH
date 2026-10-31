@@ -5,7 +5,7 @@
   border: 0;
   background: rgb(0 0 0 / 0.45);
   cursor: default;
-  animation: fade 0.2s ease both;
+  animation: fade var(--medium) var(--ease-soft) both;
 }
 
 .drawer {
@@ -20,7 +20,7 @@
   background: var(--panel);
   border-left: 3px solid var(--lane, var(--ink));
   box-shadow: -30px 0 80px -20px rgb(0 0 0 / 0.6);
-  animation: slide-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: slide-in var(--slow) var(--ease-out) both;
 }
 
 .head {

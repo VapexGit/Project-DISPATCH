@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
+import type { DesktopControl } from "../domain/desktop.js";
 import type { Caller } from "../domain/caller.js";
 import { DomainError } from "../domain/errors.js";
 import { resourceSchema } from "../domain/lock.js";
@@ -10,6 +11,7 @@ import { type Task, taskStatusSchema } from "../domain/task.js";
 import type { LockService } from "../services/lock-service.js";
 import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
+import { registerDesktopTools } from "./desktop-tools.js";
 
 export interface ToolServices {
   readonly agents: AgentRegistry;
@@ -17,9 +19,10 @@ export interface ToolServices {
   readonly locks: LockService;
   readonly questions: QuestionService;
   readonly briefingFor: (caller: Caller) => string;
+  readonly desktop: DesktopControl | null;
 }
 
-async function respond(action: () => unknown): Promise<CallToolResult> {
+export async function respond(action: () => unknown): Promise<CallToolResult> {
   try {
     return { content: [{ type: "text", text: JSON.stringify(await action(), null, 2) }] };
   } catch (error) {
@@ -85,7 +88,7 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "acquire_lock",
     {
       description:
-        "Lease a resource before writing to it. Resources: file:<repo-relative path>, studio:<studio_id>:<instance path>, browser:<profile>. Calling again while holding the lock renews it, including a lock taken in an earlier turn of your session. If another session holds it, the call fails; release_lock can take it over.",
+        "Lease a resource before writing to it. Resources: file:<repo-relative path>, studio:<studio_id>:<instance path>, browser:<profile>, desktop:main. Calling again while holding the lock renews it, including a lock taken in an earlier turn of your session. If another session holds it, the call fails; release_lock can take it over.",
       inputSchema: { resource: resourceSchema, ttlSeconds: z.number().int().min(1).max(3600).default(600) },
     },
     ({ resource, ttlSeconds }) => respond(() => services.locks.acquire(caller, resource, ttlSeconds)),
@@ -106,9 +109,21 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "ask_user",
     {
       description:
-        "Ask the user 1-4 questions in the Dispatch app and wait for the answers. Each question offers 2-4 options to pick from, or several to tick when multiSelect is true, and the user can always write their own answer instead. Use it when a decision is genuinely the user's to make.",
+        "Ask the user 1-4 questions in the Dispatch app and wait for the answers. Each question offers 2-4 options to pick from, or several to tick when multiSelect is true, and the user can always write their own answer instead. Leave options out for an open question the user answers in their own words. Use it when a decision is genuinely the user's to make.",
       inputSchema: { questions: questionsSchema },
     },
     ({ questions }, extra) => respond(() => services.questions.ask(caller, questions, extra.signal)),
   );
+
+  server.registerTool(
+    "notify_user",
+    {
+      description:
+        "Show the user a short message in your Dispatch transcript without waiting for a reply, with a desktop notification if the app is in the background. Use it for something they should see soon, such as a long job finishing or a step they need to do by hand.",
+      inputSchema: { message: z.string().trim().min(1).max(500) },
+    },
+    ({ message }) => respond(() => services.questions.alert(caller, message)),
+  );
+
+  if (services.desktop) registerDesktopTools(server, services.desktop);
 }

@@ -25,7 +25,7 @@ export interface CliLook {
   banner(info: BannerInfo): readonly string[];
   call(event: TaskEvent): CallLine;
   diffSummary(call: TaskEvent, added: number, removed: number): string | null;
-  working(elapsed: string | null, tick: number, tokens: string | null): string;
+  working(elapsed: string | null, tick: number, tokens: string | null, activity?: string): string;
   turnUsage(took: string | null, usage: TokenUsage): string;
 }
 
@@ -80,9 +80,9 @@ const claudeLook: CliLook = {
     call.title === "Write" && removed === 0
       ? `Wrote ${count(added, "line")} to ${call.text}`
       : `Updated ${call.text} with ${count(added, "addition")} and ${count(removed, "removal")}`,
-  working: (elapsed, tick, tokens) => {
+  working: (elapsed, tick, tokens, activity = "Working") => {
     const details = present([elapsed, tokens, elapsed && "esc to interrupt"]);
-    return `${claudeSpinner[tick % claudeSpinner.length]} Working…${details.length > 0 ? ` (${details.join(" · ")})` : ""}`;
+    return `${claudeSpinner[tick % claudeSpinner.length]} ${activity}…${details.length > 0 ? ` (${details.join(" · ")})` : ""}`;
   },
   turnUsage: (took, usage) =>
     present([took ? `✻ Worked for ${took}` : "✻ Done", `↑ ${tokenCount(usage.input)} ↓ ${tokenCount(usage.output)} tokens`]).join(" · "),
@@ -109,9 +109,9 @@ const codexLook: CliLook = {
     return { verb: title, detail: event.text, wrapped: false };
   },
   diffSummary: () => null,
-  working: (elapsed, _tick, tokens) => {
+  working: (elapsed, _tick, tokens, activity = "Working") => {
     const details = present([elapsed, tokens, elapsed && "esc to interrupt"]);
-    return `Working${details.length > 0 ? ` (${details.join(" • ")})` : ""}`;
+    return `${activity}${details.length > 0 ? ` (${details.join(" • ")})` : ""}`;
   },
   turnUsage: (_took, { input, output }) =>
     `Token usage: total=${(input + output).toLocaleString("en-US")} input=${input.toLocaleString("en-US")} output=${output.toLocaleString("en-US")}`,
@@ -125,7 +125,7 @@ function genericLook(agent: string): CliLook {
     hearsMidTurn: false,
     banner: ({ version, modelLabel, effort, cwd }) =>
       present([`${agent}${version ? ` v${version}` : ""}`, present([modelLabel, effort]).join(" · "), cwd]),
-    working: (elapsed) => `Working…${elapsed ? ` (${elapsed})` : ""}`,
+    working: (elapsed, _tick, _tokens, activity = "Working") => `${activity}…${elapsed ? ` (${elapsed})` : ""}`,
   };
 }
 

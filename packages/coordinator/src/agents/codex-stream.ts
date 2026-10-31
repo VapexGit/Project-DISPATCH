@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
+import type { LiveUpdate } from "../domain/live.js";
 import { summarizeInput } from "./describe.js";
 import { parseJsonLine } from "./process.js";
 
@@ -57,6 +58,7 @@ export class CodexStreamParser {
     private readonly cwd: string,
     private readonly onEvent: (event: AgentEvent) => void,
     private readonly onSession: (sessionId: string) => void = () => {},
+    private readonly onLive: (update: LiveUpdate) => void = () => {},
   ) {}
 
   get lastMessage(): string | null {
@@ -76,6 +78,10 @@ export class CodexStreamParser {
       this.onSession(event.thread_id);
       return;
     }
+    if (event.type === "turn.started") {
+      this.onLive({ phase: "thinking", fresh: true });
+      return;
+    }
     if ("item" in event) {
       if (event.type === "item.started") this.started(event.item);
       else this.completed(event.item);
@@ -92,8 +98,10 @@ export class CodexStreamParser {
   private started(item: Item): void {
     if (!("id" in item)) return;
     if ("command" in item) {
+      this.onLive({ phase: "tool", detail: "Shell", fresh: true });
       this.onEvent({ kind: "command", title: "Shell", text: unwrapShell(item.command), ref: item.id });
     } else if ("tool" in item) {
+      this.onLive({ phase: "tool", detail: `${item.server}.${item.tool}`, fresh: true });
       this.onEvent({
         kind: "tool",
         title: `${item.server}.${item.tool}`,
@@ -106,6 +114,7 @@ export class CodexStreamParser {
   }
 
   private completed(item: Item): void {
+    this.onLive({ phase: "thinking", fresh: true });
     if (!("id" in item)) return;
     if ("text" in item) {
       this.lastMessageValue = item.text;

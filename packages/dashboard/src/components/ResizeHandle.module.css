@@ -3,7 +3,7 @@
   position: relative;
   z-index: 5;
   background: var(--line);
-  transition: background 0.15s;
+  transition: background var(--medium) var(--ease-soft);
 }
 
 .handle[data-axis="x"] {

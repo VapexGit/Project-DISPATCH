@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { TaskEvent } from "../api";
 import { clock, kindGlyphs } from "../format";
 import { questionSummary } from "../questions";
@@ -10,7 +11,7 @@ interface EventLineProps {
   readonly onSelect?: (taskId: string) => void;
 }
 
-export function EventLine({ event, agent, clamp = false, onSelect }: EventLineProps) {
+export const EventLine = memo(function EventLine({ event, agent, clamp = false, onSelect }: EventLineProps) {
   const content = (
     <>
       <span className={styles.time}>{clock(event.at)}</span>
@@ -40,4 +41,4 @@ export function EventLine({ event, agent, clamp = false, onSelect }: EventLinePr
       {content}
     </div>
   );
-}
+});

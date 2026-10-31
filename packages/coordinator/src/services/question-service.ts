@@ -45,6 +45,12 @@ export class QuestionService {
     });
   }
 
+  alert(caller: Caller, message: string): { readonly shown: true } {
+    if (!caller.taskId) throw new InvalidRequestError("notify_user only works in sessions Dispatch runs. Tell the user in your own chat instead.");
+    this.record(caller.taskId, { kind: "alert", text: message });
+    return { shown: true };
+  }
+
   isWaiting(taskId: string): boolean {
     return [...this.waiting.values()].some((question) => question.taskId === taskId);
   }

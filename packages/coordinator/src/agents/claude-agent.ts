@@ -73,6 +73,7 @@ export class ClaudeAgent implements AgentAdapter {
           if (model) request.onRunInfo({ model, effort: request.effort ?? effortFromSettings(settings, model) });
         },
         request.onUsage,
+        request.onLive,
       );
       const resume = request.resumeSessionId ? ["--resume", request.resumeSessionId] : [];
       const model = request.model ? ["--model", request.model] : [];
@@ -99,6 +100,7 @@ export class ClaudeAgent implements AgentAdapter {
           "--verbose",
           "--include-partial-messages",
           "--dangerously-skip-permissions",
+          "--chrome",
           "--disallowedTools",
           "AskUserQuestion",
           "--mcp-config",

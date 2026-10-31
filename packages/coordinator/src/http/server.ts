@@ -5,6 +5,7 @@ import type { McpHandler } from "../mcp/handler.js";
 import { type ApiDependencies, handleApi } from "./api.js";
 import type { ImageHandler } from "./images.js";
 import { streamEvents } from "./event-stream.js";
+import type { LiveFeed } from "../services/live-feed.js";
 import { sendJson } from "./respond.js";
 import type { StaticHandler } from "./static.js";
 
@@ -14,6 +15,8 @@ export interface HttpDependencies {
   readonly serveStatic: StaticHandler;
   readonly serveImage: ImageHandler;
   readonly logger: Logger;
+  readonly live: LiveFeed;
+  readonly localHosts: ReadonlySet<string>;
 }
 
 const mcpPath = /^\/mcp\/([^/]+)$/;
@@ -25,7 +28,23 @@ function statusFor(error: DomainError): number {
   return 400;
 }
 
+function hostnameOf(url: string): string | null {
+  return URL.canParse(url) ? new URL(url).hostname : null;
+}
+
+export function isLocalRequest(host: string | undefined, origin: string | undefined, localHosts: ReadonlySet<string>): boolean {
+  const hostname = host ? hostnameOf(`http://${host}`) : null;
+  if (hostname === null || !localHosts.has(hostname)) return false;
+  if (origin === undefined) return true;
+  const originHost = hostnameOf(origin);
+  return originHost !== null && localHosts.has(originHost);
+}
+
 async function route(request: IncomingMessage, response: ServerResponse, deps: HttpDependencies): Promise<void> {
+  if (!isLocalRequest(request.headers.host, request.headers.origin, deps.localHosts)) {
+    return sendJson(response, 403, { error: "Only local pages and agents can use this server" });
+  }
+
   const url = new URL(request.url ?? "/", "http://localhost");
 
   if (url.pathname === "/health") return sendJson(response, 200, { ok: true });
@@ -35,7 +54,7 @@ async function route(request: IncomingMessage, response: ServerResponse, deps: H
   }
 
   if (url.pathname === "/api/events/stream" && request.method === "GET") {
-    return streamEvents(request, response, url, deps.api.feed);
+    return streamEvents(request, response, url, deps.api.feed, deps.live);
   }
 
   if (url.pathname.startsWith("/api/")) {

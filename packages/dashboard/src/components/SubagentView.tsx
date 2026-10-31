@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { Task, TaskEvent } from "../api";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import { subagentEvents, subagentResult, subagentStatus } from "../subagents";
@@ -9,7 +10,6 @@ interface SubagentViewProps {
   readonly task: Task;
   readonly agentRef: string;
   readonly live: readonly TaskEvent[];
-  readonly now: number;
   readonly onOpenTask: (taskId: string) => void;
 }
 
@@ -20,10 +20,10 @@ const statusLabels: Readonly<Record<Task["status"], string>> = {
   failed: "stopped",
 };
 
-export function SubagentView({ task, agentRef, live, now, onOpenTask }: SubagentViewProps) {
+export function SubagentView({ task, agentRef, live, onOpenTask }: SubagentViewProps) {
   const events = useTaskEvents(task.id, live);
   const launch = events.find((event) => event.kind === "agent" && event.ref === agentRef);
-  const own = subagentEvents(events, agentRef);
+  const own = useMemo(() => subagentEvents(events, agentRef), [events, agentRef]);
   const result = subagentResult(events, agentRef);
   const status = subagentStatus(events, agentRef, task.status);
   const scroll = useStickToBottom<HTMLDivElement>();
@@ -54,7 +54,6 @@ export function SubagentView({ task, agentRef, live, now, onOpenTask }: Subagent
             running={status === "running"}
             startedAt={launch?.at ?? null}
             subagentTokens={task.usage?.subagents?.[agentRef] ?? null}
-            now={now}
           />
           {result?.text && (
             <section className={styles.result} data-tone={result.kind === "error" ? "error" : undefined}>

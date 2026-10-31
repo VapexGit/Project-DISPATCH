@@ -3,6 +3,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  animation: view-in var(--medium) var(--ease-out) backwards;
 }
 
 .toolbar {
@@ -128,6 +129,35 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+
+.jumpRail {
+  position: sticky;
+  bottom: 12px;
+  display: flex;
+  justify-content: center;
+  height: 0;
+  pointer-events: none;
+}
+
+.jump {
+  translate: 0 -100%;
+  height: fit-content;
+  padding: 4px 14px;
+  border: 1px solid var(--lane);
+  border-radius: 999px;
+  background: var(--panel-raised);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--lane);
+  pointer-events: auto;
+  animation: fade-in var(--medium) var(--ease-soft) backwards;
+}
+
+.jump:hover {
+  background: var(--lane);
+  color: var(--bg);
 }
 
 .column {
@@ -304,7 +334,7 @@
   border: 1px solid var(--line);
   border-top: 3px solid var(--lane);
   background: linear-gradient(180deg, color-mix(in srgb, var(--lane) 7%, var(--panel)), var(--panel) 200px);
-  animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: rise var(--slow) var(--ease-out) backwards;
 }
 
 .cardHead {

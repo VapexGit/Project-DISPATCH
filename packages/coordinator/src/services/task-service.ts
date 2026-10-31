@@ -7,6 +7,7 @@ import { type AgentEvent, type TaskEvent, toNewTaskEvent } from "../domain/event
 import type {
   BriefingSource,
   Clock,
+  LiveSink,
   Logger,
   NoticeDelivery,
   ProjectContext,
@@ -33,6 +34,7 @@ export interface TaskServiceOptions {
   readonly maxDepth: number;
   readonly taskIdleMs: number;
   readonly isWaitingForUser: (taskId: string) => boolean;
+  readonly live: LiveSink;
 }
 
 const cancelledMessage = "Cancelled by the user";
@@ -324,6 +326,10 @@ export class TaskService {
           task = { ...task, usage };
           this.tasks.save(task);
         },
+        onLive: (update) => {
+          stall.touch();
+          this.options.live.update(task.id, update);
+        },
       });
       this.tasks.save(completeTask(task, result, this.now()));
       this.record(task.id, { kind: "status", text: "Succeeded" });
@@ -336,6 +342,7 @@ export class TaskService {
     } finally {
       stall.stop();
       inbox.close();
+      this.options.live.clear(task.id);
       this.controllers.delete(task.id);
       this.inboxes.delete(task.id);
     }

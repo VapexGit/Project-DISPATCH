@@ -32,7 +32,8 @@
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
   gap: 8px;
-  animation: rise 0.25s ease both;
+  position: relative;
+  animation: rise var(--medium) var(--ease-out) backwards;
 }
 
 .bullet {
@@ -65,10 +66,67 @@
 .message {
   font-family: var(--mono);
   font-size: 0.84rem;
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--content);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.transcript[data-look="claude"] .entry[data-kind="message"] {
+  animation: none;
+}
+
+.message[data-draft="true"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+}
+
+.message[data-draft="true"] > :last-child > :last-child::after {
+  content: "▍";
+  margin-left: 1px;
+  color: var(--lane);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.copyMessage {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 1px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--panel);
+  font: inherit;
+  font-size: 0.6rem;
+  color: var(--ink-dim);
+  opacity: 0;
+}
+
+.entry:hover .copyMessage,
+.copyMessage:focus-visible,
+.copyMessage[data-copied="true"] {
+  opacity: 1;
+}
+
+.copyMessage:hover {
+  border-color: var(--lane);
+  color: var(--ink);
+}
+
+.thought {
+  color: var(--ink-faint);
+  animation: fade-in var(--medium) var(--ease-soft) backwards;
+}
+
+.alert {
+  padding: 8px 12px;
+  border: 1px solid var(--lane);
+  border-left-width: 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--lane) 9%, transparent);
+  color: var(--ink);
+  animation: rise var(--medium) var(--ease-out) backwards;
 }
 
 .call {
@@ -161,7 +219,16 @@
 }
 
 .thinking {
+  width: fit-content;
   color: var(--lane);
+}
+
+.thinking[data-phase="thinking"],
+.thinking[data-phase="requesting"] {
+  color: transparent;
+  background: linear-gradient(90deg, var(--lane) 30%, color-mix(in srgb, var(--lane) 30%, var(--ink)) 50%, var(--lane) 70%) 0 0 / 300% 100%;
+  background-clip: text;
+  animation: sweep 2.4s linear infinite;
 }
 
 .transcript[data-look="claude"] .prompt {
@@ -226,6 +293,7 @@
   margin-top: 4px;
   max-height: 420px;
   overflow: auto;
+  animation: rise var(--medium) var(--ease-out) backwards;
 }
 
 .turnUsage {

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SpeechSegmenter, defaultSegmenterOptions } from "./speech-segments";
+import { PhraseLog } from "./phrase-log";
+import { SpeechSegmenter, defaultSegmenterOptions, loudness } from "./speech-segments";
 import type { Transcriber } from "./transcriber";
 
 const sampleRate = defaultSegmenterOptions.sampleRate;
-const previewEveryMs = 1500;
+const previewCheckMs = 200;
 const minPreviewSamples = sampleRate / 2;
+const previewGrowthSamples = sampleRate / 2;
 const tapChunkSamples = sampleRate / 10;
 
 const tapSource = `
@@ -40,10 +42,9 @@ interface Session {
   readonly stream: MediaStream;
   readonly context: AudioContext;
   readonly segmenter: SpeechSegmenter;
-  readonly phrases: string[];
+  readonly phrases: PhraseLog;
   readonly timer: ReturnType<typeof setInterval>;
   commits: Promise<void>;
-  preview: string;
   phrase: number;
   previewing: boolean;
   previewedSamples: number;
@@ -76,7 +77,7 @@ function release(session: Session): void {
   void session.context.close();
 }
 
-export function useDictation(transcriber: Transcriber, onText: (text: string) => void) {
+export function useDictation(transcriber: Transcriber, onText: (text: string) => void, onLevel: (level: number) => void) {
   const [state, setState] = useState<DictationState>({ phase: "idle" });
   const [error, setError] = useState<string | null>(null);
   const session = useRef<Session | null>(null);
@@ -93,51 +94,55 @@ export function useDictation(transcriber: Transcriber, onText: (text: string) =>
     setState((current) => (current.phase === "idle" ? current : { ...current, loading }));
   }, []);
 
-  const show = useCallback(
-    (active: Session) => onText([...active.phrases, active.preview].filter(Boolean).join(" ")),
-    [onText],
+  const show = useCallback((active: Session) => onText(active.phrases.text()), [onText]);
+
+  const reveal = useCallback(
+    (active: Session, phrase: number, text: string) => {
+      if (active.phrases.reveal(phrase, text)) show(active);
+    },
+    [show],
   );
 
   const commit = useCallback(
     (active: Session, audio: Float32Array<ArrayBuffer>) => {
-      active.phrase++;
+      const phrase = active.phrase++;
       active.previewedSamples = 0;
-      active.commits = active.commits.then(async () => {
-        try {
-          const text = await transcriber.transcribe(audio, showLoading);
-          if (text) active.phrases.push(text);
-        } catch (cause) {
-          setError(messageOf(cause));
-        }
-        active.preview = "";
-        show(active);
-      });
+      const settled = transcriber
+        .transcribe(audio, { final: true, onLoading: showLoading, onPartial: (text) => reveal(active, phrase, text) })
+        .then(
+          (text) => {
+            active.phrases.settle(phrase, text ?? "");
+            show(active);
+          },
+          (cause: unknown) => setError(messageOf(cause)),
+        );
+      active.commits = Promise.all([active.commits, settled]).then(() => {});
     },
-    [transcriber, showLoading, show],
+    [transcriber, showLoading, reveal, show],
   );
 
   const preview = useCallback(
     async (active: Session) => {
       const samples = active.segmenter.speechSamples();
-      if (active.previewing || samples < minPreviewSamples || samples - active.previewedSamples < sampleRate) return;
+      if (active.previewing || samples < minPreviewSamples || samples - active.previewedSamples < previewGrowthSamples) return;
       const audio = active.segmenter.current();
       if (!audio) return;
       active.previewing = true;
       active.previewedSamples = samples;
       const phrase = active.phrase;
+      const showIfCurrent = (text: string): void => {
+        if (session.current === active && active.phrase === phrase) reveal(active, phrase, text);
+      };
       try {
-        const text = await transcriber.transcribe(audio, showLoading);
-        if (session.current === active && active.phrase === phrase) {
-          active.preview = text;
-          show(active);
-        }
+        const text = await transcriber.transcribe(audio, { final: false, onLoading: showLoading, onPartial: showIfCurrent });
+        if (text !== null) showIfCurrent(text);
       } catch (cause) {
         setError(messageOf(cause));
       } finally {
         active.previewing = false;
       }
     },
-    [transcriber, showLoading, show],
+    [transcriber, showLoading, reveal],
   );
 
   const start = useCallback(async () => {
@@ -146,6 +151,7 @@ export function useDictation(transcriber: Transcriber, onText: (text: string) =>
       const segmenter = new SpeechSegmenter();
       let active: Session | null = null;
       const { stream, context } = await openMicrophone((chunk) => {
+        onLevel(loudness(chunk));
         const phrase = segmenter.push(chunk);
         if (phrase && active) commit(active, phrase);
       });
@@ -153,10 +159,9 @@ export function useDictation(transcriber: Transcriber, onText: (text: string) =>
         stream,
         context,
         segmenter,
-        phrases: [],
-        timer: setInterval(() => active && void preview(active), previewEveryMs),
+        phrases: new PhraseLog(),
+        timer: setInterval(() => active && void preview(active), previewCheckMs),
         commits: Promise.resolve(),
-        preview: "",
         phrase: 0,
         previewing: false,
         previewedSamples: 0,
@@ -166,21 +171,20 @@ export function useDictation(transcriber: Transcriber, onText: (text: string) =>
     } catch (cause) {
       setError(`Microphone unavailable: ${messageOf(cause)}`);
     }
-  }, [commit, preview]);
+  }, [commit, preview, onLevel]);
 
   const stop = useCallback(async () => {
     const active = session.current;
     if (!active) return;
     session.current = null;
     release(active);
+    onLevel(0);
     setState((current) => ({ phase: "finishing", loading: current.phase === "idle" ? null : current.loading }));
     const rest = active.segmenter.take();
     if (rest) commit(active, rest);
     await active.commits;
-    active.preview = "";
-    show(active);
     setState({ phase: "idle" });
-  }, [commit, show]);
+  }, [commit, onLevel]);
 
   const toggle = useCallback(() => {
     if (state.phase === "idle") void start();

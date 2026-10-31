@@ -42,7 +42,7 @@ afterAll(async () => {
 });
 
 describe("coordinator over MCP", () => {
-  it("exposes the seven tools and the workflow briefing as server instructions", async () => {
+  it("exposes the coordinator's tools and the workflow briefing as server instructions", async () => {
     const client = await connect("/mcp/claude");
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
@@ -52,6 +52,7 @@ describe("coordinator over MCP", () => {
       "get_task_result",
       "get_workflow",
       "list_tasks",
+      "notify_user",
       "release_lock",
     ]);
     expect(client.getInstructions()).toContain("# Dispatch workflow");

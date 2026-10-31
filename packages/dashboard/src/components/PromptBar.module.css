@@ -13,12 +13,12 @@
   border: 1px solid var(--line-strong);
   background: var(--bg);
   cursor: text;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color var(--medium) var(--ease-soft), box-shadow var(--medium) var(--ease-soft);
 }
 
 .box:focus-within {
   border-color: var(--lane);
-  box-shadow: 0 0 0 1px var(--lane);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lane) 18%, transparent);
 }
 
 .caret {
@@ -39,6 +39,10 @@
   font-size: 0.88rem;
   line-height: 1.6;
   outline: none;
+  field-sizing: content;
+  min-height: calc(3lh + 6px);
+  max-height: calc(12lh + 6px);
+  overflow-y: auto;
 }
 
 .input::placeholder {
@@ -57,8 +61,12 @@
   letter-spacing: 0.1em;
 }
 
+.send:not(:disabled):hover {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lane) 24%, transparent);
+}
+
 .send:disabled {
-  opacity: 0.3;
+  opacity: 0.35;
 }
 
 .stop {
@@ -80,6 +88,7 @@
 
 .mic,
 .attach {
+  position: relative;
   display: grid;
   place-items: center;
   padding: 4px 6px;
@@ -108,6 +117,7 @@
 
 .attachment {
   position: relative;
+  animation: pop var(--medium) var(--ease-out) backwards;
   width: 64px;
   height: 64px;
   border: 1px solid var(--line-strong);
@@ -143,18 +153,22 @@
   border-color: var(--fail);
   background: var(--fail);
   color: var(--bg);
-  animation: listening 1.2s ease-in-out infinite;
+}
+
+.mic[data-phase="recording"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  box-shadow: 0 0 0 2px var(--fail);
+  opacity: calc(0.25 + var(--level, 0) * 0.75);
+  transform: scale(calc(1 + var(--level, 0) * 0.35));
+  transition: transform 100ms linear, opacity 100ms linear;
+  pointer-events: none;
 }
 
 .mic[data-phase="finishing"] {
   color: var(--lane);
-  opacity: 0.6;
-}
-
-@keyframes listening {
-  50% {
-    opacity: 0.6;
-  }
+  animation: pulse 1s ease-in-out infinite;
 }
 
 .meta {
@@ -181,6 +195,10 @@
   color: var(--ink-dim);
   font-family: var(--mono);
   font-size: 0.62rem;
+}
+
+.select {
+  transition: border-color var(--fast) var(--ease-soft), color var(--fast) var(--ease-soft);
 }
 
 .select:hover,
@@ -210,6 +228,7 @@
   letter-spacing: 0.12em;
   color: var(--lane);
   cursor: pointer;
+  transition: background-color var(--fast) var(--ease-soft), color var(--fast) var(--ease-soft);
 }
 
 .target input:checked + span {

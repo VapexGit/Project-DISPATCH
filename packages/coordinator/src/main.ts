@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { ClaudeAgent } from "./agents/claude-agent.js";
 import { CodexAgent } from "./agents/codex-agent.js";
 import { loadConfig } from "./config.js";
+import { WindowsDesktop } from "./desktop/windows-desktop.js";
 import { AgentRegistry } from "./domain/agent-registry.js";
 import { buildBriefing } from "./domain/briefing.js";
 import type { Caller } from "./domain/caller.js";
@@ -12,6 +13,7 @@ import { createLogger } from "./logger.js";
 import { createMcpHandler } from "./mcp/handler.js";
 import { CapabilityService } from "./services/capability-service.js";
 import { EventFeed } from "./services/event-feed.js";
+import { LiveFeed } from "./services/live-feed.js";
 import { LockService } from "./services/lock-service.js";
 import { ProjectService } from "./services/project-service.js";
 import { QuestionService } from "./services/question-service.js";
@@ -37,6 +39,8 @@ const briefing = (projectDir: string | null): string =>
   buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current() });
 
 const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
+const live = new LiveFeed();
+const desktop = config.desktopTools && process.platform === "win32" ? new WindowsDesktop() : null;
 const questions = new QuestionService(taskEvents);
 const tasks = new TaskService(
   new SqliteTaskRepository(database),
@@ -49,6 +53,7 @@ const tasks = new TaskService(
     maxDepth: config.maxDepth,
     taskIdleMs: config.taskIdleMs,
     isWaitingForUser: (taskId) => questions.isWaiting(taskId),
+    live,
   },
   logger,
 );
@@ -61,7 +66,9 @@ if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
   api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, briefing },
-  handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor }, briefingFor),
+  live,
+  localHosts: new Set(["127.0.0.1", "localhost", config.host]),
+  handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),
   serveStatic: createStaticHandler(config.dashboardDir),
   serveImage: createImageHandler([join(config.codexHome, "generated_images"), config.imagesDir]),
   logger,

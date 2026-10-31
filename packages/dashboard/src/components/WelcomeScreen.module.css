@@ -12,7 +12,7 @@
 
 .hero {
   margin-bottom: 48px;
-  animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: rise 0.45s var(--ease-out) backwards;
 }
 
 .hero h1 {
@@ -49,7 +49,7 @@
 
 .start,
 .recent {
-  animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: rise 0.45s var(--ease-out) backwards;
 }
 
 .recent {

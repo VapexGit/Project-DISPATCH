@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
+import type { LiveUpdate } from "../domain/live.js";
 import type { TokenUsage } from "../domain/task.js";
 import type { ImageStore } from "../domain/ports.js";
 import { agentDoneSummary, claudeToolSummary } from "./claude-summary.js";
@@ -23,6 +24,15 @@ const contentPartSchema = z.union([
 
 type ContentPart = z.infer<typeof contentPartSchema>;
 
+const streamEventSchema = z.union([
+  z.object({ type: z.literal("message_delta"), usage: z.unknown() }),
+  z.object({ type: z.literal("content_block_start"), content_block: z.object({ type: z.string(), name: z.string().optional() }) }),
+  z.object({ type: z.literal("content_block_delta"), delta: z.object({ type: z.string(), text: z.string().optional() }) }),
+  z.object({ type: z.literal("content_block_stop") }),
+]);
+
+type StreamEvent = z.infer<typeof streamEventSchema>;
+
 const lineSchema = z.union([
   z.object({ type: z.literal("system"), subtype: z.literal("init"), session_id: z.string(), model: z.string().optional() }),
   z.object({
@@ -39,6 +49,8 @@ const lineSchema = z.union([
     tool_use_id: z.string(),
     usage: z.object({ total_tokens: z.number() }),
   }),
+  z.object({ type: z.literal("system"), subtype: z.literal("status"), status: z.string().nullable() }),
+  z.object({ type: z.literal("system"), subtype: z.literal("api_retry"), attempt: z.number() }),
   z.object({
     type: z.enum(["assistant", "user"]),
     parent_tool_use_id: z.string().nullable().optional(),
@@ -48,7 +60,7 @@ const lineSchema = z.union([
   z.object({
     type: z.literal("stream_event"),
     parent_tool_use_id: z.string().nullable().optional(),
-    event: z.object({ type: z.literal("message_delta"), usage: z.unknown() }),
+    event: streamEventSchema,
   }),
   z.object({
     type: z.literal("result"),
@@ -109,6 +121,7 @@ const imageSourceNote = /^\[Image: source: .*\]$/gm;
 
 const commandTools = new Set(["Bash", "PowerShell"]);
 const fileTools = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+const thinkingBlocks = new Set(["thinking", "redacted_thinking"]);
 const agentTools = new Set(["Task", "Agent"]);
 
 export interface ClaudeOutcome {
@@ -183,6 +196,7 @@ export class ClaudeStreamParser {
   private readonly subagentTokens = new Map<string, number>();
   private finishedTurns: TokenUsage = noUsage;
   private currentTurn: TokenUsage = noUsage;
+  private thinkingSince: number | null = null;
 
   constructor(
     private readonly cwd: string,
@@ -190,7 +204,9 @@ export class ClaudeStreamParser {
     private readonly onEvent: (event: AgentEvent) => void,
     private readonly onSession: (sessionId: string, model: string | null) => void,
     private readonly onUsage: (usage: TokenUsage) => void = () => {},
+    private readonly onLive: (update: LiveUpdate) => void = () => {},
     private readonly readText: ReadText = readTextFile,
+    private readonly now: () => number = Date.now,
   ) {}
 
   get outcome(): ClaudeOutcome | null {
@@ -226,6 +242,16 @@ export class ClaudeStreamParser {
       return;
     }
 
+    if ("status" in event) {
+      if (event.status === "requesting" || event.status === "compacting") this.onLive({ phase: event.status, fresh: true });
+      return;
+    }
+
+    if ("attempt" in event) {
+      this.onLive({ phase: "retrying", detail: `attempt ${event.attempt}` });
+      return;
+    }
+
     if ("message" in event) {
       const parent = event.parent_tool_use_id ?? undefined;
       const toolResult = "tool_use_result" in event ? event.tool_use_result : undefined;
@@ -235,7 +261,7 @@ export class ClaudeStreamParser {
     }
 
     if ("event" in event) {
-      if (!event.parent_tool_use_id) this.countMessage(event.event.usage);
+      if (!event.parent_tool_use_id) this.handleStream(event.event);
       return;
     }
 
@@ -245,6 +271,31 @@ export class ClaudeStreamParser {
       this.currentTurn = noUsage;
       this.reportUsage(this.finishedTurns);
     }
+  }
+
+  private handleStream(event: StreamEvent): void {
+    if (event.type === "message_delta") this.countMessage(event.usage);
+    else if (event.type === "content_block_start") this.startBlock(event.content_block.type, event.content_block.name);
+    else if (event.type === "content_block_stop") this.finishThinking();
+    else if (event.delta.type === "text_delta" && event.delta.text) this.onLive({ phase: "writing", delta: event.delta.text });
+  }
+
+  private startBlock(type: string, name: string | undefined): void {
+    if (type === "text") {
+      this.onLive({ phase: "writing", fresh: true });
+    } else if (type === "tool_use") {
+      this.onLive({ phase: "tool", detail: describeToolName(name ?? "tool"), fresh: true });
+    } else if (thinkingBlocks.has(type)) {
+      this.thinkingSince = this.now();
+      this.onLive({ phase: "thinking", fresh: true });
+    }
+  }
+
+  private finishThinking(): void {
+    if (this.thinkingSince === null) return;
+    const seconds = Math.round((this.now() - this.thinkingSince) / 1000);
+    this.thinkingSince = null;
+    if (seconds >= 1) this.onEvent({ kind: "thinking", text: `Thought for ${seconds}s` });
   }
 
   private countMessage(usage: unknown): void {

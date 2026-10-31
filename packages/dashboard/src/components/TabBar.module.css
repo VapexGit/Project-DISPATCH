@@ -25,6 +25,8 @@
   color: var(--ink-dim);
   cursor: pointer;
   user-select: none;
+  transition: color var(--fast) var(--ease-soft), background-color var(--fast) var(--ease-soft), border-top-color var(--medium) var(--ease-soft);
+  animation: rise var(--medium) var(--ease-out) backwards;
 }
 
 .tab:hover {
@@ -72,6 +74,7 @@
   font-size: 1rem;
   line-height: 1;
   opacity: 0;
+  transition: opacity var(--fast) var(--ease-soft), background-color var(--fast) var(--ease-soft), color var(--fast) var(--ease-soft);
 }
 
 .tab:hover .close,

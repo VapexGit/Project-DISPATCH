@@ -280,6 +280,34 @@ describe("REST API", () => {
     expect(ids).toEqual([...recorded, ...coordinator.tasks.eventsFor(followUp.id)].map((event) => event.id));
   });
 
+  it("streams live activity, starting with what is already happening", async () => {
+    const { live } = coordinator;
+    live.update("task-1", { phase: "writing", delta: "Hel", fresh: true });
+    const controller = new AbortController();
+    const response = await fetch(`${baseUrl}/api/events/stream?after=999999`, { signal: controller.signal });
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let received = "";
+    const nextChunk = async (): Promise<void> => {
+      received += (await reader.read()).value ?? "";
+    };
+    await nextChunk();
+    expect(received).toContain(`event: live\ndata: ${JSON.stringify({ taskId: "task-1", phase: "writing", detail: null, delta: "Hel", fresh: true })}`);
+    received = "";
+    live.clear("task-1");
+    await nextChunk();
+    expect(received).toContain('"phase":null');
+    controller.abort();
+  });
+
+  it("refuses pages from other sites", async () => {
+    const response = await fetch(`${baseUrl}/api/tasks`, {
+      method: "POST",
+      headers: { "content-type": "text/plain", origin: "https://evil.example" },
+      body: JSON.stringify({ agent: "claude", prompt: "hello" }),
+    });
+    expect(response.status).toBe(403);
+  });
+
   it("serves generated images and nothing outside their folder", async () => {
     const image = await fetch(`${baseUrl}/api/image?path=${encodeURIComponent(join(imagesDir, "thread", "picture.png"))}`);
     expect(image.headers.get("content-type")).toBe("image/png");

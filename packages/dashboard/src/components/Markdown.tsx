@@ -1,7 +1,19 @@
-import { memo } from "react";
+import { type ComponentProps, memo, useRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CopyButton } from "./CopyButton";
 import styles from "./Markdown.module.css";
+
+function CodeBlock({ children }: ComponentProps<"pre">) {
+  const block = useRef<HTMLPreElement>(null);
+
+  return (
+    <div className={styles.codeBlock}>
+      <pre ref={block}>{children}</pre>
+      <CopyButton className={styles.copy} text={() => block.current?.textContent ?? ""} />
+    </div>
+  );
+}
 
 const components: Components = {
   a: ({ href, children }) => (
@@ -9,6 +21,7 @@ const components: Components = {
       {children}
     </a>
   ),
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
 };
 
 const plugins = [remarkGfm];

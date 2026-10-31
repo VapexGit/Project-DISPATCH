@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { Workspace } from "./Workspace";
 import { useCoordinator, useSettings } from "./hooks";
+import { LiveContext } from "./live";
 import styles from "./App.module.css";
 
 export function App() {
@@ -16,5 +17,9 @@ export function App() {
 
   if (!status.project) return <WelcomeScreen onOpened={onOpened} />;
 
-  return <Workspace key={status.project.path} project={status.project} coordinator={coordinator} settings={settings} />;
+  return (
+    <LiveContext.Provider value={coordinator.live}>
+      <Workspace key={status.project.path} project={status.project} coordinator={coordinator} settings={settings} />
+    </LiveContext.Provider>
+  );
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SpeechSegmenter } from "./speech-segments";
 
-const options = { sampleRate: 10, pauseMs: 1500, leadInMs: 500, maxSegmentSeconds: 5, speechLevel: 0.1 };
+const options = { sampleRate: 10, pauseMs: 1500, softPauseMs: 1500, softPauseAfterSeconds: 5, leadInMs: 500, maxSegmentSeconds: 5, speechLevel: 0.1 };
 
 const speech = () => new Float32Array(10).fill(0.5);
 const silence = () => new Float32Array(10);
@@ -18,6 +18,13 @@ describe("SpeechSegmenter", () => {
     expect(results.slice(0, 6).every((result) => result === null)).toBe(true);
     expect(results[6]?.length).toBe(50);
     expect(segmenter.current()).toBeNull();
+  });
+
+  it("closes a long phrase on a short pause, so long speech keeps settling", () => {
+    const segmenter = new SpeechSegmenter({ ...options, softPauseMs: 500, softPauseAfterSeconds: 3, maxSegmentSeconds: 20 });
+    const early = feed(segmenter, [speech(), silence(), speech()]);
+    expect(early.every((result) => result === null)).toBe(true);
+    expect(segmenter.push(silence())?.length).toBe(40);
   });
 
   it("closes a phrase that runs too long without a pause", () => {

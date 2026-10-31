@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
 import type { Conversation } from "../conversations";
 import { eventLabel, firstLine, isOutput, shortTiming } from "../format";
+import { activityLabel, useLive } from "../live";
 import { runningSubagents } from "../subagents";
 import { StatusIcon } from "./StatusIcon";
 import styles from "./Sidebar.module.css";
@@ -25,6 +26,12 @@ interface AgentsViewProps {
 
 function currentAction(events: readonly TaskEvent[]): TaskEvent | undefined {
   return events.findLast((event) => event.kind !== "status" && !isOutput(event));
+}
+
+function CurrentAction({ taskId, action }: { readonly taskId: string; readonly action: TaskEvent | undefined }) {
+  const live = useLive(taskId);
+  if (live && live.phase !== "tool") return <div className={styles.action}>✻ {activityLabel(live)}…</div>;
+  return action ? <div className={styles.action}>⏺ {eventLabel(action)}</div> : null;
 }
 
 export function AgentsView(props: AgentsViewProps) {
@@ -103,7 +110,7 @@ export function AgentsView(props: AgentsViewProps) {
                           ? Waiting for your answer
                         </div>
                       ) : (
-                        action && <div className={styles.action}>⏺ {eventLabel(action)}</div>
+                        current.status === "running" && <CurrentAction taskId={current.id} action={action} />
                       )}
                       {subagents.map(({ event, status, taskId }) => (
                         <button

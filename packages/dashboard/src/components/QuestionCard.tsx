@@ -33,9 +33,13 @@ interface QuestionCardProps {
   readonly running: boolean;
 }
 
+function startingDraft(question: Question): Draft {
+  return question.options.length === 0 ? { ...emptyDraft, writing: true } : emptyDraft;
+}
+
 export function QuestionCard({ event, replies, running }: QuestionCardProps) {
   const questions = questionsOf(event);
-  const [drafts, setDrafts] = useState<Draft[]>(() => questions.map(() => emptyDraft));
+  const [drafts, setDrafts] = useState<Draft[]>(() => questions.map(startingDraft));
   const [sent, setSent] = useState<Answers | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,6 +80,15 @@ export function QuestionCard({ event, replies, running }: QuestionCardProps) {
             </legend>
             {answer ? (
               <div className={styles.answer}>{answer.join(", ")}</div>
+            ) : question.options.length === 0 ? (
+              <input
+                className={styles.own}
+                autoFocus
+                placeholder="Write your answer"
+                value={draft.own}
+                onChange={(change) => update(index, (current) => ({ ...current, own: change.target.value }))}
+                onKeyDown={(key) => key.key === "Enter" && void submit()}
+              />
             ) : (
               <>
                 {question.options.map((option) => (

@@ -16,3 +16,5 @@ export class LockHeldError extends DomainError {}
 export class ConflictError extends DomainError {}
 
 export class AgentRunError extends DomainError {}
+
+export class DesktopError extends DomainError {}

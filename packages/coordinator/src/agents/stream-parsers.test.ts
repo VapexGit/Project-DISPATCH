@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "../domain/event.js";
+import type { LiveUpdate } from "../domain/live.js";
 import type { ImageStore } from "../domain/ports.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
@@ -25,7 +26,64 @@ function user(content: unknown[], parent: string | null = null) {
   return { type: "user", parent_tool_use_id: parent, message: { content } };
 }
 
+function streamEvent(event: unknown, parent: string | null = null) {
+  return { type: "stream_event", parent_tool_use_id: parent, event };
+}
+
 describe("ClaudeStreamParser", () => {
+  it("reports what Claude is doing while it thinks, writes and runs a tool", () => {
+    const { events, onEvent } = collect();
+    const live: LiveUpdate[] = [];
+    let clock = 1000;
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, (update) => live.push(update), undefined, () => clock);
+    const lines = [
+      { type: "system", subtype: "status", status: "requesting", session_id: "s" },
+      streamEvent({ type: "message_start", message: {} }),
+      streamEvent({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }),
+      streamEvent({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "", estimated_tokens: null } }),
+    ];
+    for (const line of lines) parser.push(JSON.stringify(line));
+    clock += 12_400;
+    const rest = [
+      streamEvent({ type: "content_block_stop", index: 0 }),
+      streamEvent({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "t1", name: "mcp__blender__get_objects_summary", input: {} } }),
+      streamEvent({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: "{" } }),
+      streamEvent({ type: "content_block_stop", index: 1 }),
+      { type: "system", subtype: "status", status: "requesting", session_id: "s" },
+      streamEvent({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+      streamEvent({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hel" } }),
+      streamEvent({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "lo" } }),
+      { type: "system", subtype: "status", status: "compacting", session_id: "s" },
+      { type: "system", subtype: "api_retry", attempt: 2, max_retries: 10 },
+    ];
+    for (const line of rest) parser.push(JSON.stringify(line));
+
+    expect(live).toEqual([
+      { phase: "requesting", fresh: true },
+      { phase: "thinking", fresh: true },
+      { phase: "tool", detail: "blender.get_objects_summary", fresh: true },
+      { phase: "requesting", fresh: true },
+      { phase: "writing", fresh: true },
+      { phase: "writing", delta: "Hel" },
+      { phase: "writing", delta: "lo" },
+      { phase: "compacting", fresh: true },
+      { phase: "retrying", detail: "attempt 2" },
+    ]);
+    expect(events).toEqual([{ kind: "thinking", text: "Thought for 12s" }]);
+  });
+
+  it("leaves out thinking under a second, and a subagent's stream", () => {
+    const { events, onEvent } = collect();
+    const live: LiveUpdate[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, (update) => live.push(update), undefined, () => 5);
+    parser.push(JSON.stringify(streamEvent({ type: "content_block_start", content_block: { type: "thinking" } })));
+    parser.push(JSON.stringify(streamEvent({ type: "content_block_stop" })));
+    parser.push(JSON.stringify(streamEvent({ type: "content_block_start", content_block: { type: "text" } }, "agent-1")));
+
+    expect(events).toEqual([]);
+    expect(live).toEqual([{ phase: "thinking", fresh: true }]);
+  });
+
   it("turns stream-json lines into linked events and an outcome", () => {
     const { events, onEvent } = collect();
     const sessions: string[] = [];
@@ -263,7 +321,7 @@ describe("ClaudeStreamParser", () => {
   it("builds a subagent's edit diff from the tool input when the stream sends no patch", () => {
     const { events, onEvent } = collect();
     const files: Record<string, string> = { "C:\\game\\Shop.luau": "local a = 1\r\nlocal price = 20\r\nreturn a\r\n" };
-    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, (path) => files[path] ?? null);
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, () => {}, (path) => files[path] ?? null);
     const edit = { file_path: "C:\\game\\Shop.luau", old_string: "local a = 1\nlocal price = 10", new_string: "local a = 1\nlocal price = 20" };
     const lines = [
       assistant([{ type: "tool_use", id: "e1", name: "Edit", input: edit }], "a1"),
@@ -324,6 +382,21 @@ describe("ClaudeStreamParser", () => {
 });
 
 describe("CodexStreamParser", () => {
+  it("reports thinking between items and the tool while one runs", () => {
+    const live: LiveUpdate[] = [];
+    const parser = new CodexStreamParser(cwd, () => {}, () => {}, (update) => live.push(update));
+    const command = { id: "c1", type: "command_execution", command: "ls" };
+    parser.push(JSON.stringify({ type: "turn.started" }));
+    parser.push(JSON.stringify({ type: "item.started", item: command }));
+    parser.push(JSON.stringify({ type: "item.completed", item: { ...command, aggregated_output: "", exit_code: 0 } }));
+
+    expect(live).toEqual([
+      { phase: "thinking", fresh: true },
+      { phase: "tool", detail: "Shell", fresh: true },
+      { phase: "thinking", fresh: true },
+    ]);
+  });
+
   it("turns exec --json lines into linked events and a final message", () => {
     const { events, onEvent } = collect();
     const sessions: string[] = [];
