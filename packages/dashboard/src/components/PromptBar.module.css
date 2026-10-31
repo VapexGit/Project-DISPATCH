@@ -78,7 +78,8 @@
   color: var(--bg);
 }
 
-.mic {
+.mic,
+.attach {
   display: grid;
   place-items: center;
   padding: 4px 6px;
@@ -87,13 +88,55 @@
   color: var(--ink-faint);
 }
 
-.mic svg {
+.mic svg,
+.attach svg {
   width: 16px;
   height: 16px;
 }
 
-.mic:hover {
+.mic:hover,
+.attach:hover {
   color: var(--lane);
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.attachment {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+}
+
+.attachment img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.attachment button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.attachment button:hover {
+  background: var(--fail);
 }
 
 .mic[data-phase="recording"] {

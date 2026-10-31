@@ -27,13 +27,17 @@ const config = loadConfig(process.env);
 const logger = createLogger("coordinator");
 const database = openDatabase(config.databasePath);
 const images = new FileImageStore(config.imagesDir);
-const agents = new AgentRegistry([new ClaudeAgent(images, config.claudeSettingsPath), new CodexAgent(config.codexHome, images)]);
+const agents = new AgentRegistry([
+  new ClaudeAgent(images, config.claudeSettingsPath, config.toolTimeoutMs),
+  new CodexAgent(config.codexHome, images),
+]);
 const projects = new ProjectService(new SqliteProjectRepository(database));
 const capabilities = new CapabilityService(agents, logger);
 const briefing = (projectDir: string | null): string =>
   buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current() });
 
 const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
+const questions = new QuestionService(taskEvents);
 const tasks = new TaskService(
   new SqliteTaskRepository(database),
   taskEvents,
@@ -43,12 +47,12 @@ const tasks = new TaskService(
   {
     coordinatorUrl: `http://${config.host}:${config.port}`,
     maxDepth: config.maxDepth,
-    taskTimeoutMs: config.taskTimeoutMs,
+    taskIdleMs: config.taskIdleMs,
+    isWaitingForUser: (taskId) => questions.isWaiting(taskId),
   },
   logger,
 );
 const locks = new LockService(new SqliteLockRepository(database));
-const questions = new QuestionService(taskEvents);
 const briefingFor = (caller: Caller): string => briefing(tasks.projectDirFor(caller));
 
 const interrupted = tasks.recoverInterrupted();
@@ -56,7 +60,7 @@ if (interrupted > 0) logger.info("marked interrupted tasks as failed", { count: 
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
-  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, briefing },
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, briefing },
   handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor }, briefingFor),
   serveStatic: createStaticHandler(config.dashboardDir),
   serveImage: createImageHandler([join(config.codexHome, "generated_images"), config.imagesDir]),

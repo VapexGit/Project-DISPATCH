@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
 import type { Conversation } from "../conversations";
 import { eventLabel, firstLine, isOutput, shortTiming } from "../format";
-import { subagentsOf } from "../subagents";
+import { runningSubagents } from "../subagents";
 import { StatusIcon } from "./StatusIcon";
 import styles from "./Sidebar.module.css";
 
@@ -78,7 +78,7 @@ export function AgentsView(props: AgentsViewProps) {
                 own.map((conversation) => {
                   const { current, root, turns } = conversation;
                   const subagents = turns.flatMap((turn) =>
-                    subagentsOf(eventsByTask.get(turn.id) ?? [], turn.status).map((subagent) => ({ ...subagent, taskId: turn.id })),
+                    runningSubagents(eventsByTask.get(turn.id) ?? [], turn.status).map((subagent) => ({ ...subagent, taskId: turn.id })),
                   );
                   const action = current.status === "running" ? currentAction(eventsByTask.get(current.id) ?? []) : undefined;
                   const turnIds = new Set(turns.map((turn) => turn.id));

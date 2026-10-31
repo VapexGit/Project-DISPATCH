@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "./api";
-import { subagentEvents, subagentRecords, subagentResult, subagentsOf } from "./subagents";
+import { runningSubagents, subagentEvents, subagentRecords, subagentResult, subagentsOf } from "./subagents";
 
 let nextId = 0;
 
@@ -31,6 +31,16 @@ describe("subagentsOf", () => {
 
   it("marks an unfinished agent failed once its turn has stopped", () => {
     expect(subagentsOf(events, "succeeded").find(({ event }) => event.ref === "a2")?.status).toBe("failed");
+  });
+});
+
+describe("runningSubagents", () => {
+  it("drops agents that finished or failed", () => {
+    expect(runningSubagents(events, "running").map(({ event }) => event.ref)).toEqual(["a2"]);
+  });
+
+  it("drops everything once the turn has stopped", () => {
+    expect(runningSubagents(events, "succeeded")).toEqual([]);
   });
 });
 

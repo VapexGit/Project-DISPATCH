@@ -1,9 +1,10 @@
-import { type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type ModelChoice, defaultModelChoice } from "../api";
+import { type Attachment, attachableTypes, attachmentUrl, isAttachable, maxAttachments, readAttachment } from "../attachments";
 import { lookFor } from "../cli";
 import { type DictationState, useDictation } from "../dictation";
 import type { Transcriber } from "../transcriber";
-import { MicIcon } from "./icons";
+import { ImageIcon, MicIcon } from "./icons";
 import { ModelPicker, type ModelSettings } from "./ModelPicker";
 import styles from "./PromptBar.module.css";
 
@@ -16,7 +17,7 @@ interface PromptBarProps {
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
   readonly onStop?: (() => void) | undefined;
-  readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice) => Promise<void>;
+  readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) => Promise<void>;
 }
 
 const minRows = 3;
@@ -38,9 +39,11 @@ export function PromptBar(props: PromptBarProps) {
   const [agent, setAgent] = useState(defaultAgent);
   const choice = models.choices[agent] ?? defaultModelChoice;
   const [prompt, setPrompt] = useState("");
+  const [attachments, setAttachments] = useState<readonly Attachment[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
 
   const dictationBase = useRef("");
 
@@ -86,14 +89,43 @@ export function PromptBar(props: PromptBarProps) {
     if (!(event.target instanceof Element && event.target.closest("button"))) input.current?.focus();
   };
 
+  const attach = async (files: readonly File[]): Promise<void> => {
+    const images = files.filter(isAttachable);
+    const room = maxAttachments - attachments.length;
+    if (images.length < files.length) setError("Only PNG, JPEG and WebP images can be attached");
+    else if (images.length > room) setError(`A message can carry up to ${maxAttachments} images`);
+    else setError(null);
+    try {
+      const read = await Promise.all(images.slice(0, room).map(readAttachment));
+      setAttachments((current) => [...current, ...read].slice(0, maxAttachments));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+    const files = [...event.clipboardData.files];
+    if (files.length === 0 || event.clipboardData.getData("text/plain")) return;
+    event.preventDefault();
+    void attach(files);
+  };
+
+  const onFilesPicked = (event: ChangeEvent<HTMLInputElement>): void => {
+    void attach([...(event.target.files ?? [])]);
+    event.target.value = "";
+  };
+
+  const ready = prompt.trim().length > 0 || attachments.length > 0;
+
   const send = async (): Promise<void> => {
     const text = prompt.trim();
-    if (!text || sending || dictating) return;
+    if (!ready || sending || dictating) return;
     setSending(true);
     setError(null);
     try {
-      await onSubmit(agent, text, choice);
+      await onSubmit(agent, text, choice, attachments);
       setPrompt("");
+      setAttachments([]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -119,6 +151,23 @@ export function PromptBar(props: PromptBarProps) {
 
   return (
     <form className={styles.bar} data-agent={agent} data-look={look.id} onSubmit={submit}>
+      {attachments.length > 0 && (
+        <div className={styles.attachments}>
+          {attachments.map((attachment, index) => (
+            <div key={index} className={styles.attachment}>
+              <img src={attachmentUrl(attachment)} alt={`Attachment ${index + 1}`} />
+              <button
+                type="button"
+                aria-label={`Remove attachment ${index + 1}`}
+                title="Remove"
+                onClick={() => setAttachments((current) => current.filter((_, position) => position !== index))}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className={styles.box} onClick={focusInput}>
         <span className={styles.caret}>{look.caret}</span>
         <textarea
@@ -129,9 +178,20 @@ export function PromptBar(props: PromptBarProps) {
           readOnly={dictating}
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           placeholder={placeholder ?? `Give ${agent} a task. It starts with no context, so name the files and what done looks like.`}
           aria-label="Prompt"
         />
+        <input ref={filePicker} type="file" accept={attachableTypes.join(",")} multiple hidden onChange={onFilesPicked} />
+        <button
+          type="button"
+          className={styles.attach}
+          onClick={() => filePicker.current?.click()}
+          aria-label="Attach images"
+          title="Attach images, or paste one into the prompt"
+        >
+          <ImageIcon />
+        </button>
         <button
           type="button"
           className={styles.mic}
@@ -149,7 +209,7 @@ export function PromptBar(props: PromptBarProps) {
             Stop
           </button>
         )}
-        <button type="submit" className={styles.send} disabled={sending || dictating || !prompt.trim()}>
+        <button type="submit" className={styles.send} disabled={sending || dictating || !ready}>
           {sending ? "…" : "Send"}
         </button>
       </div>

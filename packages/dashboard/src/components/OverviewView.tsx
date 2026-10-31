@@ -1,4 +1,5 @@
 import type { ModelChoice, Task, TaskEvent } from "../api";
+import type { Attachment } from "../attachments";
 import { firstLine, isOutput, timing } from "../format";
 import type { Transcriber } from "../transcriber";
 import { EventLine } from "./EventLine";
@@ -21,7 +22,7 @@ interface OverviewViewProps {
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
   readonly onOpenTask: (taskId: string) => void;
-  readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice) => Promise<void>;
+  readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) => Promise<void>;
 }
 
 export function OverviewView(props: OverviewViewProps) {

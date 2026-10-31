@@ -5,7 +5,8 @@ import type { Caller } from "../domain/caller.js";
 import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
 import { learnModels } from "../domain/models.js";
 import { answersSchema } from "../domain/question.js";
-import { modelSettingSchema } from "../domain/task.js";
+import type { ImageStore } from "../domain/ports.js";
+import { type PromptImages, modelSettingSchema, promptImagesSchema } from "../domain/task.js";
 import type { CapabilityService } from "../services/capability-service.js";
 import type { EventFeed } from "../services/event-feed.js";
 import type { LockService } from "../services/lock-service.js";
@@ -22,6 +23,7 @@ export interface ApiDependencies {
   readonly locks: LockService;
   readonly questions: QuestionService;
   readonly feed: EventFeed;
+  readonly images: ImageStore;
   readonly briefing: (projectDir: string | null) => string;
 }
 
@@ -34,6 +36,7 @@ const saveFileBody = z.object({
 
 const userCaller: Caller = { agent: "user", taskId: null };
 const maxBodyBytes = 1_000_000;
+const maxPromptBodyBytes = 100_000_000;
 const taskListLimit = 100;
 const recentProjectLimit = 8;
 const eventPageLimit = 500;
@@ -41,13 +44,15 @@ const modelRunLimit = 500;
 const taskPath = /^\/tasks\/([^/]+)(\/events|\/cancel)?$/;
 const afterSchema = z.coerce.number().int().min(0);
 const pathBody = z.object({ path: z.string().min(1) });
+const imageOnlyPrompt = "[Image]";
+const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]) };
 
-async function readJson(request: IncomingMessage): Promise<unknown> {
+async function readJson(request: IncomingMessage, maxBytes = maxBodyBytes): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > maxBodyBytes) throw new InvalidRequestError("Request body is too large");
+    if (size > maxBytes) throw new InvalidRequestError("Request body is too large");
     chunks.push(chunk);
   }
   try {
@@ -61,6 +66,16 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success) throw new InvalidRequestError(z.prettifyError(result.error));
   return result.data;
+}
+
+function promptText({ prompt, images }: { readonly prompt: string; readonly images: PromptImages }): string {
+  if (prompt) return prompt;
+  if (images.length === 0) throw new InvalidRequestError("A message needs text or an image");
+  return imageOnlyPrompt;
+}
+
+function saveImages(images: PromptImages, deps: ApiDependencies): string[] {
+  return images.flatMap((image) => deps.images.save(image.data, image.mediaType) ?? []);
 }
 
 type Route = (request: IncomingMessage, url: URL, deps: ApiDependencies) => Promise<unknown> | unknown;
@@ -119,13 +134,13 @@ const routes: Readonly<Record<string, Route>> = {
     const body = parse(
       z.object({
         agent: z.enum(deps.agents.ids()),
-        prompt: z.string().trim().min(1),
+        ...promptFields,
         model: modelSettingSchema.default(null),
         effort: modelSettingSchema.default(null),
       }),
-      await readJson(request),
+      await readJson(request, maxPromptBodyBytes),
     );
-    return deps.tasks.delegate(userCaller, body.agent, body.prompt, { model: body.model, effort: body.effort });
+    return deps.tasks.delegate(userCaller, body.agent, promptText(body), { model: body.model, effort: body.effort }, saveImages(body.images, deps));
   },
 };
 
@@ -143,10 +158,10 @@ async function followUpRoute(request: IncomingMessage, path: string, deps: ApiDe
   const taskId = /^\/tasks\/([^/]+)\/follow-up$/.exec(path)?.[1];
   if (request.method !== "POST" || !taskId) return undefined;
   const body = parse(
-    z.object({ prompt: z.string().trim().min(1), model: modelSettingSchema.optional(), effort: modelSettingSchema.optional() }),
-    await readJson(request),
+    z.object({ ...promptFields, model: modelSettingSchema.optional(), effort: modelSettingSchema.optional() }),
+    await readJson(request, maxPromptBodyBytes),
   );
-  return deps.tasks.followUp(decodeURIComponent(taskId), body.prompt, { model: body.model, effort: body.effort });
+  return deps.tasks.followUp(decodeURIComponent(taskId), promptText(body), { model: body.model, effort: body.effort }, saveImages(body.images, deps));
 }
 
 async function answerRoute(request: IncomingMessage, path: string, deps: ApiDependencies): Promise<unknown> {

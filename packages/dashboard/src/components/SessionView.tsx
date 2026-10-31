@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { type AgentModels, type ModelChoice, type Task, type TaskEvent, api } from "../api";
+import type { Attachment } from "../attachments";
 import { type BannerInfo, lookFor } from "../cli";
 import type { Conversation } from "../conversations";
 import { displayName, shortId, timing, tokenCount } from "../format";
@@ -114,8 +115,8 @@ export function SessionView(props: SessionViewProps) {
     });
   };
 
-  const reply = async (_agent: string, prompt: string, choice: ModelChoice): Promise<void> => {
-    await api.followUp(latest.id, prompt, choice);
+  const reply = async (_agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]): Promise<void> => {
+    await api.followUp(latest.id, prompt, choice, images);
     onReplied();
   };
 

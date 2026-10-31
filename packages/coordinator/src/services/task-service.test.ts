@@ -201,11 +201,15 @@ describe("TaskService", () => {
 
   it("hands a reply to a running turn that is listening, and queues it when the turn isn't", async () => {
     const heard: string[] = [];
+    const heardImages: (readonly string[])[] = [];
     let finish = (_result: string): void => {};
     const claudeAgent = new FakeAgent("claude", (request) => {
       request.onSession("claude-session");
       if (request.resumeSessionId) return Promise.resolve("next turn");
-      request.inbox.listen((text) => heard.push(text));
+      request.inbox.listen((text, images) => {
+        heard.push(text);
+        heardImages.push(images);
+      });
       return new Promise((resolve) => (finish = resolve));
     });
     const { tasks } = await createCoordinator([claudeAgent, new FakeAgent("codex")]);
@@ -216,9 +220,16 @@ describe("TaskService", () => {
     expect(heard).toEqual(["also add a sell button"]);
     expect(tasks.eventsFor(running.id).at(-1)).toMatchObject({ kind: "prompt", text: "also add a sell button" });
 
+    expect(tasks.followUp(running.id, "and match this", {}, ["C:\\images\\shop.png"]).id).toBe(running.id);
+    expect(heardImages).toEqual([[], ["C:\\images\\shop.png"]]);
+    expect(tasks.eventsFor(running.id).slice(-2).map(({ kind, text }) => [kind, text])).toEqual([
+      ["prompt", "and match this"],
+      ["picture", "C:\\images\\shop.png"],
+    ]);
+
     const queued = tasks.followUp(running.id, "switch model", { model: "opus" });
     expect(queued.id).not.toBe(running.id);
-    expect(heard).toHaveLength(1);
+    expect(heard).toHaveLength(2);
 
     finish("shop built");
     await tasks.drain();
@@ -253,6 +264,50 @@ describe("TaskService", () => {
     expect(tasks.get(running.id)).toMatchObject({ status: "failed", error: "Cancelled by the user" });
     expect(tasks.get(queued.id)).toMatchObject({ status: "failed", error: "Cancelled by the user" });
     expect(() => tasks.cancel(running.id)).toThrow(InvalidRequestError);
+  });
+
+  it("stops a run that goes silent for the idle limit and says why", async () => {
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", untilAborted)], { taskIdleMs: 60 });
+
+    const queued = tasks.delegate(claude, "codex", "work");
+    await tasks.drain();
+
+    expect(tasks.get(queued.id)).toMatchObject({ status: "failed", error: "Stopped after 0.001 min with no activity" });
+  });
+
+  it("lets a run go past the idle limit while it keeps working", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      for (let step = 0; step < 8; step++) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        request.signal.throwIfAborted();
+        request.onEvent({ kind: "tool", text: `step ${step}` });
+      }
+      return "finished";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex], { taskIdleMs: 100 });
+
+    const queued = tasks.delegate(claude, "codex", "work");
+    await tasks.drain();
+
+    expect(tasks.get(queued.id)).toMatchObject({ status: "succeeded", result: "finished" });
+  });
+
+  it("keeps a silent run alive while it waits for the user's answer", async () => {
+    const question = { question: "Which?", options: [{ label: "A" }, { label: "B" }], multiSelect: false };
+    const codex = new FakeAgent("codex", async (request) => {
+      const taskId = new URL(request.coordinatorUrl).searchParams.get("task");
+      const [answered] = await coordinator.questions.ask({ agent: "codex", taskId }, [question], request.signal);
+      return answered?.answer.join() ?? "";
+    });
+    const coordinator = await createCoordinator([new FakeAgent("claude"), codex], { taskIdleMs: 60 });
+
+    const queued = coordinator.tasks.delegate(claude, "codex", "work");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const asked = coordinator.feed.forTask(queued.id).find((event) => event.kind === "question");
+    coordinator.questions.answer(asked?.ref ?? "", [["B"]]);
+    await coordinator.tasks.drain();
+
+    expect(coordinator.tasks.get(queued.id)).toMatchObject({ status: "succeeded", result: "B" });
   });
 
   it("fails running tasks and resumes queued ones after a restart", async () => {

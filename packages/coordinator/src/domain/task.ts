@@ -29,6 +29,14 @@ export const tokenUsageSchema = z.object({
 
 export type TokenUsage = z.infer<typeof tokenUsageSchema>;
 
+const maxPromptImages = 10;
+
+export const promptImagesSchema = z
+  .array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: z.base64().min(1) }))
+  .max(maxPromptImages);
+
+export type PromptImages = z.infer<typeof promptImagesSchema>;
+
 export const taskSchema = z.object({
   id: z.string(),
   agent: z.string(),
@@ -43,6 +51,7 @@ export const taskSchema = z.object({
   ranModel: z.string().nullable(),
   ranEffort: z.string().nullable(),
   usage: tokenUsageSchema.nullable(),
+  images: z.array(z.string()),
   depth: z.number().int().positive(),
   status: taskStatusSchema,
   result: z.string().nullable(),

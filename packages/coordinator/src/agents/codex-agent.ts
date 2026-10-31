@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
@@ -9,6 +9,7 @@ import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser } from "./codex-stream.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
 import { RolloutFollower } from "./rollout-follower.js";
+import { withTempDir } from "./temp-dir.js";
 
 const statusWord = /\b(enabled|disabled)\b/;
 const questionWaitSeconds = 86_400;
@@ -71,7 +72,20 @@ export class CodexAgent implements AgentAdapter {
     return id;
   }
 
-  async run(request: AgentRunRequest): Promise<string> {
+  run(request: AgentRunRequest): Promise<string> {
+    return withTempDir("coordinator-codex-", async (dir) => {
+      const imageFlags = await Promise.all(
+        request.images.map(async (image) => {
+          const copy = join(dir, basename(image));
+          await copyFile(image, copy);
+          return `--image=${copy}`;
+        }),
+      );
+      return this.runWith(request, imageFlags);
+    });
+  }
+
+  private async runWith(request: AgentRunRequest, imageFlags: readonly string[]): Promise<string> {
     const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo, request.onUsage);
     const followers: RolloutFollower[] = [];
     const parser = new CodexStreamParser(request.cwd, request.onEvent, (sessionId) => {
@@ -107,6 +121,7 @@ export class CodexAgent implements AgentAdapter {
         `mcp_servers.coordinator.tool_timeout_sec=${questionWaitSeconds}`,
         ...model,
         ...effort,
+        ...imageFlags,
         ...session,
         "-",
       ],

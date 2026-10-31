@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { type ModelChoice, type Project, type Task, type TaskEvent, api } from "./api";
+import type { Attachment } from "./attachments";
 import { ActivityBar, type SidebarView } from "./components/ActivityBar";
 import { ActivityFeed } from "./components/ActivityFeed";
 import { AgentsView } from "./components/AgentsView";
@@ -165,8 +166,8 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const openFile = useCallback((path: string) => open({ kind: "file", path }), [open]);
 
   const dispatchTask = useCallback(
-    async (agent: string, prompt: string, choice: ModelChoice) => {
-      const task = await api.createTask(agent, prompt, choice);
+    async (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) => {
+      const task = await api.createTask(agent, prompt, choice, images);
       open({ kind: "session", conversationId: task.id });
       void refresh();
     },

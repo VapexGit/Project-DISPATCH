@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { planDelegation } from "../domain/delegation.js";
-import { InvalidRequestError, NotFoundError } from "../domain/errors.js";
+import { AgentRunError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
 import { type AgentEvent, type TaskEvent, toNewTaskEvent } from "../domain/event.js";
 import type {
   BriefingSource,
@@ -23,15 +23,21 @@ import {
   failTask,
   startTask,
 } from "../domain/task.js";
+import { StallTimer } from "./stall-timer.js";
 import { TaskInbox } from "./task-inbox.js";
 
 export interface TaskServiceOptions {
   readonly coordinatorUrl: string;
   readonly maxDepth: number;
-  readonly taskTimeoutMs: number;
+  readonly taskIdleMs: number;
+  readonly isWaitingForUser: (taskId: string) => boolean;
 }
 
 const cancelledMessage = "Cancelled by the user";
+
+function idleMessage(idleMs: number): string {
+  return `Stopped after ${idleMs / 60_000} min with no activity`;
+}
 
 export class TaskService {
   private readonly running = new Map<string, Promise<void>>();
@@ -61,7 +67,7 @@ export class TaskService {
     return (caller.taskId ? this.get(caller.taskId).projectDir : null) ?? this.project.currentPath();
   }
 
-  delegate(caller: Caller, target: string, prompt: string, choice: ModelChoice = defaultModelChoice): Task {
+  delegate(caller: Caller, target: string, prompt: string, choice: ModelChoice = defaultModelChoice, images: readonly string[] = []): Task {
     this.agents.get(target);
     const lineage = this.lineageOf(caller);
     const plan = planDelegation(caller, target, lineage, this.options.maxDepth);
@@ -82,6 +88,7 @@ export class TaskService {
       ranModel: null,
       ranEffort: null,
       usage: null,
+      images: [...images],
       depth: plan.depth,
       status: "queued",
       result: null,
@@ -92,11 +99,11 @@ export class TaskService {
     });
   }
 
-  followUp(previousId: string, prompt: string, choice: ModelChoiceChange = {}): Task {
+  followUp(previousId: string, prompt: string, choice: ModelChoiceChange = {}, images: readonly string[] = []): Task {
     const previous = this.get(previousId);
     const next = this.tasks.continuationOf(previousId);
     if (next) throw new InvalidRequestError(`Reply to the latest turn of this conversation (${next.id})`);
-    if (this.sendToRunningTurn(previous, prompt, choice)) return previous;
+    if (this.sendToRunningTurn(previous, prompt, choice, images)) return previous;
 
     return this.enqueue({
       ...previous,
@@ -105,6 +112,7 @@ export class TaskService {
       ranModel: null,
       ranEffort: null,
       usage: null,
+      images: [...images],
       id: randomUUID(),
       prompt,
       requestedBy: "user",
@@ -119,17 +127,19 @@ export class TaskService {
     });
   }
 
-  private sendToRunningTurn(task: Task, prompt: string, choice: ModelChoiceChange): boolean {
+  private sendToRunningTurn(task: Task, prompt: string, choice: ModelChoiceChange, images: readonly string[]): boolean {
     const sameModel = (choice.model ?? task.model) === task.model && (choice.effort ?? task.effort) === task.effort;
     if (task.status !== "running" || !sameModel) return false;
-    if (!this.inboxes.get(task.id)?.deliver(prompt)) return false;
+    if (!this.inboxes.get(task.id)?.deliver(prompt, images)) return false;
     this.record(task.id, { kind: "prompt", text: prompt });
+    this.recordImages(task.id, images);
     return true;
   }
 
   private enqueue(task: Task): Task {
     this.tasks.insert(task);
     this.record(task.id, { kind: "status", text: task.continuesId ? "Follow-up queued" : `Queued by ${task.requestedBy}` });
+    this.recordImages(task.id, task.images);
     this.logger.info("task queued", { taskId: task.id, agent: task.agent, requestedBy: task.requestedBy, depth: task.depth });
     this.dispatch();
     return task;
@@ -203,6 +213,10 @@ export class TaskService {
     this.events.append(toNewTaskEvent(taskId, this.now().toISOString(), event));
   }
 
+  private recordImages(taskId: string, images: readonly string[]): void {
+    for (const path of images) this.record(taskId, { kind: "picture", text: path });
+  }
+
   private lineageOf(caller: Caller): Task[] {
     const lineage: Task[] = [];
     for (let id = caller.taskId; id; id = lineage.at(-1)?.parentId ?? null) {
@@ -233,6 +247,11 @@ export class TaskService {
     let task = startTask(queued, this.now());
     const controller = new AbortController();
     const inbox = new TaskInbox();
+    const stall = new StallTimer(
+      this.options.taskIdleMs,
+      () => this.options.isWaitingForUser(task.id),
+      () => controller.abort(new AgentRunError(idleMessage(this.options.taskIdleMs))),
+    );
     this.controllers.set(task.id, controller);
     this.inboxes.set(task.id, inbox);
     this.tasks.save(task);
@@ -244,14 +263,18 @@ export class TaskService {
       const resumeSessionId = this.resumeSessionFor(task);
       const result = await this.agents.get(task.agent).run({
         prompt: resumeSessionId ? task.prompt : delegatedPrompt(task, this.briefing.forProject(task.projectDir)),
+        images: task.images,
         cwd: task.projectDir,
         coordinatorUrl: `${this.options.coordinatorUrl}/mcp/${task.agent}?task=${task.id}`,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(this.options.taskTimeoutMs)]),
+        signal: controller.signal,
         resumeSessionId,
         model: task.model,
         effort: task.effort,
         inbox,
-        onEvent: (event) => this.record(task.id, event),
+        onEvent: (event) => {
+          stall.touch();
+          this.record(task.id, event);
+        },
         onSession: (sessionId) => {
           task = { ...task, sessionId };
           this.tasks.save(task);
@@ -261,6 +284,7 @@ export class TaskService {
           this.tasks.save(task);
         },
         onUsage: (usage) => {
+          stall.touch();
           task = { ...task, usage };
           this.tasks.save(task);
         },
@@ -274,6 +298,7 @@ export class TaskService {
       this.record(task.id, { kind: "status", text: `Failed: ${message}` });
       this.logger.error("task failed", { taskId: task.id, agent: task.agent, error: message });
     } finally {
+      stall.stop();
       inbox.close();
       this.controllers.delete(task.id);
       this.inboxes.delete(task.id);

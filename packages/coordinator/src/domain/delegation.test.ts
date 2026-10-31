@@ -18,6 +18,7 @@ function task(overrides: Partial<Task>): Task {
     ranModel: null,
     ranEffort: null,
     usage: null,
+    images: [],
     depth: 1,
     status: "running",
     result: null,

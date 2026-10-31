@@ -13,6 +13,7 @@ import { ProjectService } from "../services/project-service.js";
 import { QuestionService } from "../services/question-service.js";
 import { TaskService } from "../services/task-service.js";
 import { inMemoryDatabase, openDatabase } from "../store/database.js";
+import { FileImageStore } from "../store/file-image-store.js";
 import { SqliteLockRepository } from "../store/sqlite-lock-repository.js";
 import { SqliteProjectRepository } from "../store/sqlite-project-repository.js";
 import { SqliteTaskEventRepository } from "../store/sqlite-task-event-repository.js";
@@ -59,7 +60,7 @@ export const testProjectDir = process.cwd();
 
 export async function createCoordinator(
   agentList: readonly [AgentAdapter, ...AgentAdapter[]],
-  options: { databasePath?: string; projectDir?: string | null } = {},
+  options: { databasePath?: string; projectDir?: string | null; taskIdleMs?: number } = {},
 ) {
   const database = openDatabase(options.databasePath ?? inMemoryDatabase);
   const agents = new AgentRegistry(agentList);
@@ -68,17 +69,22 @@ export async function createCoordinator(
   const briefing = (projectDir: string | null): string =>
     buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current() });
   const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
+  const questions = new QuestionService(taskEvents);
   const tasks = new TaskService(
     new SqliteTaskRepository(database),
     taskEvents,
     agents,
     projects,
     { forProject: briefing },
-    { coordinatorUrl: "http://coordinator.test", maxDepth: 2, taskTimeoutMs: 5_000 },
+    {
+      coordinatorUrl: "http://coordinator.test",
+      maxDepth: 2,
+      taskIdleMs: options.taskIdleMs ?? 5_000,
+      isWaitingForUser: (taskId) => questions.isWaiting(taskId),
+    },
     silentLogger,
   );
   const locks = new LockService(new SqliteLockRepository(database));
-  const questions = new QuestionService(taskEvents);
   const projectDir = options.projectDir === undefined ? testProjectDir : options.projectDir;
   if (projectDir) await projects.open(projectDir);
   return { database, agents, tasks, locks, questions, feed: taskEvents, projects, capabilities, briefing };
@@ -90,7 +96,7 @@ export function createTestServer(coordinator: Coordinator, dashboardDir: string,
   const { agents, tasks, locks, questions, feed, projects, capabilities, briefing } = coordinator;
   const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
   return createHttpServer({
-    api: { agents, tasks, projects, capabilities, locks, questions, feed, briefing },
+    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), briefing },
     handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor }, briefingFor),
     serveStatic: createStaticHandler(dashboardDir),
     serveImage: createImageHandler([imagesDir]),

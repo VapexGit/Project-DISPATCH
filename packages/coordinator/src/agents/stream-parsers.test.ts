@@ -7,7 +7,10 @@ import { CodexStreamParser, unwrapShell } from "./codex-stream.js";
 
 const cwd = "C:\\game";
 
-const images: ImageStore = { save: (data, mediaType) => (mediaType === "image/gif" ? null : `C:\\images\\${data}.${mediaType}`) };
+const images: ImageStore = {
+  save: (data, mediaType) => (mediaType === "image/gif" ? null : `C:\\images\\${data}.${mediaType}`),
+  read: () => ({ base64: "", mediaType: "image/png" }),
+};
 
 function collect(): { events: AgentEvent[]; onEvent: (event: AgentEvent) => void } {
   const events: AgentEvent[] = [];

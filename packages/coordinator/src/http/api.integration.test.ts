@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -147,6 +147,59 @@ describe("REST API", () => {
     expect(reply.status).toBe(201);
     expect(await reply.json()).toMatchObject({ continuesId: first.id, prompt: "continue", agent: "claude" });
     expect((await post(`/api/tasks/${first.id}/follow-up`, { prompt: "again" })).status).toBe(400);
+    await coordinator.tasks.drain();
+  });
+
+  it("saves a prompt's images, gives them to the agent and shows them in the transcript", async () => {
+    const data = Buffer.from("png bytes").toString("base64");
+    const images = [{ mediaType: "image/png", data }];
+    const created = await post("/api/tasks", { agent: "claude", prompt: "what is this?", images });
+    expect(created.status).toBe(201);
+    const first = (await created.json()) as { id: string; images: string[] };
+    await coordinator.tasks.drain();
+
+    const [path] = first.images;
+    expect(path && readFileSync(path, "utf8")).toBe("png bytes");
+    expect((await fetch(`${baseUrl}/api/image?path=${encodeURIComponent(path ?? "")}`)).status).toBe(200);
+    expect(coordinator.tasks.eventsFor(first.id).filter((event) => event.kind === "picture").map((event) => event.text)).toEqual([path]);
+
+    const reply = (await (await post(`/api/tasks/${first.id}/follow-up`, { prompt: "and this?", images })).json()) as { id: string; images: string[] };
+    expect(reply.images).toHaveLength(1);
+    await coordinator.tasks.drain();
+    const plain = (await (await post(`/api/tasks/${reply.id}/follow-up`, { prompt: "thanks" })).json()) as { images: string[] };
+    expect(plain.images).toEqual([]);
+    await coordinator.tasks.drain();
+  });
+
+  it("takes an image with no text, and rejects a message with neither", async () => {
+    const images = [{ mediaType: "image/png", data: "cG5n" }];
+    const created = await post("/api/tasks", { agent: "claude", images });
+    expect(created.status).toBe(201);
+    const first = (await created.json()) as { id: string; prompt: string; images: string[] };
+    expect(first.prompt).toBe("[Image]");
+    expect(first.images).toHaveLength(1);
+    await coordinator.tasks.drain();
+
+    const reply = await post(`/api/tasks/${first.id}/follow-up`, { prompt: "   ", images });
+    expect(await reply.json()).toMatchObject({ prompt: "[Image]", continuesId: first.id });
+    await coordinator.tasks.drain();
+
+    expect((await post("/api/tasks", { agent: "claude", prompt: "   " })).status).toBe(400);
+    expect((await post("/api/tasks", { agent: "claude" })).status).toBe(400);
+    expect((await post(`/api/tasks/${first.id}/follow-up`, { prompt: "" })).status).toBe(400);
+  });
+
+  it("rejects image types and contents it can't use", async () => {
+    const prompt = { agent: "claude", prompt: "look" };
+    expect((await post("/api/tasks", { ...prompt, images: [{ mediaType: "image/gif", data: "R0lG" }] })).status).toBe(400);
+    expect((await post("/api/tasks", { ...prompt, images: [{ mediaType: "image/png", data: "not base64!" }] })).status).toBe(400);
+    expect((await post("/api/tasks", { ...prompt, images: Array(11).fill({ mediaType: "image/png", data: "cG5n" }) })).status).toBe(400);
+  });
+
+  it("accepts a task carrying a large screenshot", async () => {
+    const data = Buffer.alloc(12_000_000, 7).toString("base64");
+    const response = await post("/api/tasks", { agent: "claude", prompt: "look", images: [{ mediaType: "image/png", data }] });
+    expect(response.status).toBe(201);
     await coordinator.tasks.drain();
   });
 

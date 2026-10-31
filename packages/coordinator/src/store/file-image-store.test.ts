@@ -18,6 +18,7 @@ describe("FileImageStore", () => {
     expect(path && dirname(path)).toBe(join(root, "images"));
     expect(path && extname(path)).toBe(".jpg");
     expect(path && readFileSync(path, "utf8")).toBe("jpeg bytes");
+    expect(path && store.read(path)).toEqual({ base64: Buffer.from("jpeg bytes").toString("base64"), mediaType: "image/jpeg" });
     expect(store.save("R0lG", "image/gif")).toBeNull();
   });
 });

@@ -12,7 +12,8 @@ const environmentSchema = z.object({
   COORDINATOR_DB: z.string().default("data/coordinator.db"),
   COORDINATOR_DASHBOARD_DIR: z.string().default(bundledDashboard),
   COORDINATOR_MAX_DEPTH: z.coerce.number().int().positive().default(2),
-  COORDINATOR_TASK_TIMEOUT_MINUTES: z.coerce.number().positive().default(30),
+  COORDINATOR_TASK_IDLE_MINUTES: z.coerce.number().positive().default(30),
+  COORDINATOR_TOOL_TIMEOUT_MINUTES: z.coerce.number().positive().default(10),
   CODEX_HOME: z.string().min(1).default(join(homedir(), ".codex")),
   CLAUDE_CONFIG_DIR: z.string().min(1).default(join(homedir(), ".claude")),
 });
@@ -25,7 +26,8 @@ export interface Config {
   readonly imagesDir: string;
   readonly dashboardDir: string;
   readonly maxDepth: number;
-  readonly taskTimeoutMs: number;
+  readonly taskIdleMs: number;
+  readonly toolTimeoutMs: number;
   readonly codexHome: string;
   readonly claudeSettingsPath: string;
 }
@@ -42,7 +44,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     imagesDir: join(dirname(resolve(parsed.COORDINATOR_DB)), "images"),
     dashboardDir: resolve(parsed.COORDINATOR_DASHBOARD_DIR),
     maxDepth: parsed.COORDINATOR_MAX_DEPTH,
-    taskTimeoutMs: parsed.COORDINATOR_TASK_TIMEOUT_MINUTES * 60_000,
+    taskIdleMs: parsed.COORDINATOR_TASK_IDLE_MINUTES * 60_000,
+    toolTimeoutMs: parsed.COORDINATOR_TOOL_TIMEOUT_MINUTES * 60_000,
     codexHome: resolve(parsed.CODEX_HOME),
     claudeSettingsPath: join(resolve(parsed.CLAUDE_CONFIG_DIR), "settings.json"),
   };

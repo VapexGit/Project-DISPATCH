@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Writable } from "node:stream";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
-import type { AgentAdapter, AgentRunRequest, ImageStore } from "../domain/ports.js";
+import type { AgentAdapter, AgentRunRequest, ImageStore, StoredImage } from "../domain/ports.js";
 import { collectLines, skillsIn, versionOf } from "./capability-scan.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
@@ -11,9 +11,16 @@ import { runProcess, tail } from "./process.js";
 import { withTempDir } from "./temp-dir.js";
 
 const mcpListLine = /^(.+?): .+ - [^\w]*\s*(.+)$/;
+const questionWaitMs = 86_400_000;
 
-function claudeUserLine(text: string): string {
-  return `${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`;
+export function claudeMcpConfig(coordinatorUrl: string): string {
+  return JSON.stringify({ mcpServers: { coordinator: { type: "http", url: coordinatorUrl, timeout: questionWaitMs } } });
+}
+
+export function claudeUserLine(text: string, images: readonly StoredImage[]): string {
+  const blocks = images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } }));
+  const content = blocks.length > 0 ? [...blocks, { type: "text", text }] : text;
+  return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
 export function parseClaudeMcpList(lines: readonly string[]): McpServerInfo[] {
@@ -30,6 +37,7 @@ export class ClaudeAgent implements AgentAdapter {
   constructor(
     private readonly images: ImageStore,
     private readonly settingsPath: string,
+    private readonly toolTimeoutMs: number,
     private readonly command = "claude",
   ) {}
 
@@ -53,10 +61,7 @@ export class ClaudeAgent implements AgentAdapter {
   run(request: AgentRunRequest): Promise<string> {
     return withTempDir("coordinator-claude-", async (dir) => {
       const mcpConfigPath = join(dir, "mcp.json");
-      await writeFile(
-        mcpConfigPath,
-        JSON.stringify({ mcpServers: { coordinator: { type: "http", url: request.coordinatorUrl } } }),
-      );
+      await writeFile(mcpConfigPath, claudeMcpConfig(request.coordinatorUrl));
 
       const settings = await readFile(this.settingsPath, "utf8").catch(() => null);
       const parser = new ClaudeStreamParser(
@@ -73,6 +78,8 @@ export class ClaudeAgent implements AgentAdapter {
       const model = request.model ? ["--model", request.model] : [];
       const effort = request.effort ? ["--effort", request.effort] : [];
       let input: Writable | null = null;
+      const userLine = (text: string, images: readonly string[]): string =>
+        claudeUserLine(text, images.map((path) => this.images.read(path)));
       const endInput = (): void => {
         request.inbox.close();
         input?.end();
@@ -101,11 +108,11 @@ export class ClaudeAgent implements AgentAdapter {
           cwd: request.cwd,
           stdin: (stream) => {
             input = stream;
-            stream.write(claudeUserLine(request.prompt));
-            request.inbox.listen((text) => input?.write(claudeUserLine(text)));
+            stream.write(userLine(request.prompt, request.images));
+            request.inbox.listen((text, images) => input?.write(userLine(text, images)));
           },
           signal: request.signal,
-          env: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" },
+          env: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0", MCP_TOOL_TIMEOUT: String(this.toolTimeoutMs) },
           onLine: (line) => {
             parser.push(line);
             if (parser.outcome) endInput();

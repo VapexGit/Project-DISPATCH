@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { ImageStore } from "../domain/ports.js";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { extname, join } from "node:path";
+import { NotFoundError } from "../domain/errors.js";
+import type { ImageStore, StoredImage } from "../domain/ports.js";
 
 const extensions: Readonly<Record<string, string>> = {
   "image/png": ".png",
@@ -19,5 +20,11 @@ export class FileImageStore implements ImageStore {
     const path = join(this.directory, `${randomUUID()}${extension}`);
     writeFileSync(path, Buffer.from(base64, "base64"));
     return path;
+  }
+
+  read(path: string): StoredImage {
+    const mediaType = Object.keys(extensions).find((type) => extensions[type] === extname(path));
+    if (!mediaType) throw new NotFoundError(`No image at ${path}`);
+    return { base64: readFileSync(path).toString("base64"), mediaType };
   }
 }

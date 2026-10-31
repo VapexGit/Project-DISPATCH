@@ -50,12 +50,13 @@ export interface TaskEventRepository {
 }
 
 export interface Inbox {
-  listen(onMessage: (text: string) => void): void;
+  listen(onMessage: (text: string, images: readonly string[]) => void): void;
   close(): void;
 }
 
 export interface AgentRunRequest {
   readonly prompt: string;
+  readonly images: readonly string[];
   readonly cwd: string;
   readonly coordinatorUrl: string;
   readonly signal: AbortSignal;
@@ -82,8 +83,14 @@ export interface AgentAdapter {
   modelLabel(id: string): string;
 }
 
+export interface StoredImage {
+  readonly base64: string;
+  readonly mediaType: string;
+}
+
 export interface ImageStore {
   save(base64: string, mediaType: string): string | null;
+  read(path: string): StoredImage;
 }
 
 export interface Logger {
