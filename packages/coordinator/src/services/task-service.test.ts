@@ -241,6 +241,43 @@ describe("TaskService", () => {
     expect(codex.requests[2]?.prompt).toBe("and again");
   });
 
+  it("queues /compact behind a running turn instead of sending it in as a message", async () => {
+    const heard: string[] = [];
+    let finish = (_result: string): void => {};
+    const agent = new FakeAgent("claude", (request) => {
+      request.inbox.listen((text) => heard.push(text));
+      return new Promise((resolve) => (finish = resolve));
+    });
+    const { tasks } = await createCoordinator([agent]);
+    const running = tasks.delegate({ agent: "user", taskId: null }, "claude", "work");
+    await vi.waitFor(() => expect(agent.requests).toHaveLength(1));
+
+    const compact = tasks.followUp(running.id, "/compact");
+
+    expect(compact.id).not.toBe(running.id);
+    expect(heard).toEqual([]);
+    finish("done");
+    await tasks.drain();
+  });
+
+  it("sends /compact on its own, and holds a notice for the turn after it", async () => {
+    const agent = new FakeAgent("claude", async (request) => {
+      request.onSession("session");
+      return "done";
+    });
+    const { tasks } = await createCoordinator([agent]);
+    const first = tasks.delegate({ agent: "user", taskId: null }, "claude", "work");
+    await tasks.drain();
+    tasks.notify(`claude:${first.id}`, "your lock was released");
+
+    const compact = tasks.followUp(first.id, "/compact keep the shop");
+    await tasks.drain();
+    tasks.followUp(compact.id, "carry on");
+    await tasks.drain();
+
+    expect(agent.requests.map((request) => request.prompt).slice(1)).toEqual(["/compact keep the shop", "your lock was released\n\ncarry on"]);
+  });
+
   it("sends a notice to the session's latest turn, not the turn that took the lock", async () => {
     const codex = new FakeAgent("codex", async (request) => {
       request.onSession("thread-1");

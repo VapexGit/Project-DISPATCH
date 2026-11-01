@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "../domain/event.js";
+import type { AgentLimits } from "../domain/limits.js";
 import type { LiveUpdate } from "../domain/live.js";
 import type { ImageStore } from "../domain/ports.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
@@ -35,7 +36,7 @@ describe("ClaudeStreamParser", () => {
     const { events, onEvent } = collect();
     const live: LiveUpdate[] = [];
     let clock = 1000;
-    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, (update) => live.push(update), undefined, () => clock);
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, (update) => live.push(update), undefined, undefined, () => clock);
     const lines = [
       { type: "system", subtype: "status", status: "requesting", session_id: "s" },
       streamEvent({ type: "message_start", message: {} }),
@@ -129,7 +130,7 @@ describe("ClaudeStreamParser", () => {
   it("leaves out thinking under a second, and a subagent's stream", () => {
     const { events, onEvent } = collect();
     const live: LiveUpdate[] = [];
-    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, (update) => live.push(update), undefined, () => 5);
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, (update) => live.push(update), undefined, undefined, () => 5);
     parser.push(JSON.stringify(streamEvent({ type: "content_block_start", content_block: { type: "thinking" } })));
     parser.push(JSON.stringify(streamEvent({ type: "content_block_stop" })));
     parser.push(JSON.stringify(streamEvent({ type: "content_block_start", content_block: { type: "text" } }, "agent-1")));
@@ -376,6 +377,88 @@ describe("ClaudeStreamParser", () => {
     expect(usages.at(-1)).toEqual({ input: 1002, output: 350 });
   });
 
+  it("reports how full the main thread's context is, once Claude Code has said how big the window is", () => {
+    const usages: unknown[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
+    const start = (cacheRead: number, parent: string | null = null) =>
+      streamEvent({ type: "message_start", message: { usage: { input_tokens: 2, cache_read_input_tokens: cacheRead, output_tokens: 5 } } }, parent);
+    const windowSize = {
+      type: "control_response",
+      response: { subtype: "success", request_id: "context-usage", response: { totalTokens: 31273, maxTokens: 1000000, percentage: 3 } },
+    };
+    const lines = [start(100), windowSize, start(400000), start(900000, "agent1"), start(300)];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(usages).toEqual([
+      { input: 102, output: 0 },
+      { input: 400002, output: 0, context: { used: 400002, limit: 1000000 } },
+      { input: 302, output: 0, context: { used: 302, limit: 1000000 } },
+    ]);
+  });
+
+  it("drops the context figure and says so when the conversation is compacted", () => {
+    const { events, onEvent } = collect();
+    const usages: unknown[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, (usage) => usages.push(usage));
+    const lines = [
+      { type: "control_response", response: { subtype: "success", request_id: "context-usage", response: { maxTokens: 1000000 } } },
+      {
+        type: "system",
+        subtype: "compact_boundary",
+        session_id: "s",
+        compact_metadata: { trigger: "manual", pre_tokens: 450000, post_tokens: 7909 },
+      },
+      { type: "result", subtype: "success", is_error: false, result: "", usage: { input_tokens: 0, output_tokens: 0 } },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events).toEqual([{ kind: "status", text: "Compacted the conversation from 450.0k tokens to 7.9k tokens" }]);
+    expect(usages.at(-1)).toEqual({ input: 0, output: 0, context: { used: 7909, limit: 1000000 } });
+  });
+
+  it("ignores a control response that failed", () => {
+    const usages: unknown[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
+    const lines = [
+      { type: "control_response", response: { subtype: "error", request_id: "context-usage", error: "unsupported" } },
+      streamEvent({ type: "message_start", message: { usage: { input_tokens: 2, output_tokens: 5 } } }),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(usages).toEqual([{ input: 2, output: 0 }]);
+  });
+
+  it("reports the account's session and weekly limits from rate_limit_event", () => {
+    const limits: AgentLimits[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, () => {}, () => {}, (latest) => limits.push(latest));
+    const lines = [
+      { type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 1793547600, rateLimitType: "five_hour" } },
+      {
+        type: "rate_limit_event",
+        rate_limit_info: {
+          status: "allowed",
+          unifiedWindows: {
+            five_hour: { utilization: 0.04, resetsAt: 1793547600, status: "allowed" },
+            seven_day: { utilization: 0.66, resetsAt: 1793642400, status: "allowed" },
+          },
+        },
+        session_id: "s",
+      },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(limits).toEqual([
+      {
+        session: { usedPercent: 4, resetsAt: "2026-11-01T15:40:00.000Z" },
+        weekly: { usedPercent: 66, resetsAt: "2026-11-02T18:00:00.000Z" },
+      },
+    ]);
+  });
+
   it("reports each subagent's latest total from task_progress alongside the turn's tokens", () => {
     const usages: unknown[] = [];
     const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
@@ -423,7 +506,7 @@ describe("ClaudeStreamParser", () => {
   it("builds a subagent's edit diff from the tool input when the stream sends no patch", () => {
     const { events, onEvent } = collect();
     const files: Record<string, string> = { "C:\\game\\Shop.luau": "local a = 1\r\nlocal price = 20\r\nreturn a\r\n" };
-    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, () => {}, (path) => files[path] ?? null);
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, () => {}, undefined, (path) => files[path] ?? null);
     const edit = { file_path: "C:\\game\\Shop.luau", old_string: "local a = 1\nlocal price = 10", new_string: "local a = 1\nlocal price = 20" };
     const lines = [
       assistant([{ type: "tool_use", id: "e1", name: "Edit", input: edit }], "a1"),
@@ -613,6 +696,50 @@ describe("CodexRolloutParser", () => {
     expect(usages).toEqual([
       { input: 21703, output: 59 },
       { input: 44387, output: 116 },
+    ]);
+  });
+
+  it("reports the size of the latest response against the model's context window", () => {
+    const usages: unknown[] = [];
+    const parser = new CodexRolloutParser(cwd, since, images, () => {}, () => {}, (usage) => usages.push(usage));
+    const count = (input: number, output: number) => ({
+      timestamp: "2026-10-28T12:09:02.000Z",
+      type: "event_msg",
+      payload: { type: "token_count", info: { last_token_usage: { input_tokens: input, output_tokens: output }, model_context_window: 475000 } },
+    });
+
+    [count(32273, 129), count(40000, 200)].forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(usages).toEqual([
+      { input: 32273, output: 129, context: { used: 32402, limit: 475000 } },
+      { input: 72273, output: 329, context: { used: 40200, limit: 475000 } },
+    ]);
+  });
+
+  it("reports rate limits by window length and skips a limit with no windows", () => {
+    const limits: AgentLimits[] = [];
+    const parser = new CodexRolloutParser(cwd, since, images, () => {}, () => {}, () => {}, (latest) => limits.push(latest));
+    const count = (rateLimits: unknown) => ({
+      timestamp: "2026-10-28T12:09:02.000Z",
+      type: "event_msg",
+      payload: { type: "token_count", info: null, rate_limits: rateLimits },
+    });
+    const lines = [
+      count({
+        limit_id: "codex",
+        primary: { used_percent: 1, window_minutes: 300, resets_at: 1793531246 },
+        secondary: { used_percent: 5, window_minutes: 10080, resets_at: 1793780705 },
+      }),
+      count({ limit_id: "premium", primary: null, secondary: null }),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(limits).toEqual([
+      {
+        session: { usedPercent: 1, resetsAt: new Date(1793531246000).toISOString() },
+        weekly: { usedPercent: 5, resetsAt: new Date(1793780705000).toISOString() },
+      },
     ]);
   });
 

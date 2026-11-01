@@ -1,17 +1,20 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Writable } from "node:stream";
+import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
 import type { AgentAdapter, AgentRunRequest, ImageStore, StoredImage } from "../domain/ports.js";
 import { collectLines, skillsIn, versionOf } from "./capability-scan.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
-import { runProcess, tail } from "./process.js";
+import { parseJsonLine, runProcess, tail } from "./process.js";
 import { withTempDir } from "./temp-dir.js";
 
 const mcpListLine = /^(.+?): .+ - [^\w]*\s*(.+)$/;
 const questionWaitMs = 86_400_000;
+const contextUsageLine = `${JSON.stringify({ type: "control_request", request_id: "context-usage", request: { subtype: "get_context_usage" } })}\n`;
+const usageOutputSchema = z.object({ is_error: z.boolean(), result: z.string() });
 
 export function claudeMcpConfig(coordinatorUrl: string): string {
   return JSON.stringify({ mcpServers: { coordinator: { type: "http", url: coordinatorUrl, timeout: questionWaitMs } } });
@@ -29,6 +32,12 @@ export function parseClaudeMcpList(lines: readonly string[]): McpServerInfo[] {
     .filter((match): match is RegExpExecArray => match !== null)
     .map((match) => ({ name: match[1] ?? "", status: (match[2] ?? "").trim() }))
     .filter((server) => server.name.length > 0);
+}
+
+export function parseClaudeUsage(lines: readonly string[]): string {
+  const parsed = usageOutputSchema.safeParse(parseJsonLine(lines.join("")));
+  if (!parsed.success || parsed.data.is_error) throw new AgentRunError("Claude did not return a usage report");
+  return parsed.data.result;
 }
 
 export class ClaudeAgent implements AgentAdapter {
@@ -58,6 +67,10 @@ export class ClaudeAgent implements AgentAdapter {
     return claudeModelLabel(id);
   }
 
+  async usageReport(signal: AbortSignal): Promise<string> {
+    return parseClaudeUsage(await collectLines(this.command, ["-p", "/usage", "--no-session-persistence", "--output-format", "json"], signal));
+  }
+
   run(request: AgentRunRequest): Promise<string> {
     return withTempDir("coordinator-claude-", async (dir) => {
       const mcpConfigPath = join(dir, "mcp.json");
@@ -74,6 +87,7 @@ export class ClaudeAgent implements AgentAdapter {
         },
         request.onUsage,
         request.onLive,
+        request.onLimits,
       );
       const resume = request.resumeSessionId ? ["--resume", request.resumeSessionId] : [];
       const model = request.model ? ["--model", request.model] : [];
@@ -111,6 +125,7 @@ export class ClaudeAgent implements AgentAdapter {
           stdin: (stream) => {
             input = stream;
             stream.write(userLine(request.prompt, request.images));
+            stream.write(contextUsageLine);
             request.inbox.listen((text, images) => input?.write(userLine(text, images)));
           },
           signal: request.signal,

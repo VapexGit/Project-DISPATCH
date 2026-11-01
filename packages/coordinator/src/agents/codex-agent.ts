@@ -1,10 +1,13 @@
 import { copyFile, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import type { Writable } from "node:stream";
 import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
 import type { AgentAdapter, AgentRunRequest, ImageStore } from "../domain/ports.js";
+import { compactInstructions, isCompactPrompt } from "../domain/task.js";
 import { collectLines, skillsIn, versionOf } from "./capability-scan.js";
+import { CodexCompaction } from "./codex-compaction.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser } from "./codex-stream.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
@@ -72,7 +75,12 @@ export class CodexAgent implements AgentAdapter {
     return id;
   }
 
+  async usageReport(): Promise<null> {
+    return null;
+  }
+
   run(request: AgentRunRequest): Promise<string> {
+    if (request.resumeSessionId && isCompactPrompt(request.prompt)) return this.compact(request, request.resumeSessionId);
     return withTempDir("coordinator-codex-", async (dir) => {
       const imageFlags = await Promise.all(
         request.images.map(async (image) => {
@@ -85,8 +93,35 @@ export class CodexAgent implements AgentAdapter {
     });
   }
 
+  private async compact(request: AgentRunRequest, threadId: string): Promise<string> {
+    request.onSession(threadId);
+    request.onLive({ phase: "compacting", fresh: true });
+    let input: Writable | null = null;
+    const compaction = new CodexCompaction(
+      threadId,
+      (message) => input?.write(`${JSON.stringify(message)}\n`),
+      () => input?.end(),
+      request.onUsage,
+    );
+    const output = await runProcess(this.command, ["app-server"], {
+      cwd: request.cwd,
+      stdin: (stream) => {
+        input = stream;
+        compaction.start();
+      },
+      signal: request.signal,
+      onLine: (line) => compaction.push(line),
+    });
+
+    if (compaction.failure) throw new AgentRunError(`Codex failed to compact: ${compaction.failure}`);
+    if (output.exitCode !== 0) throw new AgentRunError(`Codex exited with code ${output.exitCode}: ${tail(output.stderr)}`);
+    const ignored = compactInstructions(request.prompt) ? " Codex takes no compact instructions, so yours were ignored." : "";
+    request.onEvent({ kind: "status", text: `Compacted the conversation.${ignored}` });
+    return "";
+  }
+
   private async runWith(request: AgentRunRequest, imageFlags: readonly string[]): Promise<string> {
-    const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo, request.onUsage);
+    const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo, request.onUsage, request.onLimits);
     const followers: RolloutFollower[] = [];
     const parser = new CodexStreamParser(request.cwd, request.onEvent, (sessionId) => {
       request.onSession(sessionId);

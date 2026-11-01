@@ -1,12 +1,14 @@
 import { type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type ModelChoice, defaultModelChoice } from "../api";
+import { type AgentLimits, type ModelChoice, defaultModelChoice } from "../api";
 import { type Attachment, attachableTypes, attachmentUrl, isAttachable, maxAttachments, readAttachment } from "../attachments";
 import { lookFor } from "../cli";
 import { type DictationState, useDictation } from "../dictation";
+import { compactPrompt, isUsageCommand, weeklyNotice } from "../limits";
 import { usePromptHistory } from "../prompt-history";
 import type { Transcriber } from "../transcriber";
 import { ImageIcon, MicIcon } from "./icons";
 import { ModelPicker, type ModelSettings } from "./ModelPicker";
+import { UsageDrawer } from "./UsageDrawer";
 import styles from "./PromptBar.module.css";
 
 interface PromptBarProps {
@@ -17,6 +19,8 @@ interface PromptBarProps {
   readonly focusToken?: number;
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
+  readonly limits: Readonly<Record<string, AgentLimits>>;
+  readonly contextNotice?: string | null;
   readonly onStop?: (() => void) | undefined;
   readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) => Promise<void>;
 }
@@ -36,13 +40,14 @@ function dictationHint(state: DictationState): string | null {
 }
 
 export function PromptBar(props: PromptBarProps) {
-  const { agents, defaultAgent, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, onStop, onSubmit } = props;
+  const { agents, defaultAgent, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, limits, contextNotice, onStop, onSubmit } = props;
   const [agent, setAgent] = useState(defaultAgent);
   const choice = models.choices[agent] ?? defaultModelChoice;
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<readonly Attachment[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [usageAgent, setUsageAgent] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const mic = useRef<HTMLButtonElement>(null);
@@ -130,10 +135,21 @@ export function PromptBar(props: PromptBarProps) {
   const send = async (): Promise<void> => {
     const text = prompt.trim();
     if (!ready || sending || dictating) return;
+    if (attachments.length === 0 && isUsageCommand(text)) {
+      history.add(text);
+      setPrompt("");
+      setUsageAgent(agent);
+      return;
+    }
+    const compact = attachments.length === 0 ? compactPrompt(text) : null;
+    if (compact && !fixedAgent) {
+      setError("Open a session to compact it");
+      return;
+    }
     setSending(true);
     setError(null);
     try {
-      await onSubmit(agent, text, choice, attachments);
+      await onSubmit(agent, compact ?? text, choice, attachments);
       if (text) history.add(text);
       setPrompt("");
       setAttachments([]);
@@ -171,6 +187,7 @@ export function PromptBar(props: PromptBarProps) {
 
   const keys = "Enter to send · Shift+Enter for a new line";
   const look = lookFor(agent);
+  const weekly = weeklyNotice(limits[agent], Date.now());
 
   return (
     <form className={styles.bar} data-agent={agent} data-look={look.id} onSubmit={submit}>
@@ -257,12 +274,15 @@ export function PromptBar(props: PromptBarProps) {
         />
         {look.mode && <span className={styles.mode}>{look.mode}</span>}
         <span className={styles.grow} />
+        {contextNotice && <span className={styles.limit}>{contextNotice}</span>}
+        {weekly && <span className={styles.limit} data-tone="warning">{weekly}</span>}
         {notice ? (
           <span className={styles.error}>{notice}</span>
         ) : (
           <span className={styles.hint}>{dictationHint(dictation.state) ?? (onStop ? `Esc to stop · ${keys}` : keys)}</span>
         )}
       </div>
+      {usageAgent && <UsageDrawer agent={usageAgent} onClose={() => setUsageAgent(null)} />}
     </form>
   );
 }

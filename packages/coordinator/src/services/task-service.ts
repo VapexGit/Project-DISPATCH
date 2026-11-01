@@ -7,6 +7,7 @@ import { type AgentEvent, type TaskEvent, toNewTaskEvent } from "../domain/event
 import type {
   BriefingSource,
   Clock,
+  LimitSink,
   LiveSink,
   Logger,
   NoticeDelivery,
@@ -23,6 +24,7 @@ import {
   defaultModelChoice,
   delegatedPrompt,
   failTask,
+  isCompactPrompt,
   startTask,
   withNotices,
 } from "../domain/task.js";
@@ -35,6 +37,7 @@ export interface TaskServiceOptions {
   readonly taskIdleMs: number;
   readonly isWaitingForUser: (taskId: string) => boolean;
   readonly live: LiveSink;
+  readonly limits: LimitSink;
 }
 
 const cancelledMessage = "Cancelled by the user";
@@ -107,7 +110,7 @@ export class TaskService {
     const previous = this.get(previousId);
     const next = this.tasks.continuationOf(previousId);
     if (next) throw new InvalidRequestError(`Reply to the latest turn of this conversation (${next.id})`);
-    if (this.sendToRunningTurn(previous, prompt, choice, images)) return previous;
+    if (!isCompactPrompt(prompt) && this.sendToRunningTurn(previous, prompt, choice, images)) return previous;
 
     return this.enqueue({
       ...previous,
@@ -168,10 +171,14 @@ export class TaskService {
 
   private pendingNotices(task: Task): string[] {
     if (!task.continuesId) return [];
-    return this.events
-      .forTask(task.continuesId)
-      .filter((event) => event.kind === "notice")
-      .map((event) => event.text);
+    const previous = this.get(task.continuesId);
+    const carried = isCompactPrompt(previous.prompt) ? this.pendingNotices(previous) : [];
+    const own = this.events.forTask(previous.id).filter((event) => event.kind === "notice");
+    return [...carried, ...own.map((event) => event.text)];
+  }
+
+  private resumePrompt(task: Task): string {
+    return isCompactPrompt(task.prompt) ? task.prompt : withNotices(task.prompt, this.pendingNotices(task));
   }
 
   private enqueue(task: Task): Task {
@@ -300,7 +307,7 @@ export class TaskService {
       if (!task.projectDir) throw new InvalidRequestError("This task has no project folder");
       const resumeSessionId = this.resumeSessionFor(task);
       const result = await this.agents.get(task.agent).run({
-        prompt: resumeSessionId ? withNotices(task.prompt, this.pendingNotices(task)) : delegatedPrompt(task, this.briefing.forProject(task.projectDir)),
+        prompt: resumeSessionId ? this.resumePrompt(task) : delegatedPrompt(task, this.briefing.forProject(task.projectDir)),
         images: task.images,
         cwd: task.projectDir,
         coordinatorUrl: `${this.options.coordinatorUrl}/mcp/${task.agent}?task=${task.id}`,
@@ -330,6 +337,7 @@ export class TaskService {
           stall.touch();
           this.options.live.update(task.id, update);
         },
+        onLimits: (limits) => this.options.limits.update(task.agent, limits),
       });
       this.tasks.save(completeTask(task, result, this.now()));
       this.record(task.id, { kind: "status", text: "Succeeded" });

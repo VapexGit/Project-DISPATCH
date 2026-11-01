@@ -40,10 +40,16 @@ beforeAll(async () => {
 
   coordinator = await createCoordinator(
     [
-      new FakeAgent("claude", async (request) => {
-        request.onEvent({ kind: "message", text: "on it" });
-        return "claude result";
-      }),
+      new FakeAgent(
+        "claude",
+        async (request) => {
+          request.onEvent({ kind: "message", text: "on it" });
+          request.onLimits({ session: null, weekly: { usedPercent: 92, resetsAt: "2026-11-02T18:00:00.000Z" } });
+          return "claude result";
+        },
+        undefined,
+        "Current week (all models): 92% used",
+      ),
       new FakeAgent("codex", untilAborted),
     ],
     { projectDir },
@@ -77,6 +83,27 @@ describe("REST API", () => {
 
     const feed = (await get("/api/events")) as { taskId: string }[];
     expect(feed.some((event) => event.taskId === task.id)).toBe(true);
+  });
+
+  it("shares the limits an agent's run reported", async () => {
+    await post("/api/tasks", { agent: "claude", prompt: "anything" });
+    await coordinator.tasks.drain();
+
+    expect(await get("/api/status")).toMatchObject({
+      limits: { claude: { session: null, weekly: { usedPercent: 92, resetsAt: "2026-11-02T18:00:00.000Z" } } },
+    });
+  });
+
+  it("returns an agent's own usage report, or the limits it last reported if it has none", async () => {
+    expect(await get("/api/usage?agent=claude")).toEqual({ report: "Current week (all models): 92% used" });
+    expect(await get("/api/usage?agent=codex")).toEqual({ report: "codex hasn't reported its limits since Dispatch started. Run a turn, then try again." });
+
+    coordinator.limits.update("codex", { session: null, weekly: { usedPercent: 5, resetsAt: "2026-11-02T18:00:00.000Z" } });
+
+    const { report } = (await get("/api/usage?agent=codex")) as { report: string };
+    expect(report).toMatch(/^Current week: 5% used · resets /);
+    expect((await fetch(`${baseUrl}/api/usage?agent=gemini`)).status).toBe(404);
+    expect((await fetch(`${baseUrl}/api/usage`)).status).toBe(400);
   });
 
   it("cancels a running task", async () => {

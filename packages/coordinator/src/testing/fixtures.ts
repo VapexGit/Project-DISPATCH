@@ -9,6 +9,7 @@ import { createStaticHandler } from "../http/static.js";
 import { createMcpHandler } from "../mcp/handler.js";
 import { CapabilityService } from "../services/capability-service.js";
 import { EventFeed } from "../services/event-feed.js";
+import { LimitTracker } from "../services/limit-tracker.js";
 import { LiveFeed } from "../services/live-feed.js";
 import { LockService } from "../services/lock-service.js";
 import { ProjectService } from "../services/project-service.js";
@@ -32,6 +33,7 @@ export class FakeAgent implements AgentAdapter {
       mcpServers: [{ name: `${id}-tools`, status: "Connected" }],
       skills: [],
     },
+    private readonly report: string | null = null,
   ) {}
 
   run(request: AgentRunRequest): Promise<string> {
@@ -49,6 +51,10 @@ export class FakeAgent implements AgentAdapter {
 
   modelLabel(id: string): string {
     return id.toUpperCase();
+  }
+
+  async usageReport(): Promise<string | null> {
+    return this.report;
   }
 }
 
@@ -73,6 +79,7 @@ export async function createCoordinator(
   const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
   const questions = new QuestionService(taskEvents);
   const live = new LiveFeed();
+  const limits = new LimitTracker();
   const tasks = new TaskService(
     new SqliteTaskRepository(database),
     taskEvents,
@@ -85,22 +92,23 @@ export async function createCoordinator(
       taskIdleMs: options.taskIdleMs ?? 5_000,
       isWaitingForUser: (taskId) => questions.isWaiting(taskId),
       live,
+      limits,
     },
     silentLogger,
   );
   const locks = new LockService(new SqliteLockRepository(database), tasks);
   const projectDir = options.projectDir === undefined ? testProjectDir : options.projectDir;
   if (projectDir) await projects.open(projectDir);
-  return { database, agents, tasks, locks, questions, feed: taskEvents, live, projects, capabilities, briefing };
+  return { database, agents, tasks, locks, questions, feed: taskEvents, live, limits, projects, capabilities, briefing };
 }
 
 export type Coordinator = Awaited<ReturnType<typeof createCoordinator>>;
 
 export function createTestServer(coordinator: Coordinator, dashboardDir: string, imagesDir = dashboardDir, desktop: DesktopControl | null = null) {
-  const { agents, tasks, locks, questions, feed, live, projects, capabilities, briefing } = coordinator;
+  const { agents, tasks, locks, questions, feed, live, limits, projects, capabilities, briefing } = coordinator;
   const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
   return createHttpServer({
-    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), briefing },
+    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), briefing, limits },
     live,
     localHosts: new Set(["127.0.0.1", "localhost"]),
     handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),

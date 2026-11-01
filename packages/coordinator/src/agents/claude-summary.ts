@@ -32,6 +32,10 @@ function elapsed(ms: number): string {
   return `${Math.floor(whole / 60)}m ${whole % 60}s`;
 }
 
+export function compactSummary(before: number, after: number): string {
+  return `Compacted the conversation from ${tokens(before)} to ${tokens(after)}`;
+}
+
 export function agentDoneSummary(toolUses: number, totalTokens: number, durationMs: number): string {
   return `Done (${count(toolUses, "tool use")} · ${tokens(totalTokens)} · ${elapsed(durationMs)})`;
 }

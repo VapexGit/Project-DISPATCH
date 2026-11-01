@@ -1,10 +1,11 @@
 import { memo, useCallback, useMemo, useState } from "react";
-import { type AgentModels, type ModelChoice, type Task, type TaskEvent, api } from "../api";
+import { type AgentLimits, type AgentModels, type ModelChoice, type Task, type TaskEvent, api } from "../api";
 import type { Attachment } from "../attachments";
 import { type BannerInfo, lookFor } from "../cli";
 import type { Conversation } from "../conversations";
 import { displayName, shortId, timing, tokenCount } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
+import { contextNotice } from "../limits";
 import type { Transcriber } from "../transcriber";
 import { type ModelSettings, defaultEffortOf } from "./ModelPicker";
 import { PromptBar } from "./PromptBar";
@@ -22,6 +23,7 @@ interface SessionViewProps {
   readonly now: number;
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
+  readonly limits: Readonly<Record<string, AgentLimits>>;
   readonly onOpenTask: (taskId: string) => void;
   readonly onReplied: () => void;
 }
@@ -90,7 +92,7 @@ function activePlaceholder(agent: string, status: Task["status"]): string {
 }
 
 export function SessionView(props: SessionViewProps) {
-  const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, onOpenTask, onReplied } = props;
+  const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, limits, onOpenTask, onReplied } = props;
   const { latest, current, root, turns } = conversation;
   const banner = bannerInfo(turns, latest, models.options[root.agent], version);
   const modelLine = [banner.modelLabel, banner.effort && `${banner.effort} effort`].filter(Boolean).join(", ") || "default model";
@@ -178,6 +180,8 @@ export function SessionView(props: SessionViewProps) {
         placeholder={active ? activePlaceholder(root.agent, latest.status) : `Reply to ${root.agent}…`}
         transcriber={transcriber}
         models={models}
+        limits={limits}
+        contextNotice={contextNotice(turns)}
         onStop={stop}
         onSubmit={reply}
       />

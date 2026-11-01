@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
+import { type AgentLimits, type LimitWindow, limitWindow } from "../domain/limits.js";
 import type { ImageStore, RunInfo } from "../domain/ports.js";
 import type { TokenUsage } from "../domain/task.js";
 import { relativeTo } from "./describe.js";
@@ -67,12 +68,19 @@ const turnContextSchema = z.object({
   payload: z.object({ model: z.string(), effort: z.string().nullish() }),
 });
 
+const lastUsageSchema = z.object({ input_tokens: z.number(), output_tokens: z.number() });
+
+const rateWindowSchema = z.object({ used_percent: z.number(), window_minutes: z.number(), resets_at: z.number() });
+
+const rateLimitsSchema = z.object({ primary: rateWindowSchema.nullish(), secondary: rateWindowSchema.nullish() });
+
 const tokenCountSchema = z.object({
   timestamp: z.string(),
   type: z.literal("event_msg"),
   payload: z.object({
     type: z.literal("token_count"),
-    info: z.object({ last_token_usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }) }).nullable(),
+    info: z.object({ last_token_usage: lastUsageSchema, model_context_window: z.number().nullish() }).nullable(),
+    rate_limits: rateLimitsSchema.nullish(),
   }),
 });
 
@@ -81,6 +89,16 @@ const lineSchema = z.union([toolCallSchema, toolOutputSchema, completedSchema, t
 type ImageItem = z.infer<typeof imageItemSchema>;
 type FileChangeItem = z.infer<typeof fileChangeItemSchema>;
 type FileChange = z.infer<typeof fileChangeSchema>;
+type LastUsage = z.infer<typeof lastUsageSchema>;
+type RateLimits = z.infer<typeof rateLimitsSchema>;
+
+const sessionMinutes = 300;
+const weekMinutes = 10_080;
+
+function windowOf(limits: RateLimits, minutes: number): LimitWindow | null {
+  const window = [limits.primary, limits.secondary].find((candidate) => candidate?.window_minutes === minutes);
+  return window ? limitWindow(window.used_percent, window.resets_at) : null;
+}
 
 function describeFailure(failure: unknown): string {
   if (failure === null || failure === undefined) return "Image generation returned no file";
@@ -115,6 +133,7 @@ export class CodexRolloutParser {
     private readonly onEvent: (event: AgentEvent) => void,
     private readonly onRunInfo: (info: RunInfo) => void,
     private readonly onUsage: (usage: TokenUsage) => void = () => {},
+    private readonly onLimits: (limits: AgentLimits) => void = () => {},
   ) {}
 
   push(line: string): void {
@@ -123,7 +142,8 @@ export class CodexRolloutParser {
     if (!parsed.success || Date.parse(parsed.data.timestamp) < this.since.getTime()) return;
     const { payload } = parsed.data;
     if ("info" in payload) {
-      if (payload.info) this.counted(payload.info.last_token_usage);
+      if (payload.rate_limits) this.limited(payload.rate_limits);
+      if (payload.info) this.counted(payload.info.last_token_usage, payload.info.model_context_window);
     } else if ("model" in payload) {
       this.onRunInfo({ model: payload.model, effort: payload.effort ?? null });
     } else if ("output" in payload) {
@@ -134,9 +154,16 @@ export class CodexRolloutParser {
     else this.finished(payload.item);
   }
 
-  private counted(last: { input_tokens: number; output_tokens: number }): void {
-    this.usage = { input: this.usage.input + last.input_tokens, output: this.usage.output + last.output_tokens };
+  private counted(last: LastUsage, contextLimit: number | null | undefined): void {
+    const context = contextLimit ? { context: { used: last.input_tokens + last.output_tokens, limit: contextLimit } } : {};
+    this.usage = { input: this.usage.input + last.input_tokens, output: this.usage.output + last.output_tokens, ...context };
     this.onUsage(this.usage);
+  }
+
+  private limited(limits: RateLimits): void {
+    const session = windowOf(limits, sessionMinutes);
+    const weekly = windowOf(limits, weekMinutes);
+    if (session || weekly) this.onLimits({ session, weekly });
   }
 
   private changed(item: FileChangeItem): void {

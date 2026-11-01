@@ -3,12 +3,14 @@ import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
+import { describeLimits } from "../domain/limits.js";
 import { learnModels } from "../domain/models.js";
 import { answersSchema } from "../domain/question.js";
 import type { ImageStore } from "../domain/ports.js";
 import { type PromptImages, modelSettingSchema, promptImagesSchema } from "../domain/task.js";
 import type { CapabilityService } from "../services/capability-service.js";
 import type { EventFeed } from "../services/event-feed.js";
+import type { LimitTracker } from "../services/limit-tracker.js";
 import type { LockService } from "../services/lock-service.js";
 import type { ProjectService } from "../services/project-service.js";
 import type { QuestionService } from "../services/question-service.js";
@@ -25,6 +27,7 @@ export interface ApiDependencies {
   readonly feed: EventFeed;
   readonly images: ImageStore;
   readonly briefing: (projectDir: string | null) => string;
+  readonly limits: LimitTracker;
 }
 
 const saveFileBody = z.object({
@@ -41,6 +44,7 @@ const taskListLimit = 100;
 const recentProjectLimit = 8;
 const eventPageLimit = 500;
 const modelRunLimit = 500;
+const usageTimeoutMs = 60_000;
 const taskPath = /^\/tasks\/([^/]+)(\/events|\/cancel)?$/;
 const afterSchema = z.coerce.number().int().min(0);
 const pathBody = z.object({ path: z.string().min(1) });
@@ -81,7 +85,12 @@ function saveImages(images: PromptImages, deps: ApiDependencies): string[] {
 type Route = (request: IncomingMessage, url: URL, deps: ApiDependencies) => Promise<unknown> | unknown;
 
 const routes: Readonly<Record<string, Route>> = {
-  "GET /status": (_request, _url, deps) => ({ project: deps.projects.currentProject(), agents: deps.agents.ids() }),
+  "GET /status": (_request, _url, deps) => ({ project: deps.projects.currentProject(), agents: deps.agents.ids(), limits: deps.limits.all() }),
+  "GET /usage": async (_request, url, deps) => {
+    const agent = deps.agents.get(parse(z.string().min(1), url.searchParams.get("agent")));
+    const report = await agent.usageReport(AbortSignal.timeout(usageTimeoutMs));
+    return { report: report ?? describeLimits(agent.id, deps.limits.of(agent.id)) };
+  },
   "GET /projects": (_request, _url, deps) => deps.projects.recent(recentProjectLimit),
   "POST /projects/open": async (request, _url, deps) => deps.projects.open(parse(pathBody, await readJson(request)).path),
   "POST /projects/create": async (request, _url, deps) => {

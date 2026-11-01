@@ -13,6 +13,7 @@ import { createLogger } from "./logger.js";
 import { createMcpHandler } from "./mcp/handler.js";
 import { CapabilityService } from "./services/capability-service.js";
 import { EventFeed } from "./services/event-feed.js";
+import { LimitTracker } from "./services/limit-tracker.js";
 import { LiveFeed } from "./services/live-feed.js";
 import { LockService } from "./services/lock-service.js";
 import { ProjectService } from "./services/project-service.js";
@@ -40,6 +41,7 @@ const briefing = (projectDir: string | null): string =>
 
 const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
 const live = new LiveFeed();
+const limits = new LimitTracker();
 const desktop = config.desktopTools && process.platform === "win32" ? new WindowsDesktop() : null;
 const questions = new QuestionService(taskEvents);
 const tasks = new TaskService(
@@ -54,6 +56,7 @@ const tasks = new TaskService(
     taskIdleMs: config.taskIdleMs,
     isWaitingForUser: (taskId) => questions.isWaiting(taskId),
     live,
+    limits,
   },
   logger,
 );
@@ -65,7 +68,7 @@ if (interrupted > 0) logger.info("marked interrupted tasks as failed", { count: 
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
-  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, briefing },
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, briefing, limits },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
   handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),

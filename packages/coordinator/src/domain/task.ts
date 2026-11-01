@@ -25,6 +25,7 @@ export const tokenUsageSchema = z.object({
   input: z.number().int().min(0),
   output: z.number().int().min(0),
   subagents: z.record(z.string(), z.number().int().min(0)).optional(),
+  context: z.object({ used: z.number().int().min(0), limit: z.number().int().positive() }).optional(),
 });
 
 export type TokenUsage = z.infer<typeof tokenUsageSchema>;
@@ -73,6 +74,14 @@ export function completeTask(task: Task, result: string, now: Date): Task {
 
 export function failTask(task: Task, error: string, now: Date): Task {
   return { ...task, status: "failed", error, finishedAt: now.toISOString() };
+}
+
+export function isCompactPrompt(prompt: string): boolean {
+  return /^\/compact(?:\s|$)/.test(prompt);
+}
+
+export function compactInstructions(prompt: string): string {
+  return prompt.slice("/compact".length).trim();
 }
 
 export function withNotices(prompt: string, notices: readonly string[]): string {

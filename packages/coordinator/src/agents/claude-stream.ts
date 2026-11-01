@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { AgentEvent } from "../domain/event.js";
+import { type AgentLimits, type LimitWindow, limitWindow } from "../domain/limits.js";
 import type { LivePhase, LiveUpdate } from "../domain/live.js";
 import type { TokenUsage } from "../domain/task.js";
 import type { ImageStore } from "../domain/ports.js";
-import { agentDoneSummary, claudeToolSummary } from "./claude-summary.js";
+import { agentDoneSummary, claudeToolSummary, compactSummary } from "./claude-summary.js";
 import { describeToolName, stringField, summarizeInput } from "./describe.js";
 import { hunksToDiff, replacementDiff, wholeFileDiff } from "./diff-text.js";
 import { parseJsonLine } from "./process.js";
@@ -43,6 +44,10 @@ const streamEventSchema = z.union([
 
 type StreamEvent = z.infer<typeof streamEventSchema>;
 
+const unifiedWindowSchema = z.object({ utilization: z.number(), resetsAt: z.number() });
+
+type UnifiedWindow = z.infer<typeof unifiedWindowSchema>;
+
 const lineSchema = z.union([
   z.object({ type: z.literal("system"), subtype: z.literal("init"), session_id: z.string(), model: z.string().optional() }),
   z.object({
@@ -61,6 +66,18 @@ const lineSchema = z.union([
   }),
   z.object({ type: z.literal("system"), subtype: z.literal("status"), status: z.string().nullable() }),
   z.object({ type: z.literal("system"), subtype: z.literal("api_retry"), attempt: z.number() }),
+  z.object({
+    type: z.literal("system"),
+    subtype: z.literal("compact_boundary"),
+    compact_metadata: z.object({ pre_tokens: z.number(), post_tokens: z.number() }),
+  }),
+  z.object({
+    type: z.literal("rate_limit_event"),
+    rate_limit_info: z.object({
+      unifiedWindows: z.object({ five_hour: unifiedWindowSchema.optional(), seven_day: unifiedWindowSchema.optional() }).optional(),
+    }),
+  }),
+  z.object({ type: z.literal("control_response"), response: z.object({ response: z.object({ maxTokens: z.number() }) }) }),
   z.object({
     type: z.enum(["assistant", "user"]),
     parent_tool_use_id: z.string().nullable().optional(),
@@ -136,6 +153,10 @@ function allModelsTokens(modelUsage: unknown, mainThreadUsage: unknown): TokenUs
       }),
     noUsage,
   );
+}
+
+function unifiedWindow(window: UnifiedWindow | undefined): LimitWindow | null {
+  return window ? limitWindow(window.utilization * 100, window.resetsAt) : null;
 }
 
 const imagePartSchema = z.object({
@@ -234,6 +255,8 @@ export class ClaudeStreamParser {
   private openMessage: TokenUsage = noUsage;
   private messageEstimate = 0;
   private subagentEstimate = 0;
+  private contextUsed: number | null = null;
+  private contextLimit: number | null = null;
   private phase: LivePhase = "requesting";
   private thinkingSince: number | null = null;
 
@@ -244,6 +267,7 @@ export class ClaudeStreamParser {
     private readonly onSession: (sessionId: string, model: string | null) => void,
     private readonly onUsage: (usage: TokenUsage) => void = () => {},
     private readonly onLive: (update: LiveUpdate) => void = () => {},
+    private readonly onLimits: (limits: AgentLimits) => void = () => {},
     private readonly readText: ReadText = readTextFile,
     private readonly now: () => number = Date.now,
   ) {}
@@ -288,6 +312,25 @@ export class ClaudeStreamParser {
 
     if ("attempt" in event) {
       this.live({ phase: "retrying", detail: `attempt ${event.attempt}` });
+      return;
+    }
+
+    if ("compact_metadata" in event) {
+      const { pre_tokens, post_tokens } = event.compact_metadata;
+      this.contextUsed = post_tokens;
+      this.onEvent({ kind: "status", text: compactSummary(pre_tokens, post_tokens) });
+      this.reportUsage(this.confirmedUsage());
+      return;
+    }
+
+    if ("rate_limit_info" in event) {
+      const windows = event.rate_limit_info.unifiedWindows;
+      if (windows) this.onLimits({ session: unifiedWindow(windows.five_hour), weekly: unifiedWindow(windows.seven_day) });
+      return;
+    }
+
+    if ("response" in event) {
+      this.contextLimit = event.response.response.maxTokens;
       return;
     }
 
@@ -371,6 +414,7 @@ export class ClaudeStreamParser {
 
   private startMessage(usage: unknown): void {
     this.openMessage = { input: tokensOf(usage).input, output: 0 };
+    this.contextUsed = this.openMessage.input;
     this.messageEstimate = 0;
     this.reportUsage(this.confirmedUsage());
   }
@@ -387,7 +431,9 @@ export class ClaudeStreamParser {
   }
 
   private reportUsage(usage: TokenUsage): void {
-    this.onUsage(this.subagentTokens.size > 0 ? { ...usage, subagents: Object.fromEntries(this.subagentTokens) } : usage);
+    const subagents = this.subagentTokens.size > 0 ? { subagents: Object.fromEntries(this.subagentTokens) } : {};
+    const context = this.contextUsed !== null && this.contextLimit !== null ? { context: { used: this.contextUsed, limit: this.contextLimit } } : {};
+    this.onUsage({ ...usage, ...subagents, ...context });
   }
 
   reportUnfinishedUsage(): void {

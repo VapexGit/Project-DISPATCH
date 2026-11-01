@@ -14,7 +14,14 @@ export const taskSchema = z.object({
   effort: z.string().nullable(),
   ranModel: z.string().nullable(),
   ranEffort: z.string().nullable(),
-  usage: z.object({ input: z.number(), output: z.number(), subagents: z.record(z.string(), z.number()).optional() }).nullable(),
+  usage: z
+    .object({
+      input: z.number(),
+      output: z.number(),
+      subagents: z.record(z.string(), z.number()).optional(),
+      context: z.object({ used: z.number(), limit: z.number() }).optional(),
+    })
+    .nullable(),
   depth: z.number(),
   status: z.enum(["queued", "running", "succeeded", "failed"]),
   result: z.string().nullable(),
@@ -53,9 +60,16 @@ const projectSchema = z.object({
 
 export type Project = z.infer<typeof projectSchema>;
 
+const limitWindowSchema = z.object({ usedPercent: z.number(), resetsAt: z.string() });
+
+const agentLimitsSchema = z.object({ session: limitWindowSchema.nullable(), weekly: limitWindowSchema.nullable() });
+
+export type AgentLimits = z.infer<typeof agentLimitsSchema>;
+
 const statusSchema = z.object({
   project: projectSchema.nullable(),
   agents: z.array(z.string()).min(1),
+  limits: z.record(z.string(), agentLimitsSchema),
 });
 
 const capabilityReportSchema = z.object({
@@ -155,6 +169,7 @@ export const imageUrl = (path: string) => `/api/image?path=${query(path)}`;
 
 export const api = {
   status: () => request("/api/status", statusSchema),
+  usage: (agent: string) => request(`/api/usage?agent=${query(agent)}`, z.object({ report: z.string() })),
   tasks: () => request("/api/tasks", z.array(taskSchema)),
   taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
   subagents: () => request("/api/subagents", z.array(taskEventSchema)),

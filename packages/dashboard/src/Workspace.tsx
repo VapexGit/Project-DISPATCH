@@ -108,6 +108,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   );
 
   const agents = status?.agents ?? ["claude", "codex"];
+  const limits = status?.limits ?? {};
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const conversations = useMemo(() => buildConversations(tasks), [tasks]);
   const events = useMemo(() => allEvents.filter((event) => tasksById.has(event.taskId)), [allEvents, tasksById]);
@@ -290,6 +291,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
           now={now}
           transcriber={transcriber}
           models={models}
+          limits={limits}
           onOpenTask={openTask}
           onReplied={() => void refresh()}
         />
@@ -307,6 +309,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
         focusToken={focusToken}
         transcriber={transcriber}
         models={models}
+        limits={limits}
         onOpenTask={openTask}
         onSubmit={dispatchTask}
       />
