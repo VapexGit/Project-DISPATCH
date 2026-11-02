@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AgentsIcon, FilesIcon, OverviewIcon, PanelIcon, SettingsIcon, ToolsIcon } from "./icons";
+import { AgentsIcon, FilesIcon, FolderIcon, GaugeIcon, OverviewIcon, PanelIcon, SettingsIcon, ToolsIcon } from "./icons";
 import styles from "./ActivityBar.module.css";
 
 export type SidebarView = "explorer" | "agents" | "tools";
@@ -9,8 +9,11 @@ interface ActivityBarProps {
   readonly sidebarOpen: boolean;
   readonly panelOpen: boolean;
   readonly running: number;
+  readonly outdated: number;
+  readonly onSwitchProject: () => void;
   readonly onView: (view: SidebarView) => void;
   readonly onOverview: () => void;
+  readonly onAgentDetails: () => void;
   readonly onTogglePanel: () => void;
   readonly onOpenSettings: () => void;
 }
@@ -33,11 +36,15 @@ function BarButton({ label, active = false, badge = 0, onClick, children }: BarB
 }
 
 export function ActivityBar(props: ActivityBarProps) {
-  const { view, sidebarOpen, panelOpen, running, onView, onOverview, onTogglePanel, onOpenSettings } = props;
+  const { view, sidebarOpen, panelOpen, running, outdated, onSwitchProject, onView, onOverview, onAgentDetails, onTogglePanel, onOpenSettings } =
+    props;
   const isActive = (candidate: SidebarView): boolean => sidebarOpen && view === candidate;
 
   return (
     <nav className={styles.bar} aria-label="Views">
+      <BarButton label="Switch project (Ctrl+O)" onClick={onSwitchProject}>
+        <FolderIcon />
+      </BarButton>
       <BarButton label="Explorer (Ctrl+Shift+E)" active={isActive("explorer")} onClick={() => onView("explorer")}>
         <FilesIcon />
       </BarButton>
@@ -49,6 +56,13 @@ export function ActivityBar(props: ActivityBarProps) {
       </BarButton>
       <BarButton label="Overview" onClick={onOverview}>
         <OverviewIcon />
+      </BarButton>
+      <BarButton
+        label={outdated > 0 ? "Agent details: update available" : "Agent details: versions and usage"}
+        badge={outdated}
+        onClick={onAgentDetails}
+      >
+        <GaugeIcon />
       </BarButton>
       <div className={styles.spacer} />
       <BarButton label="Activity panel (Ctrl+J)" active={panelOpen} onClick={onTogglePanel}>

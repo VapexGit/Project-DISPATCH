@@ -3,11 +3,13 @@ import { type ModelChoice, type Project, type Task, type TaskEvent, api } from "
 import type { Attachment } from "./attachments";
 import { ActivityBar, type SidebarView } from "./components/ActivityBar";
 import { ActivityFeed } from "./components/ActivityFeed";
+import { AgentDetailsView } from "./components/AgentDetailsView";
 import { AgentsView } from "./components/AgentsView";
 import { BriefingView } from "./components/BriefingView";
 import { type FileChange, ExplorerView } from "./components/ExplorerView";
 import type { ModelSettings } from "./components/ModelPicker";
 import { OverviewView } from "./components/OverviewView";
+import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SessionView } from "./components/SessionView";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -22,12 +24,14 @@ import { useBackgroundAlerts, useQuestionAlerts } from "./alerts";
 import { waitingQuestions } from "./questions";
 import { type ThemeId, themeLabels } from "./settings";
 import { subagentRecords, subagentStatus } from "./subagents";
-import { Transcriber } from "./transcriber";
+import type { Transcriber } from "./transcriber";
+import { availableUpdate } from "./versions";
 import styles from "./App.module.css";
 
 type Tab =
   | { readonly kind: "overview" }
   | { readonly kind: "briefing" }
+  | { readonly kind: "agentDetails" }
   | { readonly kind: "session"; readonly conversationId: string }
   | { readonly kind: "subagent"; readonly taskId: string; readonly ref: string }
   | { readonly kind: "file"; readonly path: string };
@@ -36,6 +40,7 @@ const FileEditor = lazy(() => import("./components/FileEditor").then((module) =>
 
 const overviewTab: Tab = { kind: "overview" };
 const briefingTab: Tab = { kind: "briefing" };
+const agentDetailsTab: Tab = { kind: "agentDetails" };
 const themeOrder = Object.keys(themeLabels) as ThemeId[];
 
 function keyOf(tab: Tab): string {
@@ -70,9 +75,10 @@ interface WorkspaceProps {
   readonly project: Project;
   readonly coordinator: ReturnType<typeof useCoordinator>;
   readonly settings: ReturnType<typeof useSettings>;
+  readonly transcriber: Transcriber;
 }
 
-export function Workspace({ project, coordinator, settings: settingsState }: WorkspaceProps) {
+export function Workspace({ project, coordinator, settings: settingsState, transcriber }: WorkspaceProps) {
   const { status, tasks, events: allEvents, online, refresh } = coordinator;
   const { settings, update, reset } = settingsState;
   const now = useNow();
@@ -81,17 +87,12 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
   const [activeKey, setActiveKey] = useState("overview");
   const [dirtyFiles, setDirtyFiles] = useState<ReadonlySet<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [promptAgent, setPromptAgent] = useState("claude");
   const [focusToken, setFocusToken] = useState(0);
-  const [transcriber] = useState(() => new Transcriber());
   const capabilities = useCapabilities();
 
   const [modelOptions, setModelOptions] = useState<ModelSettings["options"]>({});
-
-  useEffect(() => {
-    transcriber.preload();
-    return () => transcriber.dispose();
-  }, [transcriber]);
 
   const learnedRuns = tasks.filter((task) => task.ranModel !== null).length;
   useEffect(() => {
@@ -109,6 +110,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
 
   const agents = status?.agents ?? ["claude", "codex"];
   const limits = status?.limits ?? {};
+  const outdated = agents.filter((agent) => availableUpdate(capabilities.snapshot?.agents[agent]) !== null);
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const conversations = useMemo(() => buildConversations(tasks), [tasks]);
   const events = useMemo(() => allEvents.filter((event) => tasksById.has(event.taskId)), [allEvents, tasksById]);
@@ -197,9 +199,15 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
 
   const closePanel = useCallback(() => update("panelOpen", false), [update]);
 
+  const canLeaveProject = (): boolean => dirtyFiles.size === 0 || window.confirm("You have unsaved files. Leave this project anyway?");
+
   const closeProject = (): void => {
-    if (dirtyFiles.size > 0 && !window.confirm("You have unsaved files. Close the project anyway?")) return;
-    void api.closeProject().then(() => refresh());
+    if (canLeaveProject()) void api.closeProject().then(() => refresh());
+  };
+
+  const onProjectSwitched = (): void => {
+    setSwitcherOpen(false);
+    void refresh();
   };
 
   useEffect(() => {
@@ -210,6 +218,7 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
         key === "b" ? () => update("sidebarOpen", !settings.sidebarOpen)
         : key === "j" ? () => update("panelOpen", !settings.panelOpen)
         : key === "," ? () => setSettingsOpen(true)
+        : key === "o" ? () => setSwitcherOpen(true)
         : event.shiftKey && key === "e" ? () => showView("explorer")
         : event.shiftKey && key === "a" ? () => showView("agents")
         : null;
@@ -229,10 +238,13 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirtyFiles]);
 
+  const running = tasks.filter((task) => task.status === "running").length;
+
   const tabInfos: TabInfo[] = tabs.map((tab): TabInfo => {
     const key = keyOf(tab);
     if (tab.kind === "overview") return { key, label: "Overview", closable: false };
     if (tab.kind === "briefing") return { key, label: "Workflow briefing", closable: true };
+    if (tab.kind === "agentDetails") return { key, label: "Agent details", closable: true };
     if (tab.kind === "file") {
       const agent = fileChanges.get(tab.path)?.agent;
       return { key, label: basename(tab.path), closable: true, dirty: dirtyFiles.has(tab.path), ...(agent ? { agent } : {}) };
@@ -261,6 +273,9 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
 
   const renderContent = () => {
     if (activeTab.kind === "briefing") return <BriefingView />;
+    if (activeTab.kind === "agentDetails") {
+      return <AgentDetailsView agents={agents} tasks={tasks} limits={limits} models={modelOptions} capabilities={capabilities} now={now} />;
+    }
     if (activeTab.kind === "file") return null;
     if (activeTab.kind === "subagent") {
       const task = tasksById.get(activeTab.taskId);
@@ -353,9 +368,12 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
           view={view}
           sidebarOpen={settings.sidebarOpen}
           panelOpen={settings.panelOpen}
-          running={tasks.filter((task) => task.status === "running").length}
+          running={running}
+          outdated={outdated.length}
+          onSwitchProject={() => setSwitcherOpen(true)}
           onView={showView}
           onOverview={() => open(overviewTab)}
+          onAgentDetails={() => open(agentDetailsTab)}
           onTogglePanel={() => update("panelOpen", !settings.panelOpen)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -401,13 +419,26 @@ export function Workspace({ project, coordinator, settings: settingsState }: Wor
         tasks={tasks}
         waiting={waiting.length}
         onOpenWaiting={() => waiting[0] && openTask(waiting[0].taskId)}
+        outdated={outdated}
+        onOpenAgentDetails={() => open(agentDetailsTab)}
         theme={settings.theme}
-        onCloseProject={closeProject}
+        onSwitchProject={() => setSwitcherOpen(true)}
         onCycleTheme={cycleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {settingsOpen && <SettingsPanel settings={settings} onChange={update} onReset={reset} onClose={() => setSettingsOpen(false)} />}
+      {switcherOpen && (
+        <ProjectSwitcher
+          project={project}
+          running={running}
+          now={now}
+          canLeave={canLeaveProject}
+          onSwitched={onProjectSwitched}
+          onCloseProject={closeProject}
+          onClose={() => setSwitcherOpen(false)}
+        />
+      )}
     </div>
   );
 }

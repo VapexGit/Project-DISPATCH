@@ -2,6 +2,7 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { type CapabilitySnapshot, type CoordinatorStatus, type Task, type TaskEvent, api, taskEventSchema } from "./api";
 import { LiveStore, liveMessageSchema } from "./live";
 import { type Settings, defaultSettings, settingsSchema } from "./settings";
+import { updateOutcome } from "./versions";
 
 const pollMs = 3000;
 const maxEvents = 3000;
@@ -100,9 +101,12 @@ export function useCoordinator() {
 
 const pollWhileScanningMs = 2000;
 
+export type AgentUpdate = { readonly state: "updating" } | { readonly state: "done" | "failed"; readonly message: string };
+
 export function useCapabilities() {
   const [snapshot, setSnapshot] = useState<CapabilitySnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [updates, setUpdates] = useState<Readonly<Record<string, AgentUpdate>>>({});
 
   useEffect(() => {
     let active = true;
@@ -129,7 +133,20 @@ export function useCapabilities() {
     api.refreshCapabilities().then(setSnapshot, (cause: unknown) => setError(String(cause)));
   };
 
-  return { snapshot, error, rescan };
+  const update = (agent: string): void => {
+    const before = snapshot?.agents[agent]?.version ?? null;
+    const settle = (next: AgentUpdate): void => setUpdates((current) => ({ ...current, [agent]: next }));
+    settle({ state: "updating" });
+    api.updateAgent(agent).then(
+      (next) => {
+        setSnapshot(next);
+        settle({ state: "done", message: updateOutcome(before, next.agents[agent]?.version ?? null) });
+      },
+      (cause: unknown) => settle({ state: "failed", message: cause instanceof Error ? cause.message : String(cause) }),
+    );
+  };
+
+  return { snapshot, error, rescan, update, updates };
 }
 
 export function useNow(intervalMs = 1000): number {

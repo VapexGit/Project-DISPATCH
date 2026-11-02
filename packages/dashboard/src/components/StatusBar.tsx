@@ -9,14 +9,17 @@ interface StatusBarProps {
   readonly tasks: readonly Task[];
   readonly waiting: number;
   readonly onOpenWaiting: () => void;
+  readonly outdated: readonly string[];
+  readonly onOpenAgentDetails: () => void;
   readonly theme: ThemeId;
-  readonly onCloseProject: () => void;
+  readonly onSwitchProject: () => void;
   readonly onCycleTheme: () => void;
   readonly onOpenSettings: () => void;
 }
 
 export function StatusBar(props: StatusBarProps) {
-  const { online, project, agents, tasks, waiting, onOpenWaiting, theme, onCloseProject, onCycleTheme, onOpenSettings } = props;
+  const { online, project, agents, tasks, waiting, onOpenWaiting, outdated, onOpenAgentDetails, theme, onSwitchProject, onCycleTheme, onOpenSettings } =
+    props;
   const queued = tasks.filter((task) => task.status === "queued").length;
 
   return (
@@ -25,7 +28,7 @@ export function StatusBar(props: StatusBarProps) {
         <span className={styles.signal} />
         {online ? "Coordinator online" : "Coordinator offline"}
       </span>
-      <button type="button" className={styles.item} title={`${project.path} · click to switch projects`} onClick={onCloseProject}>
+      <button type="button" className={styles.item} title={`${project.path} · click to switch projects`} onClick={onSwitchProject}>
         ⌂ {project.name}
       </button>
       {agents.map((agent) => {
@@ -41,6 +44,11 @@ export function StatusBar(props: StatusBarProps) {
       {waiting > 0 && (
         <button type="button" className={styles.item} data-waiting="true" onClick={onOpenWaiting}>
           ? {waiting === 1 ? "1 question waiting" : `${waiting} questions waiting`}
+        </button>
+      )}
+      {outdated.length > 0 && (
+        <button type="button" className={styles.item} data-update="true" onClick={onOpenAgentDetails}>
+          ⬆ Update available: {outdated.join(", ")}
         </button>
       )}
       <span className={styles.grow} />

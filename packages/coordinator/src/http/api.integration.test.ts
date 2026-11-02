@@ -265,6 +265,21 @@ describe("REST API", () => {
     expect(text).toContain("claude-tools (Connected)");
   });
 
+  it("updates an agent's CLI and rescans, but not while the agent is running a task", async () => {
+    const updated = await post("/api/agents/update", { agent: "claude" });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ scanning: false, agents: { claude: { version: "1.0.0" } } });
+    expect((coordinator.agents.get("claude") as FakeAgent).updates).toBe(1);
+
+    const task = (await (await post("/api/tasks", { agent: "codex", prompt: "long job" })).json()) as { id: string };
+    expect((await post("/api/agents/update", { agent: "codex" })).status).toBe(409);
+    await post(`/api/tasks/${task.id}/cancel`);
+    await coordinator.tasks.drain();
+    expect((coordinator.agents.get("codex") as FakeAgent).updates).toBe(0);
+
+    expect((await post("/api/agents/update", { agent: "gemini" })).status).toBe(400);
+  });
+
   it("serves the dashboard with an index fallback and no path traversal", async () => {
     expect(await (await fetch(`${baseUrl}/app.js`)).text()).toBe("console.log(1)");
     expect(await (await fetch(`${baseUrl}/settings`)).text()).toBe("<h1>dashboard</h1>");

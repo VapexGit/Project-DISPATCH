@@ -6,7 +6,7 @@ import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/ca
 import { AgentRunError } from "../domain/errors.js";
 import type { AgentAdapter, AgentRunRequest, ImageStore } from "../domain/ports.js";
 import { compactInstructions, isCompactPrompt } from "../domain/task.js";
-import { collectLines, skillsIn, versionOf } from "./capability-scan.js";
+import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } from "./capability-scan.js";
 import { CodexCompaction } from "./codex-compaction.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser } from "./codex-stream.js";
@@ -14,7 +14,8 @@ import { parseJsonLine, runProcess, tail } from "./process.js";
 import { RolloutFollower } from "./rollout-follower.js";
 import { withTempDir } from "./temp-dir.js";
 
-const statusWord = /\b(enabled|disabled)\b/;
+const npmPackage = "@openai/codex";
+const statusWord =/\b(enabled|disabled)\b/;
 const questionWaitSeconds = 86_400;
 
 export function parseCodexMcpList(lines: readonly string[]): McpServerInfo[] {
@@ -57,13 +58,14 @@ export class CodexAgent implements AgentAdapter {
   ) {}
 
   async describe(signal: AbortSignal): Promise<AgentCapabilities> {
-    const [version, lines, userSkills, systemSkills] = await Promise.all([
+    const [version, latestVersion, lines, userSkills, systemSkills] = await Promise.all([
       versionOf(this.command, signal),
+      latestVersionOf(npmPackage, signal),
       collectLines(this.command, ["mcp", "list"], signal),
       skillsIn(".codex", "skills"),
       skillsIn(".codex", "skills", ".system"),
     ]);
-    return { version, mcpServers: parseCodexMcpList(lines), skills: [...new Set([...userSkills, ...systemSkills])].sort() };
+    return { version, latestVersion, mcpServers: parseCodexMcpList(lines), skills: [...new Set([...userSkills, ...systemSkills])].sort() };
   }
 
   async models(): Promise<readonly ModelOption[]> {
@@ -77,6 +79,10 @@ export class CodexAgent implements AgentAdapter {
 
   async usageReport(): Promise<null> {
     return null;
+  }
+
+  update(signal: AbortSignal): Promise<void> {
+    return installLatest(npmPackage, signal);
   }
 
   run(request: AgentRunRequest): Promise<string> {

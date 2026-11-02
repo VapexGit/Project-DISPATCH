@@ -103,6 +103,7 @@ export interface AgentAdapter {
   models(): Promise<readonly ModelOption[]>;
   modelLabel(id: string): string;
   usageReport(signal: AbortSignal): Promise<string | null>;
+  update(signal: AbortSignal): Promise<void>;
 }
 
 export interface StoredImage {

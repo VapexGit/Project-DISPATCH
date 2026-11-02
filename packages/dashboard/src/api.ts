@@ -74,6 +74,7 @@ const statusSchema = z.object({
 
 const capabilityReportSchema = z.object({
   version: z.string().nullable(),
+  latestVersion: z.string().nullable(),
   mcpServers: z.array(z.object({ name: z.string(), status: z.string() })),
   skills: z.array(z.string()),
   error: z.string().nullable(),
@@ -194,5 +195,6 @@ export const api = {
   forgetProject: (path: string) => post("/api/projects/forget", z.array(projectSchema), { path }),
   capabilities: () => request("/api/capabilities", capabilitySnapshotSchema),
   refreshCapabilities: () => post("/api/capabilities/refresh", capabilitySnapshotSchema),
+  updateAgent: (agent: string) => post("/api/agents/update", capabilitySnapshotSchema, { agent }),
   briefing: () => request("/api/briefing", z.object({ text: z.string() })),
 };

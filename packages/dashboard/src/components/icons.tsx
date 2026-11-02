@@ -18,6 +18,14 @@ export function ImageIcon() {
   );
 }
 
+export function FolderIcon() {
+  return (
+    <Icon>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </Icon>
+  );
+}
+
 export function FilesIcon() {
   return (
     <Icon>
@@ -41,6 +49,15 @@ export function ToolsIcon() {
     <Icon>
       <path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0z" />
       <path d="M12 16v5" />
+    </Icon>
+  );
+}
+
+export function GaugeIcon() {
+  return (
+    <Icon>
+      <path d="M4 18a8 8 0 1 1 16 0" />
+      <path d="m12 18 4-6" />
     </Icon>
   );
 }

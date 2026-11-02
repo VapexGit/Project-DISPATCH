@@ -24,12 +24,14 @@ import { SqliteTaskRepository } from "../store/sqlite-task-repository.js";
 
 export class FakeAgent implements AgentAdapter {
   readonly requests: AgentRunRequest[] = [];
+  updates = 0;
 
   constructor(
     readonly id: string,
     private readonly respond: (request: AgentRunRequest) => Promise<string> = async () => `${id} done`,
     private readonly capabilities: AgentCapabilities = {
       version: "1.0.0",
+      latestVersion: "1.0.0",
       mcpServers: [{ name: `${id}-tools`, status: "Connected" }],
       skills: [],
     },
@@ -55,6 +57,10 @@ export class FakeAgent implements AgentAdapter {
 
   async usageReport(): Promise<string | null> {
     return this.report;
+  }
+
+  async update(): Promise<void> {
+    this.updates += 1;
   }
 }
 

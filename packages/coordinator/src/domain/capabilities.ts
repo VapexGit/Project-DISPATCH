@@ -11,6 +11,7 @@ export interface ModelOption {
 
 export interface AgentCapabilities {
   readonly version: string | null;
+  readonly latestVersion: string | null;
   readonly mcpServers: readonly McpServerInfo[];
   readonly skills: readonly string[];
 }

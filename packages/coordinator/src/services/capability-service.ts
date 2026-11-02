@@ -3,6 +3,7 @@ import { type AgentCapabilityReport, type CapabilitySnapshot, emptySnapshot } fr
 import type { Clock, Logger } from "../domain/ports.js";
 
 const scanTimeoutMs = 120_000;
+const updateTimeoutMs = 600_000;
 
 export class CapabilityService {
   private snapshot: CapabilitySnapshot = emptySnapshot;
@@ -25,6 +26,14 @@ export class CapabilityService {
     return this.pending;
   }
 
+  async update(agentId: string): Promise<CapabilitySnapshot> {
+    const adapter = this.agents.get(agentId);
+    await adapter.update(AbortSignal.timeout(updateTimeoutMs));
+    this.logger.info("agent updated", { agent: adapter.id });
+    await this.pending;
+    return this.refresh();
+  }
+
   private async scan(): Promise<CapabilitySnapshot> {
     this.snapshot = { ...this.snapshot, scanning: true };
     const reports = await Promise.all(
@@ -35,7 +44,7 @@ export class CapabilityService {
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           this.logger.error("capability scan failed", { agent: adapter.id, error: message });
-          return [adapter.id, { version: null, mcpServers: [], skills: [], error: message }];
+          return [adapter.id, { version: null, latestVersion: null, mcpServers: [], skills: [], error: message }];
         }
       }),
     );

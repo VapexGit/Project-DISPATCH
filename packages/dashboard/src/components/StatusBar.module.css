@@ -70,6 +70,12 @@ button.item:disabled {
   flex: 1;
 }
 
+.item[data-update="true"] {
+  background: color-mix(in srgb, var(--ok) 22%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .item[data-waiting="true"] {
   background: color-mix(in srgb, var(--claude) 22%, transparent);
   color: var(--ink);

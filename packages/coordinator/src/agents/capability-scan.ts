@@ -18,6 +18,15 @@ export async function versionOf(command: string, signal: AbortSignal): Promise<s
   return lines.map((line) => semver.exec(line)?.[0]).find((version) => version !== undefined) ?? null;
 }
 
+export async function latestVersionOf(npmPackage: string, signal: AbortSignal): Promise<string | null> {
+  const lines = await collectLines("npm", ["view", npmPackage, "version"], signal).catch(() => []);
+  return lines.map((line) => semver.exec(line)?.[0]).find((version) => version !== undefined) ?? null;
+}
+
+export async function installLatest(npmPackage: string, signal: AbortSignal): Promise<void> {
+  await collectLines("npm", ["install", "--global", `${npmPackage}@latest`], signal);
+}
+
 export async function skillsIn(...segments: string[]): Promise<string[]> {
   const entries = await readdir(join(homedir(), ...segments), { withFileTypes: true }).catch(() => []);
   return entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name).sort();

@@ -250,6 +250,10 @@ export class TaskService {
     this.dispatch();
   }
 
+  hasRunningTask(agent: string): boolean {
+    return [...this.running.keys()].some((id) => this.get(id).agent === agent);
+  }
+
   async drain(): Promise<void> {
     while (this.running.size > 0) await Promise.all(this.running.values());
   }

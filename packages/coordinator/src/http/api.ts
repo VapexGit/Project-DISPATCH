@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
-import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
+import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
 import { describeLimits } from "../domain/limits.js";
 import { learnModels } from "../domain/models.js";
 import { answersSchema } from "../domain/question.js";
@@ -107,6 +107,11 @@ const routes: Readonly<Record<string, Route>> = {
   },
   "GET /capabilities": (_request, _url, deps) => deps.capabilities.current(),
   "POST /capabilities/refresh": (_request, _url, deps) => deps.capabilities.refresh(),
+  "POST /agents/update": async (request, _url, deps) => {
+    const { agent } = parse(z.object({ agent: z.enum(deps.agents.ids()) }), await readJson(request));
+    if (deps.tasks.hasRunningTask(agent)) throw new ConflictError(`${agent} is running a task. Update it once the task finishes.`);
+    return deps.capabilities.update(agent);
+  },
   "GET /briefing": (_request, _url, deps) => ({ text: deps.briefing(deps.projects.currentPath()) }),
   "GET /files": (_request, url, deps) => deps.projects.files().list(url.searchParams.get("path") ?? ""),
   "GET /file": (_request, url, deps) => deps.projects.files().read(parse(z.string().min(1), url.searchParams.get("path"))),

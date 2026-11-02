@@ -5,13 +5,14 @@ import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
 import type { AgentAdapter, AgentRunRequest, ImageStore, StoredImage } from "../domain/ports.js";
-import { collectLines, skillsIn, versionOf } from "./capability-scan.js";
+import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } from "./capability-scan.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
 import { withTempDir } from "./temp-dir.js";
 
-const mcpListLine = /^(.+?): .+ - [^\w]*\s*(.+)$/;
+const npmPackage = "@anthropic-ai/claude-code";
+const mcpListLine =/^(.+?): .+ - [^\w]*\s*(.+)$/;
 const questionWaitMs = 86_400_000;
 const contextUsageLine = `${JSON.stringify({ type: "control_request", request_id: "context-usage", request: { subtype: "get_context_usage" } })}\n`;
 const usageOutputSchema = z.object({ is_error: z.boolean(), result: z.string() });
@@ -51,12 +52,13 @@ export class ClaudeAgent implements AgentAdapter {
   ) {}
 
   async describe(signal: AbortSignal): Promise<AgentCapabilities> {
-    const [version, lines, skills] = await Promise.all([
+    const [version, latestVersion, lines, skills] = await Promise.all([
       versionOf(this.command, signal),
+      latestVersionOf(npmPackage, signal),
       collectLines(this.command, ["mcp", "list"], signal),
       skillsIn(".claude", "skills"),
     ]);
-    return { version, mcpServers: parseClaudeMcpList(lines), skills };
+    return { version, latestVersion, mcpServers: parseClaudeMcpList(lines), skills };
   }
 
   async models(): Promise<readonly ModelOption[]> {
@@ -69,6 +71,10 @@ export class ClaudeAgent implements AgentAdapter {
 
   async usageReport(signal: AbortSignal): Promise<string> {
     return parseClaudeUsage(await collectLines(this.command, ["-p", "/usage", "--no-session-persistence", "--output-format", "json"], signal));
+  }
+
+  update(signal: AbortSignal): Promise<void> {
+    return installLatest(npmPackage, signal);
   }
 
   run(request: AgentRunRequest): Promise<string> {
