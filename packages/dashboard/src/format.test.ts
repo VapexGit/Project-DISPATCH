@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { tokenCount } from "./format";
+
+describe("tokenCount", () => {
+  it("keeps counts under a thousand whole", () => {
+    expect(tokenCount(0)).toBe("0");
+    expect(tokenCount(999)).toBe("999");
+  });
+
+  it("shortens to k, m, b and t", () => {
+    expect(tokenCount(1_000)).toBe("1.0k");
+    expect(tokenCount(93_500)).toBe("93.5k");
+    expect(tokenCount(4_250_000)).toBe("4.3m");
+    expect(tokenCount(12_600_000_000)).toBe("12.6b");
+    expect(tokenCount(3_000_000_000_000)).toBe("3.0t");
+  });
+
+  it("moves up a unit instead of showing 1000.0", () => {
+    expect(tokenCount(999_960)).toBe("1.0m");
+    expect(tokenCount(999_960_000)).toBe("1.0b");
+    expect(tokenCount(999_960_000_000)).toBe("1.0t");
+  });
+});

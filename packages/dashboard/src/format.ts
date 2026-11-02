@@ -24,8 +24,16 @@ export function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+const compactUnits = [
+  { size: 1e12, suffix: "t" },
+  { size: 1e9, suffix: "b" },
+  { size: 1e6, suffix: "m" },
+  { size: 1e3, suffix: "k" },
+] as const;
+
 export function tokenCount(amount: number): string {
-  return amount < 1000 ? String(amount) : `${(amount / 1000).toFixed(1)}k`;
+  const unit = compactUnits.find(({ size }) => amount >= 1000 && Math.round((amount / size) * 10) >= 10);
+  return unit ? `${(amount / unit.size).toFixed(1)}${unit.suffix}` : String(amount);
 }
 
 export function firstLine(text: string, max = 160): string {
