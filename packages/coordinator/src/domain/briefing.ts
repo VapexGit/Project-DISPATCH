@@ -49,6 +49,7 @@ export function buildBriefing({ projectDir, agents, capabilities }: BriefingInpu
     "- The other agent starts with no context. Write a self-contained prompt: the goal, the files involved, constraints, and what done looks like.",
     "- A delegated result is the other agent's report. Verify its claims before you build on them.",
     "- `follow_up_task(taskId, prompt)` continues a task you delegated in the same session, so the other agent keeps its context. Use it for changes and next steps. `cancel_task(taskId)` stops one that went the wrong way.",
+    "- `message_session(taskId, message)` sends a note to any other Dispatch session, including another session of your own agent, without giving it a task: that something it waits on is done, or a question about its work. `list_tasks` shows the sessions. A message you receive names its sender's taskId so you can answer.",
     "- `delegate_task` takes an optional `model` and `effort`: a faster model for simple work, a stronger one or more effort for hard work.",
     "- You cannot delegate back to an agent already in your chain, and chains stop at two levels.",
     "- Delegate when the other agent is better placed, or to get an independent review. Do small work yourself.",

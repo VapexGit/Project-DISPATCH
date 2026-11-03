@@ -55,6 +55,7 @@ describe("coordinator over MCP", () => {
       "get_workflow",
       "list_locks",
       "list_tasks",
+      "message_session",
       "notify_user",
       "release_lock",
     ]);
@@ -103,6 +104,19 @@ describe("coordinator over MCP", () => {
       expect(refused.isError).toBe(true);
       expect(refused.content[0]?.text).toMatch(/started by user/);
     }
+    await client.close();
+  });
+
+  it("leaves a message for a finished session's next turn", async () => {
+    const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "codex", "build the shop");
+    await coordinator.tasks.drain();
+    const client = await connect("/mcp/claude");
+    expect(json(await call(client, "message_session", { taskId: task.id, message: "prices changed" }))).toEqual({
+      taskId: task.id,
+      delivery: "next-turn",
+    });
+    expect(coordinator.tasks.eventsFor(task.id).at(-1)).toMatchObject({ kind: "notice" });
+    expect(coordinator.tasks.eventsFor(task.id).at(-1)?.text).toContain("from claude, a session outside Dispatch");
     await client.close();
   });
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Caller } from "./caller.js";
 
 export const taskStatusSchema = z.enum(["queued", "running", "succeeded", "failed"]);
 
@@ -82,6 +83,15 @@ export function isCompactPrompt(prompt: string): boolean {
 
 export function compactInstructions(prompt: string): string {
   return prompt.slice("/compact".length).trim();
+}
+
+export function sessionMessage(from: Caller, text: string): string {
+  if (!from.taskId) return `Dispatch message from ${from.agent}, a session outside Dispatch that can't receive replies:\n${text}`;
+  return [
+    `Dispatch message from ${from.agent} (task ${from.taskId}):`,
+    text,
+    `If it needs an answer, call message_session("${from.taskId}", ...).`,
+  ].join("\n");
 }
 
 export function withNotices(prompt: string, notices: readonly string[]): string {

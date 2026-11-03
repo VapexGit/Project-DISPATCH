@@ -31,11 +31,15 @@ export async function respond(action: () => unknown): Promise<CallToolResult> {
   }
 }
 
+const promptPreviewLength = 200;
+
 function summarize(task: Task) {
   return {
     taskId: task.id,
     agent: task.agent,
     requestedBy: task.requestedBy,
+    prompt: task.prompt.slice(0, promptPreviewLength),
+    projectDir: task.projectDir,
     status: task.status,
     createdAt: task.createdAt,
     finishedAt: task.finishedAt,
@@ -76,6 +80,16 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
       inputSchema: { taskId: z.string().min(1), prompt: z.string().min(1) },
     },
     ({ taskId, prompt }) => respond(() => summarize(services.tasks.followUpBy(caller, taskId, prompt))),
+  );
+
+  server.registerTool(
+    "message_session",
+    {
+      description:
+        "Send a short message to another Dispatch session, of either agent, without handing it a task: for example that you finished something it is waiting on, or a question about its work. Find sessions with list_tasks. The message names you and your taskId so it can answer the same way. delivery in the result: delivered (a running Claude turn has it now) or next-turn (it is read when that session next runs: a running Codex turn, or a finished session once the user continues it). Sending a message never starts a turn.",
+      inputSchema: { taskId: z.string().min(1), message: z.string().trim().min(1).max(4000) },
+    },
+    ({ taskId, message }) => respond(() => ({ taskId, delivery: services.tasks.message(caller, taskId, message) })),
   );
 
   server.registerTool(

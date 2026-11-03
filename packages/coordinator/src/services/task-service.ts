@@ -25,6 +25,7 @@ import {
   delegatedPrompt,
   failTask,
   isCompactPrompt,
+  sessionMessage,
   startTask,
   withNotices,
 } from "../domain/task.js";
@@ -183,8 +184,20 @@ export class TaskService {
 
   notify(holder: string, text: string): NoticeDelivery {
     const holderTaskId = taskIdOf(holder);
-    if (!holderTaskId) return "unreachable";
-    const turn = this.latestStartedTurn(holderTaskId);
+    return holderTaskId ? this.deliverNotice(holderTaskId, text) : "unreachable";
+  }
+
+  message(caller: Caller, taskId: string, text: string): NoticeDelivery {
+    const target = this.latestStartedTurn(taskId);
+    if (target.status === "queued") throw new InvalidRequestError(`Task ${taskId} hasn't started yet. Message it once it is running.`);
+    if (caller.taskId && this.latestStartedTurn(caller.taskId).id === target.id) {
+      throw new InvalidRequestError("That is your own session");
+    }
+    return this.deliverNotice(target.id, sessionMessage(caller, text));
+  }
+
+  private deliverNotice(taskId: string, text: string): NoticeDelivery {
+    const turn = this.latestStartedTurn(taskId);
     if (this.inboxes.get(turn.id)?.deliver(text, [])) {
       this.record(turn.id, { kind: "prompt", text });
       return "delivered";

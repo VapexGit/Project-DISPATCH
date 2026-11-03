@@ -235,6 +235,27 @@ describe("TaskService", () => {
     await tasks.drain();
   });
 
+  it("lets one Claude session message another, signed so it can answer", async () => {
+    const heard: string[] = [];
+    const finishers: ((result: string) => void)[] = [];
+    const claudeAgent = new FakeAgent("claude", (request) => {
+      request.inbox.listen((text) => heard.push(text));
+      return new Promise((resolve) => finishers.push(resolve));
+    });
+    const { tasks } = await createCoordinator([claudeAgent, new FakeAgent("codex")]);
+    const builder = tasks.delegate({ agent: "user", taskId: null }, "claude", "build the shop UI");
+    const wirer = tasks.delegate({ agent: "user", taskId: null }, "claude", "wire up the shop");
+    await vi.waitFor(() => expect(tasks.get(wirer.id).status).toBe("running"));
+
+    expect(tasks.message({ agent: "claude", taskId: builder.id }, wirer.id, "The shop UI is done")).toBe("delivered");
+    expect(heard).toEqual([
+      `Dispatch message from claude (task ${builder.id}):\nThe shop UI is done\nIf it needs an answer, call message_session("${builder.id}", ...).`,
+    ]);
+    expect(() => tasks.message({ agent: "claude", taskId: builder.id }, builder.id, "hi me")).toThrow(/your own session/);
+    for (const finish of finishers) finish("done");
+    await tasks.drain();
+  });
+
   it("keeps a notice for a stopped session's next turn without waking it, and sends it once", async () => {
     const codex = new FakeAgent("codex", async (request) => {
       request.onSession("thread-1");
