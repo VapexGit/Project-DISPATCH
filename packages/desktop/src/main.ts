@@ -6,8 +6,7 @@ import { CoordinatorProcess } from "./coordinator-process.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(app.getAppPath(), "..", "..");
 const port = 4100;
-
-let window: BrowserWindow | null = null;
+const cascadeOffset = 32;
 
 const coordinator = new CoordinatorProcess({
   script: app.isPackaged
@@ -24,8 +23,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function createWindow(): BrowserWindow {
+function cascadeFrom(anchor: BrowserWindow | undefined): { x?: number; y?: number } {
+  if (!anchor) return {};
+  const [x = 0, y = 0] = anchor.getPosition();
+  return { x: x + cascadeOffset, y: y + cascadeOffset };
+}
+
+function createWindow(): void {
   const created = new BrowserWindow({
+    ...cascadeFrom(BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().at(-1)),
     width: 1480,
     height: 940,
     minWidth: 960,
@@ -42,11 +48,7 @@ function createWindow(): BrowserWindow {
     return { action: "deny" };
   });
   created.on("focus", () => created.flashFrame(false));
-  created.on("closed", () => {
-    window = null;
-  });
   void created.loadURL(coordinator.url);
-  return created;
 }
 
 async function recoverFromCrash(logTail: string): Promise<void> {
@@ -61,7 +63,7 @@ async function recoverFromCrash(logTail: string): Promise<void> {
   if (response !== 0) return app.quit();
   try {
     await coordinator.start();
-    window?.reload();
+    for (const open of BrowserWindow.getAllWindows()) open.reload();
   } catch (error) {
     dialog.showErrorBox("Dispatch could not restart the coordinator", errorMessage(error));
     app.quit();
@@ -75,28 +77,29 @@ async function boot(): Promise<void> {
     dialog.showErrorBox("Dispatch could not start the coordinator", errorMessage(error));
     return app.quit();
   }
-  window = createWindow();
+  createWindow();
 }
 
-ipcMain.handle("folder:choose", async (_event, title: unknown) => {
+ipcMain.handle("folder:choose", async (event, title: unknown) => {
   const options = {
     title: typeof title === "string" ? title : "Choose a folder",
     properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[],
   };
-  const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
   return result.canceled ? null : (result.filePaths[0] ?? null);
 });
 
-ipcMain.on("window:attention", () => {
-  if (window && !window.isFocused()) window.flashFrame(true);
+ipcMain.on("window:attention", (event) => {
+  const sender = BrowserWindow.fromWebContents(event.sender);
+  if (sender && !sender.isFocused()) sender.flashFrame(true);
 });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (window?.isMinimized()) window.restore();
-    window?.focus();
+    if (BrowserWindow.getAllWindows().length > 0) createWindow();
   });
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", (event) => {

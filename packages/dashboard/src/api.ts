@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Attachment } from "./attachments";
+import { setWindowProject, windowProject, windowProjectHeader } from "./window-project";
 
 export const taskSchema = z.object({
   id: z.string(),
@@ -144,7 +145,10 @@ export class ApiError extends Error {
 const errorSchema = z.object({ error: z.string() });
 
 async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+  const headers = new Headers(init?.headers);
+  const project = windowProject();
+  if (project !== null) headers.set(windowProjectHeader, encodeURIComponent(project));
+  const response = await fetch(path, { ...init, headers });
   const body: unknown = await response.json();
   if (!response.ok) {
     throw new ApiError(errorSchema.safeParse(body).data?.error ?? `Request failed (${response.status})`, response.status);
@@ -168,8 +172,23 @@ const query = (path: string) => encodeURIComponent(path);
 
 export const imageUrl = (path: string) => `/api/image?path=${query(path)}`;
 
+function adoptProject(status: CoordinatorStatus): CoordinatorStatus {
+  if (windowProject() === null) setWindowProject(status.project?.path ?? null);
+  return status;
+}
+
+function rememberProject(project: Project): Project {
+  setWindowProject(project.path);
+  return project;
+}
+
+function leaveProject<T>(result: T): T {
+  setWindowProject(null);
+  return result;
+}
+
 export const api = {
-  status: () => request("/api/status", statusSchema),
+  status: () => request("/api/status", statusSchema).then(adoptProject),
   usage: (agent: string) => request(`/api/usage?agent=${query(agent)}`, z.object({ report: z.string() })),
   tasks: () => request("/api/tasks", z.array(taskSchema)),
   taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
@@ -189,9 +208,9 @@ export const api = {
   files: (path: string) => request(`/api/files?path=${query(path)}`, z.array(fileEntrySchema)),
   file: (path: string) => request(`/api/file?path=${query(path)}`, fileContentSchema),
   projects: () => request("/api/projects", z.array(projectSchema)),
-  openProject: (path: string) => post("/api/projects/open", projectSchema, { path }),
-  createProject: (parent: string, name: string) => post("/api/projects/create", projectSchema, { parent, name }),
-  closeProject: () => post("/api/projects/close", z.object({ project: z.null() })),
+  openProject: (path: string) => post("/api/projects/open", projectSchema, { path }).then(rememberProject),
+  createProject: (parent: string, name: string) => post("/api/projects/create", projectSchema, { parent, name }).then(rememberProject),
+  closeProject: () => post("/api/projects/close", z.object({ project: z.null() })).then(leaveProject),
   forgetProject: (path: string) => post("/api/projects/forget", z.array(projectSchema), { path }),
   capabilities: () => request("/api/capabilities", capabilitySnapshotSchema),
   refreshCapabilities: () => post("/api/capabilities/refresh", capabilitySnapshotSchema),

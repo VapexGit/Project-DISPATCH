@@ -92,6 +92,13 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
   const [focusToken, setFocusToken] = useState(0);
   const capabilities = useCapabilities();
 
+  useEffect(() => {
+    document.title = `${project.name} · Dispatch`;
+    return () => {
+      document.title = "Dispatch";
+    };
+  }, [project.name]);
+
   const [modelOptions, setModelOptions] = useState<ModelSettings["options"]>({});
 
   const learnedRuns = tasks.filter((task) => task.ranModel !== null).length;

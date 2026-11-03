@@ -22,8 +22,15 @@ export class ProjectService implements ProjectContext {
     return this.current;
   }
 
-  currentProject(): Project | null {
-    return this.current ? (this.projects.find(this.current) ?? null) : null;
+  chosenPath(requested: string | undefined): string | null {
+    if (requested === undefined) return this.current;
+    if (requested === "") return null;
+    const full = resolve(requested);
+    return this.projects.find(full) && existsSync(full) ? full : null;
+  }
+
+  project(path: string | null): Project | null {
+    return path ? (this.projects.find(path) ?? null) : null;
   }
 
   async open(path: string): Promise<Project> {
@@ -50,8 +57,8 @@ export class ProjectService implements ProjectContext {
     return this.open(full);
   }
 
-  close(): void {
-    this.current = null;
+  close(path: string | null): void {
+    if (this.current === path) this.current = null;
   }
 
   recent(limit: number): Project[] {
@@ -62,8 +69,8 @@ export class ProjectService implements ProjectContext {
     this.projects.remove(resolve(path));
   }
 
-  files(): ProjectFiles {
-    if (!this.current) throw new InvalidRequestError("Open a project first");
-    return new ProjectFiles(this.current);
+  files(path: string | null): ProjectFiles {
+    if (!path) throw new InvalidRequestError("Open a project first");
+    return new ProjectFiles(path);
   }
 }

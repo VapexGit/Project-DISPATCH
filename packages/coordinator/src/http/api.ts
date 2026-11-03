@@ -50,6 +50,20 @@ const afterSchema = z.coerce.number().int().min(0);
 const pathBody = z.object({ path: z.string().min(1) });
 const imageOnlyPrompt = "[Image]";
 const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]) };
+const projectHeader = "x-dispatch-project";
+
+function decodeHeader(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new InvalidRequestError(`The ${projectHeader} header must be URI-encoded`);
+  }
+}
+
+function projectOf(request: IncomingMessage, deps: ApiDependencies): string | null {
+  const header = request.headers[projectHeader];
+  return deps.projects.chosenPath(typeof header === "string" ? decodeHeader(header) : undefined);
+}
 
 async function readJson(request: IncomingMessage, maxBytes = maxBodyBytes): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -85,7 +99,11 @@ function saveImages(images: PromptImages, deps: ApiDependencies): string[] {
 type Route = (request: IncomingMessage, url: URL, deps: ApiDependencies) => Promise<unknown> | unknown;
 
 const routes: Readonly<Record<string, Route>> = {
-  "GET /status": (_request, _url, deps) => ({ project: deps.projects.currentProject(), agents: deps.agents.ids(), limits: deps.limits.all() }),
+  "GET /status": (request, _url, deps) => ({
+    project: deps.projects.project(projectOf(request, deps)),
+    agents: deps.agents.ids(),
+    limits: deps.limits.all(),
+  }),
   "GET /usage": async (_request, url, deps) => {
     const agent = deps.agents.get(parse(z.string().min(1), url.searchParams.get("agent")));
     const report = await agent.usageReport(AbortSignal.timeout(usageTimeoutMs));
@@ -97,8 +115,8 @@ const routes: Readonly<Record<string, Route>> = {
     const body = parse(z.object({ parent: z.string().min(1), name: z.string().min(1) }), await readJson(request));
     return deps.projects.create(body.parent, body.name);
   },
-  "POST /projects/close": (_request, _url, deps) => {
-    deps.projects.close();
+  "POST /projects/close": (request, _url, deps) => {
+    deps.projects.close(projectOf(request, deps));
     return { project: null };
   },
   "POST /projects/forget": async (request, _url, deps) => {
@@ -112,25 +130,26 @@ const routes: Readonly<Record<string, Route>> = {
     if (deps.tasks.hasRunningTask(agent)) throw new ConflictError(`${agent} is running a task. Update it once the task finishes.`);
     return deps.capabilities.update(agent);
   },
-  "GET /briefing": (_request, _url, deps) => ({ text: deps.briefing(deps.projects.currentPath()) }),
-  "GET /files": (_request, url, deps) => deps.projects.files().list(url.searchParams.get("path") ?? ""),
-  "GET /file": (_request, url, deps) => deps.projects.files().read(parse(z.string().min(1), url.searchParams.get("path"))),
+  "GET /briefing": (request, _url, deps) => ({ text: deps.briefing(projectOf(request, deps)) }),
+  "GET /files": (request, url, deps) => deps.projects.files(projectOf(request, deps)).list(url.searchParams.get("path") ?? ""),
+  "GET /file": (request, url, deps) =>
+    deps.projects.files(projectOf(request, deps)).read(parse(z.string().min(1), url.searchParams.get("path"))),
   "PUT /file": async (request, _url, deps) => {
     const body = parse(saveFileBody, await readJson(request));
     const lock = deps.locks.heldByOther(userCaller, `file:${body.path}`);
     if (lock && !body.force) throw new LockHeldError(`${lock.holder} has locked ${body.path} until ${lock.expiresAt}`);
-    return deps.projects.files().write(body.path, body.content, body.force ? null : body.baseHash);
+    return deps.projects.files(projectOf(request, deps)).write(body.path, body.content, body.force ? null : body.baseHash);
   },
   "GET /events": (_request, url, deps) => {
     const after = url.searchParams.get("after");
     return deps.tasks.eventsAfter(after === null ? null : parse(afterSchema, after), eventPageLimit);
   },
-  "GET /tasks": (_request, _url, deps) => {
-    const projectDir = deps.projects.currentPath();
+  "GET /tasks": (request, _url, deps) => {
+    const projectDir = projectOf(request, deps);
     return projectDir ? deps.tasks.listWithEarlierTurns({ limit: taskListLimit, projectDir }) : [];
   },
-  "GET /subagents": (_request, _url, deps) => {
-    const projectDir = deps.projects.currentPath();
+  "GET /subagents": (request, _url, deps) => {
+    const projectDir = projectOf(request, deps);
     return projectDir ? deps.tasks.subagentEvents(projectDir, taskListLimit) : [];
   },
   "GET /models": async (_request, _url, deps) => {
@@ -154,7 +173,8 @@ const routes: Readonly<Record<string, Route>> = {
       }),
       await readJson(request, maxPromptBodyBytes),
     );
-    return deps.tasks.delegate(userCaller, body.agent, promptText(body), { model: body.model, effort: body.effort }, saveImages(body.images, deps));
+    const choice = { model: body.model, effort: body.effort };
+    return deps.tasks.delegate(userCaller, body.agent, promptText(body), choice, saveImages(body.images, deps), projectOf(request, deps));
   },
 };
 

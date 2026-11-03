@@ -257,6 +257,32 @@ describe("REST API", () => {
     expect(((await get("/api/tasks")) as unknown[]).length).toBeGreaterThan(0);
   });
 
+  it("gives each window the project it names, whatever was opened last", async () => {
+    const inWindow = (project: string, path: string, init: RequestInit = {}) =>
+      fetch(`${baseUrl}${path}`, { ...init, headers: { "content-type": "application/json", "x-dispatch-project": encodeURIComponent(project) } });
+    await post("/api/projects/open", { path: otherProjectDir });
+
+    expect(await (await inWindow(projectDir, "/api/status")).json()).toMatchObject({ project: { path: projectDir } });
+    expect(((await (await inWindow(projectDir, "/api/tasks")).json()) as unknown[]).length).toBeGreaterThan(0);
+    expect(await (await inWindow(projectDir, "/api/file?path=app.js")).json()).toMatchObject({ content: "console.log(1)" });
+    const created = await inWindow(projectDir, "/api/tasks", { method: "POST", body: JSON.stringify({ agent: "claude", prompt: "here" }) });
+    expect(await created.json()).toMatchObject({ projectDir });
+    await coordinator.tasks.drain();
+
+    expect(await get("/api/status")).toMatchObject({ project: { path: otherProjectDir } });
+    expect(await get("/api/tasks")).toEqual([]);
+    expect(await (await inWindow("", "/api/status")).json()).toMatchObject({ project: null });
+    expect(await (await inWindow(join(root, "never-opened"), "/api/status")).json()).toMatchObject({ project: null });
+    expect((await fetch(`${baseUrl}/api/status`, { headers: { "x-dispatch-project": "%E0" } })).status).toBe(400);
+
+    await inWindow(projectDir, "/api/projects/close", { method: "POST" });
+    expect(await get("/api/status")).toMatchObject({ project: { path: otherProjectDir } });
+    await inWindow(otherProjectDir, "/api/projects/close", { method: "POST" });
+    expect(await get("/api/status")).toMatchObject({ project: null });
+
+    await post("/api/projects/open", { path: projectDir });
+  });
+
   it("scans capabilities and builds the workflow briefing", async () => {
     const snapshot = (await (await post("/api/capabilities/refresh")).json()) as { agents: Record<string, unknown> };
     expect(Object.keys(snapshot.agents)).toEqual(["claude", "codex"]);

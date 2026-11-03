@@ -74,11 +74,18 @@ export class TaskService {
     return (caller.taskId ? this.get(caller.taskId).projectDir : null) ?? this.project.currentPath();
   }
 
-  delegate(caller: Caller, target: string, prompt: string, choice: ModelChoice = defaultModelChoice, images: readonly string[] = []): Task {
+  delegate(
+    caller: Caller,
+    target: string,
+    prompt: string,
+    choice: ModelChoice = defaultModelChoice,
+    images: readonly string[] = [],
+    chosenProject: string | null = this.project.currentPath(),
+  ): Task {
     this.agents.get(target);
     const lineage = this.lineageOf(caller);
     const plan = planDelegation(caller, target, lineage, this.options.maxDepth);
-    const projectDir = lineage[0]?.projectDir ?? this.project.currentPath();
+    const projectDir = lineage[0]?.projectDir ?? chosenProject;
     if (!projectDir) throw new InvalidRequestError("Open a project in Dispatch before delegating tasks");
 
     return this.enqueue({
