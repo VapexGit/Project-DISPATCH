@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AgentRegistry } from "../domain/agent-registry.js";
-import { type Caller, taskIdOf } from "../domain/caller.js";
+import { type Caller, holderOf, taskIdOf } from "../domain/caller.js";
 import { planDelegation } from "../domain/delegation.js";
 import { AgentRunError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
 import { type AgentEvent, type TaskEvent, toNewTaskEvent } from "../domain/event.js";
@@ -36,6 +36,7 @@ export interface TaskServiceOptions {
   readonly maxDepth: number;
   readonly taskIdleMs: number;
   readonly isWaitingForUser: (taskId: string) => boolean;
+  readonly releaseLocks: (holder: string) => void;
   readonly live: LiveSink;
   readonly limits: LimitSink;
 }
@@ -113,7 +114,31 @@ export class TaskService {
     });
   }
 
-  followUp(previousId: string, prompt: string, choice: ModelChoiceChange = {}, images: readonly string[] = []): Task {
+  followUpBy(caller: Caller, previousId: string, prompt: string, choice: ModelChoiceChange = {}): Task {
+    this.assertStartedBy(caller, this.get(previousId));
+    return this.followUp(previousId, prompt, choice, [], caller.agent);
+  }
+
+  cancelBy(caller: Caller, id: string): Task {
+    this.assertStartedBy(caller, this.get(id));
+    return this.cancel(id);
+  }
+
+  private assertStartedBy(caller: Caller, task: Task): void {
+    let first = task;
+    while (first.continuesId) first = this.get(first.continuesId);
+    if (first.requestedBy !== caller.agent) {
+      throw new InvalidRequestError(`Task ${task.id} was started by ${first.requestedBy}, so ${caller.agent} can't change it`);
+    }
+  }
+
+  followUp(
+    previousId: string,
+    prompt: string,
+    choice: ModelChoiceChange = {},
+    images: readonly string[] = [],
+    requestedBy = "user",
+  ): Task {
     const previous = this.get(previousId);
     const next = this.tasks.continuationOf(previousId);
     if (next) throw new InvalidRequestError(`Reply to the latest turn of this conversation (${next.id})`);
@@ -129,7 +154,7 @@ export class TaskService {
       images: [...images],
       id: randomUUID(),
       prompt,
-      requestedBy: "user",
+      requestedBy,
       continuesId: previous.id,
       sessionId: null,
       status: "queued",
@@ -361,6 +386,7 @@ export class TaskService {
     } finally {
       stall.stop();
       inbox.close();
+      this.options.releaseLocks(holderOf({ agent: task.agent, taskId: task.id }));
       this.options.live.clear(task.id);
       this.controllers.delete(task.id);
       this.inboxes.delete(task.id);

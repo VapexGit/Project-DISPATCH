@@ -7,7 +7,7 @@ import type { Caller } from "../domain/caller.js";
 import { DomainError } from "../domain/errors.js";
 import { resourceSchema } from "../domain/lock.js";
 import { questionsSchema } from "../domain/question.js";
-import { type Task, taskStatusSchema } from "../domain/task.js";
+import { type Task, modelSettingSchema, taskStatusSchema } from "../domain/task.js";
 import type { LockService } from "../services/lock-service.js";
 import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
@@ -56,10 +56,35 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "delegate_task",
     {
       description:
-        "Queue a task for another agent. Returns a taskId immediately; poll get_task_result for the outcome. The prompt must be self-contained because the other agent starts with no context.",
-      inputSchema: { agent: z.enum(services.agents.ids()), prompt: z.string().min(1) },
+        "Queue a task for another agent. Returns a taskId immediately; poll get_task_result for the outcome. The prompt must be self-contained because the other agent starts with no context. model and effort are optional and take the names that agent's CLI accepts (Claude: fable, opus, sonnet, haiku with effort low to max); leave them out for the agent's default.",
+      inputSchema: {
+        agent: z.enum(services.agents.ids()),
+        prompt: z.string().min(1),
+        model: modelSettingSchema.optional(),
+        effort: modelSettingSchema.optional(),
+      },
     },
-    ({ agent, prompt }) => respond(() => summarize(services.tasks.delegate(caller, agent, prompt))),
+    ({ agent, prompt, model, effort }) =>
+      respond(() => summarize(services.tasks.delegate(caller, agent, prompt, { model: model ?? null, effort: effort ?? null }))),
+  );
+
+  server.registerTool(
+    "follow_up_task",
+    {
+      description:
+        "Send another message to a task you delegated, in the same session, so the other agent keeps everything it already knows. Use it to ask for changes or a next step instead of delegating from scratch. If that turn is still running, Claude takes the message straight away; otherwise it becomes the next turn. Returns the turn that will handle it: poll get_task_result with that taskId.",
+      inputSchema: { taskId: z.string().min(1), prompt: z.string().min(1) },
+    },
+    ({ taskId, prompt }) => respond(() => summarize(services.tasks.followUpBy(caller, taskId, prompt))),
+  );
+
+  server.registerTool(
+    "cancel_task",
+    {
+      description: "Stop a task you delegated that is queued or running, for example when it went the wrong way or is no longer needed.",
+      inputSchema: { taskId: z.string().min(1) },
+    },
+    ({ taskId }) => respond(() => summarize(services.tasks.cancelBy(caller, taskId))),
   );
 
   server.registerTool(
@@ -88,10 +113,19 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "acquire_lock",
     {
       description:
-        "Lease a resource before writing to it. Resources: file:<repo-relative path>, studio:<studio_id>:<instance path>, browser:<profile>, desktop:main. Calling again while holding the lock renews it, including a lock taken in an earlier turn of your session. If another session holds it, the call fails; release_lock can take it over.",
+        "Lease a resource before writing to it. Resources: file:<project-relative or absolute path>, studio:<studio_id>:<instance path>, browser:<profile>, desktop:main. A relative file path belongs to your project, so the same name in another project is a different lock. Calling again while holding the lock renews it. Your locks are released when your turn ends. If another session holds it, the call fails; release_lock can take it over.",
       inputSchema: { resource: resourceSchema, ttlSeconds: z.number().int().min(1).max(3600).default(600) },
     },
     ({ resource, ttlSeconds }) => respond(() => services.locks.acquire(caller, resource, ttlSeconds)),
+  );
+
+  server.registerTool(
+    "list_locks",
+    {
+      description:
+        "List every lock held right now, with its holder (agent:taskId, or just the agent for a session Dispatch doesn't run) and when it expires. file: locks show the full path, so you can tell which project each belongs to.",
+    },
+    () => respond(() => services.locks.active()),
   );
 
   server.registerTool(

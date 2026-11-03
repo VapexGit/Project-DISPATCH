@@ -29,7 +29,7 @@ function cascadeFrom(anchor: BrowserWindow | undefined): { x?: number; y?: numbe
   return { x: x + cascadeOffset, y: y + cascadeOffset };
 }
 
-function createWindow(): void {
+function createWindow(startOnWelcome: boolean): void {
   const created = new BrowserWindow({
     ...cascadeFrom(BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().at(-1)),
     width: 1480,
@@ -48,7 +48,7 @@ function createWindow(): void {
     return { action: "deny" };
   });
   created.on("focus", () => created.flashFrame(false));
-  void created.loadURL(coordinator.url);
+  void created.loadURL(startOnWelcome ? `${coordinator.url}/?welcome` : coordinator.url);
 }
 
 async function recoverFromCrash(logTail: string): Promise<void> {
@@ -77,7 +77,7 @@ async function boot(): Promise<void> {
     dialog.showErrorBox("Dispatch could not start the coordinator", errorMessage(error));
     return app.quit();
   }
-  createWindow();
+  createWindow(false);
 }
 
 ipcMain.handle("folder:choose", async (event, title: unknown) => {
@@ -99,7 +99,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (BrowserWindow.getAllWindows().length > 0) createWindow();
+    if (BrowserWindow.getAllWindows().length > 0) createWindow(true);
   });
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", (event) => {

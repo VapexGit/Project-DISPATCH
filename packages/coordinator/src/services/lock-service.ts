@@ -11,7 +11,7 @@ export class LockService {
   ) {}
 
   acquire(caller: Caller, resource: string, ttlSeconds: number): Lock {
-    const key = normalizeResource(resource);
+    const key = this.keyFor(caller, resource);
     const holder = holderOf(caller);
     const now = this.now();
     const existing = this.locks.find(key);
@@ -25,13 +25,17 @@ export class LockService {
     return lock;
   }
 
-  heldByOther(caller: Caller, resource: string): Lock | undefined {
-    const existing = this.locks.find(normalizeResource(resource));
+  active(): Lock[] {
+    return this.locks.activeAt(this.now().toISOString());
+  }
+
+  heldByOther(caller: Caller, resource: string, projectDir: string | null): Lock | undefined {
+    const existing = this.locks.find(normalizeResource(resource, projectDir));
     return existing && existing.holder !== holderOf(caller) && isActive(existing, this.now()) ? existing : undefined;
   }
 
   release(caller: Caller, resource: string, reason?: string): NoticeDelivery | null {
-    const key = normalizeResource(resource);
+    const key = this.keyFor(caller, resource);
     const existing = this.locks.find(key);
 
     if (!existing || !isActive(existing, this.now())) throw new NotFoundError(`${key} is not locked`);
@@ -47,6 +51,10 @@ export class LockService {
 
     this.locks.delete(key);
     return this.sessions.notify(existing.holder, lockReleasedNotice(key, holderOf(caller), reason));
+  }
+
+  private keyFor(caller: Caller, resource: string): string {
+    return normalizeResource(resource, this.sessions.projectDirFor(caller));
   }
 
   private owns(caller: Caller, lock: Lock): boolean {

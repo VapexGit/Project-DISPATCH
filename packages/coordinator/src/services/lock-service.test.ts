@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
 import type { SessionNotifier } from "../domain/ports.js";
@@ -7,11 +8,15 @@ import { LockService } from "./lock-service.js";
 
 const claude = { agent: "claude", taskId: null };
 const codex = { agent: "codex", taskId: null };
+const projectA = resolve("Project A");
+const projectB = resolve("Project B");
+const inProjectB = { agent: "codex", taskId: "in-b" };
 
 function createService() {
   let now = new Date("2026-01-01T00:00:00.000Z");
   const notices: { holder: string; text: string }[] = [];
   const sessions: SessionNotifier = {
+    projectDirFor: (caller) => (caller.taskId === inProjectB.taskId ? projectB : projectA),
     sameSession: (caller, holder) => caller.taskId === "turn-2" && holder === "claude:turn-1",
     notify: (holder, text) => {
       notices.push({ holder, text });
@@ -36,6 +41,29 @@ describe("LockService", () => {
     const { service } = createService();
     service.acquire(claude, "file:src\\Inventory.luau", 60);
     expect(() => service.acquire(codex, "file:./SRC/inventory.luau", 60)).toThrow(LockHeldError);
+  });
+
+  it("keeps the same relative path in two projects as two locks", () => {
+    const { service } = createService();
+    service.acquire(claude, "file:CLAUDE.md", 60);
+    expect(service.acquire(inProjectB, "file:CLAUDE.md", 60).resource).toBe(`file:${join(projectB, "claude.md").replaceAll("\\", "/").toLowerCase()}`);
+    expect(service.active()).toHaveLength(2);
+  });
+
+  it("treats an absolute path and the project-relative path as one lock", () => {
+    const { service } = createService();
+    service.acquire(claude, "file:src/Shop.luau", 60);
+    expect(() => service.acquire(inProjectB, `file:${join(projectA, "src", "shop.luau")}`, 60)).toThrow(LockHeldError);
+    expect(service.heldByOther({ agent: "user", taskId: null }, "file:src/shop.luau", projectA)?.holder).toBe("claude");
+    expect(service.heldByOther({ agent: "user", taskId: null }, "file:src/shop.luau", projectB)).toBeUndefined();
+  });
+
+  it("lists only locks that have not expired", () => {
+    const { service, advance } = createService();
+    service.acquire(claude, "browser:main", 30);
+    service.acquire(codex, "desktop:main", 90);
+    advance(60);
+    expect(service.active().map((lock) => lock.resource)).toEqual(["desktop:main"]);
   });
 
   it("renews a lock for the same holder", () => {
@@ -75,7 +103,7 @@ describe("LockService", () => {
 
     expect(notices).toHaveLength(1);
     expect(notices[0]?.holder).toBe("claude");
-    expect(notices[0]?.text).toContain("codex released your lock on file:src/shop.luau");
+    expect(notices[0]?.text).toMatch(/codex released your lock on file:.*\/src\/shop\.luau\./);
     expect(notices[0]?.text).toContain("fixing the price bug");
     expect(service.acquire(codex, "file:src/shop.luau", 60).holder).toBe("codex");
   });

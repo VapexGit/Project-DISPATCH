@@ -48,9 +48,12 @@ describe("coordinator over MCP", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "acquire_lock",
       "ask_user",
+      "cancel_task",
       "delegate_task",
+      "follow_up_task",
       "get_task_result",
       "get_workflow",
+      "list_locks",
       "list_tasks",
       "notify_user",
       "release_lock",
@@ -68,6 +71,47 @@ describe("coordinator over MCP", () => {
 
     const result = json(await call(client, "get_task_result", { taskId: queued.taskId }));
     expect(result).toMatchObject({ status: "succeeded", result: "codex says hi", requestedBy: "claude" });
+    await client.close();
+  });
+
+  it("delegates with a chosen model, then continues the same session", async () => {
+    const client = await connect("/mcp/claude");
+    const first = json(
+      await call(client, "delegate_task", { agent: "codex", prompt: "draw a cat", model: "codex-model", effort: "high" }),
+    ) as { taskId: string };
+    await coordinator.tasks.drain();
+    expect(coordinator.tasks.get(first.taskId)).toMatchObject({ model: "codex-model", effort: "high" });
+
+    const next = json(await call(client, "follow_up_task", { taskId: first.taskId, prompt: "make it orange" })) as { taskId: string };
+    expect(coordinator.tasks.get(next.taskId)).toMatchObject({ continuesId: first.taskId, requestedBy: "claude", model: "codex-model" });
+    await coordinator.tasks.drain();
+
+    const finished = await call(client, "cancel_task", { taskId: next.taskId });
+    expect(finished.content[0]?.text).toMatch(/already finished/);
+    await client.close();
+  });
+
+  it("refuses to continue or cancel a task the caller did not start", async () => {
+    const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "codex", "the user's task");
+    await coordinator.tasks.drain();
+    const client = await connect("/mcp/claude");
+    for (const [name, args] of [
+      ["follow_up_task", { taskId: task.id, prompt: "hijack" }],
+      ["cancel_task", { taskId: task.id }],
+    ] as const) {
+      const refused = await call(client, name, args);
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.text).toMatch(/started by user/);
+    }
+    await client.close();
+  });
+
+  it("lists the locks held right now", async () => {
+    const client = await connect("/mcp/codex");
+    await call(client, "acquire_lock", { resource: "studio:1:Workspace.Listed", ttlSeconds: 60 });
+    const listed = json(await call(client, "list_locks")) as { resource: string; holder: string }[];
+    expect(listed).toContainEqual(expect.objectContaining({ resource: "studio:1:Workspace.Listed", holder: "codex" }));
+    await call(client, "release_lock", { resource: "studio:1:Workspace.Listed" });
     await client.close();
   });
 

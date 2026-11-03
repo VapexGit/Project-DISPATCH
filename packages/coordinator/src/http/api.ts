@@ -136,9 +136,11 @@ const routes: Readonly<Record<string, Route>> = {
     deps.projects.files(projectOf(request, deps)).read(parse(z.string().min(1), url.searchParams.get("path"))),
   "PUT /file": async (request, _url, deps) => {
     const body = parse(saveFileBody, await readJson(request));
-    const lock = deps.locks.heldByOther(userCaller, `file:${body.path}`);
+    const projectDir = projectOf(request, deps);
+    const files = deps.projects.files(projectDir);
+    const lock = deps.locks.heldByOther(userCaller, `file:${body.path}`, projectDir);
     if (lock && !body.force) throw new LockHeldError(`${lock.holder} has locked ${body.path} until ${lock.expiresAt}`);
-    return deps.projects.files(projectOf(request, deps)).write(body.path, body.content, body.force ? null : body.baseHash);
+    return files.write(body.path, body.content, body.force ? null : body.baseHash);
   },
   "GET /events": (_request, url, deps) => {
     const after = url.searchParams.get("after");

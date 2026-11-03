@@ -24,6 +24,19 @@ function describeAgent(agent: string, report: AgentCapabilityReport | undefined)
   return lines;
 }
 
+const imageSkill = "imagegen";
+
+function imageSection(agents: readonly string[], capabilities: CapabilitySnapshot): string[] {
+  const makers = agents.filter((agent) => capabilities.agents[agent]?.skills.includes(imageSkill));
+  if (makers.length === 0) return [];
+  return [
+    "## Images",
+    `- To generate or edit an image, use ${makers.map((agent) => `${agent}'s \`$${imageSkill}\` skill`).join(" or ")}. If that is not you, delegate it with a prompt that says what the image shows, its style and size, and where to save it in the project. If that agent is already in your chain, leave the image to it and say so in your result.`,
+    "- Never make images by driving a website such as ChatGPT or another image generator in the user's browser. It uses the user's accounts and is slower and less reliable than the skill.",
+    "",
+  ];
+}
+
 export function buildBriefing({ projectDir, agents, capabilities }: BriefingInput): string {
   return [
     "# Dispatch workflow",
@@ -35,12 +48,16 @@ export function buildBriefing({ projectDir, agents, capabilities }: BriefingInpu
     "- `delegate_task(agent, prompt)` hands a task to another agent and returns a taskId immediately. Poll `get_task_result(taskId)` for the outcome, and keep working on something else while you wait.",
     "- The other agent starts with no context. Write a self-contained prompt: the goal, the files involved, constraints, and what done looks like.",
     "- A delegated result is the other agent's report. Verify its claims before you build on them.",
+    "- `follow_up_task(taskId, prompt)` continues a task you delegated in the same session, so the other agent keeps its context. Use it for changes and next steps. `cancel_task(taskId)` stops one that went the wrong way.",
+    "- `delegate_task` takes an optional `model` and `effort`: a faster model for simple work, a stronger one or more effort for hard work.",
     "- You cannot delegate back to an agent already in your chain, and chains stop at two levels.",
     "- Delegate when the other agent is better placed, or to get an independent review. Do small work yourself.",
     "",
+    ...imageSection(agents, capabilities),
     "## Shared resources",
-    "- Call `acquire_lock(resource, ttlSeconds)` before you write anything the other agent might touch, and `release_lock(resource)` when you finish.",
-    "- Resources: `file:<project-relative path>`, `studio:<studio_id>:<instance path>`, `browser:<profile>` and `desktop:main`.",
+    "- Call `acquire_lock(resource, ttlSeconds)` before you write anything the other agent might touch, and `release_lock(resource)` when you finish. Locks you still hold are released when your turn ends.",
+    "- Resources: `file:<project-relative or absolute path>`, `studio:<studio_id>:<instance path>`, `browser:<profile>` and `desktop:main`. File locks belong to one project, so the same file name in another project is a different lock.",
+    "- `list_locks()` shows every lock held right now and who holds it.",
     "- If a lock is held, work on something else, coordinate through a delegated task, or take it over. Never write to a locked resource.",
     "- To take over a lock, call `release_lock(resource, reason)` and then `acquire_lock`. Any agent can release any lock. `reason` says what you are about to do, and the session that held the lock gets it as a message.",
     "- Never revert or rewrite the other agent's work without saying so.",
@@ -56,6 +73,7 @@ export function buildBriefing({ projectDir, agents, capabilities }: BriefingInpu
     "- `screenshot` shows you the screen or one window. `list_windows`, `focus_window`, `mouse` and `keyboard` work any desktop app the way the user would.",
     "- Hold the `desktop:main` lock while you use `focus_window`, `mouse` or `keyboard`, because both agents share one pointer and keyboard. The user may be at the machine too, so keep these bursts short and check each step with a screenshot.",
     "- Prefer a shell command, an MCP server or an app's own automation when one does the job. Use the mouse and keyboard for what has no other way in.",
+    "- Don't hand work to another AI service through the browser when an agent here can do it. Delegate to that agent instead.",
     "",
     "## What each agent can use",
     ...agents.flatMap((agent) => [...describeAgent(agent, capabilities.agents[agent]), ""]),

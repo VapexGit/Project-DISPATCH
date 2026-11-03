@@ -86,6 +86,7 @@ export async function createCoordinator(
   const questions = new QuestionService(taskEvents);
   const live = new LiveFeed();
   const limits = new LimitTracker();
+  const lockRepository = new SqliteLockRepository(database);
   const tasks = new TaskService(
     new SqliteTaskRepository(database),
     taskEvents,
@@ -97,12 +98,13 @@ export async function createCoordinator(
       maxDepth: 2,
       taskIdleMs: options.taskIdleMs ?? 5_000,
       isWaitingForUser: (taskId) => questions.isWaiting(taskId),
+      releaseLocks: (holder) => lockRepository.deleteHeldBy(holder),
       live,
       limits,
     },
     silentLogger,
   );
-  const locks = new LockService(new SqliteLockRepository(database), tasks);
+  const locks = new LockService(lockRepository, tasks);
   const projectDir = options.projectDir === undefined ? testProjectDir : options.projectDir;
   if (projectDir) await projects.open(projectDir);
   return { database, agents, tasks, locks, questions, feed: taskEvents, live, limits, projects, capabilities, briefing };

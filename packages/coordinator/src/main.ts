@@ -44,6 +44,7 @@ const live = new LiveFeed();
 const limits = new LimitTracker();
 const desktop = config.desktopTools && process.platform === "win32" ? new WindowsDesktop() : null;
 const questions = new QuestionService(taskEvents);
+const lockRepository = new SqliteLockRepository(database);
 const tasks = new TaskService(
   new SqliteTaskRepository(database),
   taskEvents,
@@ -55,12 +56,13 @@ const tasks = new TaskService(
     maxDepth: config.maxDepth,
     taskIdleMs: config.taskIdleMs,
     isWaitingForUser: (taskId) => questions.isWaiting(taskId),
+    releaseLocks: (holder) => lockRepository.deleteHeldBy(holder),
     live,
     limits,
   },
   logger,
 );
-const locks = new LockService(new SqliteLockRepository(database), tasks);
+const locks = new LockService(lockRepository, tasks);
 const briefingFor = (caller: Caller): string => briefing(tasks.projectDirFor(caller));
 
 const interrupted = tasks.recoverInterrupted();

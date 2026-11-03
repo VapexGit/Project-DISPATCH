@@ -32,6 +32,23 @@ describe("TaskService", () => {
     expect(request?.prompt).toContain("review inventory");
   });
 
+  it("releases the locks a run still holds when its turn ends", async () => {
+    const coordinator = await createCoordinator([
+      new FakeAgent("claude"),
+      new FakeAgent("codex", async (request) => {
+        const taskId = new URL(request.coordinatorUrl).searchParams.get("task");
+        coordinator.locks.acquire({ agent: "codex", taskId }, "file:CLAUDE.md", 600);
+        return "edited";
+      }),
+    ]);
+    coordinator.locks.acquire(claude, "desktop:main", 600);
+
+    coordinator.tasks.delegate(claude, "codex", "edit the rules");
+    await coordinator.tasks.drain();
+
+    expect(coordinator.locks.active().map((lock) => lock.holder)).toEqual(["claude"]);
+  });
+
   it("resumes the agent session for follow-up turns", async () => {
     const codex = new FakeAgent("codex", async (request) => {
       request.onSession("thread-1");

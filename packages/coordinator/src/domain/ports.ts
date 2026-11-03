@@ -40,13 +40,16 @@ export interface TaskRepository {
 
 export interface LockRepository {
   find(resource: string): Lock | undefined;
+  activeAt(now: string): Lock[];
   save(lock: Lock): void;
   delete(resource: string): void;
+  deleteHeldBy(holder: string): void;
 }
 
 export type NoticeDelivery = "delivered" | "next-turn" | "unreachable";
 
 export interface SessionNotifier {
+  projectDirFor(caller: Caller): string | null;
   sameSession(caller: Caller, holder: string): boolean;
   notify(holder: string, text: string): NoticeDelivery;
 }

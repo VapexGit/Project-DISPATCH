@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { z } from "zod";
 
 export const lockSchema = z.object({
@@ -15,14 +16,11 @@ export const resourceSchema = z
     "Resource must be file:<path>, studio:<studio_id>:<instance path>, browser:<profile> or desktop:main",
   );
 
-export function normalizeResource(resource: string): string {
+export function normalizeResource(resource: string, projectDir: string | null): string {
   if (!resource.startsWith("file:")) return resource;
-  const path = resource
-    .slice("file:".length)
-    .replaceAll("\\", "/")
-    .replace(/^\.\//, "")
-    .toLowerCase();
-  return `file:${path}`;
+  const path = resource.slice("file:".length);
+  const full = projectDir ? resolve(projectDir, path) : path.replace(/^\.[\\/]/, "");
+  return `file:${full.replaceAll("\\", "/").toLowerCase()}`;
 }
 
 export function isActive(lock: Lock, now: Date): boolean {
