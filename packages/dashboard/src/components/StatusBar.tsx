@@ -1,4 +1,4 @@
-import type { Project, Task } from "../api";
+import type { ClaudeAccounts, Project, Task } from "../api";
 import { type ThemeId, themeLabels } from "../settings";
 import styles from "./StatusBar.module.css";
 
@@ -15,12 +15,16 @@ interface StatusBarProps {
   readonly onSwitchProject: () => void;
   readonly onCycleTheme: () => void;
   readonly onOpenSettings: () => void;
+  readonly claudeAccount: ClaudeAccounts | null;
+  readonly onOpenClaudeAccounts: () => void;
 }
 
 export function StatusBar(props: StatusBarProps) {
   const { online, project, agents, tasks, waiting, onOpenWaiting, outdated, onOpenAgentDetails, theme, onSwitchProject, onCycleTheme, onOpenSettings } =
     props;
+  const { claudeAccount, onOpenClaudeAccounts } = props;
   const queued = tasks.filter((task) => task.status === "queued").length;
+  const activeClaude = claudeAccount?.accounts.find((account) => account.id === claudeAccount.active);
 
   return (
     <footer className={styles.bar} data-online={online}>
@@ -52,6 +56,11 @@ export function StatusBar(props: StatusBarProps) {
         </button>
       )}
       <span className={styles.grow} />
+      {activeClaude && (
+        <button type="button" className={styles.item} title={`${activeClaude.email ?? "Not signed in"} · click to switch Claude accounts`} onClick={onOpenClaudeAccounts}>
+          ⇄ Claude: {activeClaude.name}
+        </button>
+      )}
       <span className={styles.item}>Ctrl+B sidebar · Ctrl+J panel</span>
       <button type="button" className={styles.item} onClick={onCycleTheme} title="Switch theme">
         ◐ {themeLabels[theme]}

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { ClaudeAgent } from "./agents/claude-agent.js";
+import { ClaudeAgent, claudeUsageReport } from "./agents/claude-agent.js";
 import { CodexAgent } from "./agents/codex-agent.js";
 import { loadConfig } from "./config.js";
 import { WindowsDesktop } from "./desktop/windows-desktop.js";
@@ -11,6 +11,7 @@ import { createHttpServer } from "./http/server.js";
 import { createStaticHandler } from "./http/static.js";
 import { createLogger } from "./logger.js";
 import { createMcpHandler } from "./mcp/handler.js";
+import { ClaudeAccounts } from "./services/claude-accounts.js";
 import { CapabilityService } from "./services/capability-service.js";
 import { EventFeed } from "./services/event-feed.js";
 import { LimitTracker } from "./services/limit-tracker.js";
@@ -30,8 +31,10 @@ const config = loadConfig(process.env);
 const logger = createLogger("coordinator");
 const database = openDatabase(config.databasePath);
 const images = new FileImageStore(config.imagesDir);
+const limits = new LimitTracker();
+const claudeAccounts = new ClaudeAccounts(config.claudeAccounts, () => limits.clear("claude"), (env, signal) => claudeUsageReport("claude", env, signal));
 const agents = new AgentRegistry([
-  new ClaudeAgent(images, config.claudeSettingsPath, config.toolTimeoutMs),
+  new ClaudeAgent(images, claudeAccounts, config.toolTimeoutMs),
   new CodexAgent(config.codexHome, images),
 ]);
 const projects = new ProjectService(new SqliteProjectRepository(database));
@@ -41,7 +44,6 @@ const briefing = (projectDir: string | null): string =>
 
 const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
 const live = new LiveFeed();
-const limits = new LimitTracker();
 const desktop = config.desktopTools && process.platform === "win32" ? new WindowsDesktop() : null;
 const questions = new QuestionService(taskEvents);
 const lockRepository = new SqliteLockRepository(database);
@@ -70,7 +72,7 @@ if (interrupted > 0) logger.info("marked interrupted tasks as failed", { count: 
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
-  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, briefing, limits },
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, briefing, limits, claudeAccounts },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
   handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),

@@ -6,6 +6,7 @@ import { ActivityFeed } from "./components/ActivityFeed";
 import { AgentDetailsView } from "./components/AgentDetailsView";
 import { AgentsView } from "./components/AgentsView";
 import { BriefingView } from "./components/BriefingView";
+import { ClaudeAccountsDrawer } from "./components/ClaudeAccountsDrawer";
 import { type FileChange, ExplorerView } from "./components/ExplorerView";
 import type { ModelSettings } from "./components/ModelPicker";
 import { OverviewView } from "./components/OverviewView";
@@ -88,6 +89,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
   const [dirtyFiles, setDirtyFiles] = useState<ReadonlySet<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [claudeAccountsOpen, setClaudeAccountsOpen] = useState(false);
   const [promptAgent, setPromptAgent] = useState("claude");
   const [focusToken, setFocusToken] = useState(0);
   const capabilities = useCapabilities();
@@ -441,9 +443,14 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
         onSwitchProject={() => setSwitcherOpen(true)}
         onCycleTheme={cycleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
+        claudeAccount={status?.claudeAccount ?? null}
+        onOpenClaudeAccounts={() => setClaudeAccountsOpen(true)}
       />
 
       {settingsOpen && <SettingsPanel settings={settings} onChange={update} onReset={reset} onClose={() => setSettingsOpen(false)} />}
+      {claudeAccountsOpen && status && (
+        <ClaudeAccountsDrawer accounts={status.claudeAccount} onChanged={() => void refresh()} onClose={() => setClaudeAccountsOpen(false)} />
+      )}
       {switcherOpen && (
         <ProjectSwitcher
           project={project}

@@ -2,12 +2,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
+import { claudeAccountIdSchema, claudeAccountNameSchema } from "../domain/claude-account.js";
 import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
 import { describeLimits } from "../domain/limits.js";
 import { learnModels } from "../domain/models.js";
 import { answersSchema } from "../domain/question.js";
 import type { ImageStore } from "../domain/ports.js";
 import { type PromptImages, modelSettingSchema, promptImagesSchema } from "../domain/task.js";
+import type { ClaudeAccounts } from "../services/claude-accounts.js";
 import type { CapabilityService } from "../services/capability-service.js";
 import type { EventFeed } from "../services/event-feed.js";
 import type { LimitTracker } from "../services/limit-tracker.js";
@@ -28,6 +30,7 @@ export interface ApiDependencies {
   readonly images: ImageStore;
   readonly briefing: (projectDir: string | null) => string;
   readonly limits: LimitTracker;
+  readonly claudeAccounts: ClaudeAccounts;
 }
 
 const saveFileBody = z.object({
@@ -48,6 +51,8 @@ const usageTimeoutMs = 60_000;
 const taskPath = /^\/tasks\/([^/]+)(\/events|\/cancel)?$/;
 const afterSchema = z.coerce.number().int().min(0);
 const pathBody = z.object({ path: z.string().min(1) });
+const accountBody = z.object({ account: claudeAccountIdSchema });
+const renameAccountBody = z.object({ account: claudeAccountIdSchema, name: claudeAccountNameSchema });
 const imageOnlyPrompt = "[Image]";
 const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]) };
 const projectHeader = "x-dispatch-project";
@@ -99,10 +104,24 @@ function saveImages(images: PromptImages, deps: ApiDependencies): string[] {
 type Route = (request: IncomingMessage, url: URL, deps: ApiDependencies) => Promise<unknown> | unknown;
 
 const routes: Readonly<Record<string, Route>> = {
-  "GET /status": (request, _url, deps) => ({
+  "GET /status": async (request, _url, deps) => ({
     project: deps.projects.project(projectOf(request, deps)),
     agents: deps.agents.ids(),
     limits: deps.limits.all(),
+    claudeAccount: await deps.claudeAccounts.snapshot(),
+  }),
+  "POST /claude-account/use": async (request, _url, deps) =>
+    deps.claudeAccounts.use(parse(accountBody, await readJson(request)).account),
+  "POST /claude-account/sign-in": async (request, _url, deps) => {
+    await deps.claudeAccounts.signIn(parse(accountBody, await readJson(request)).account);
+    return deps.claudeAccounts.snapshot();
+  },
+  "POST /claude-account/rename": async (request, _url, deps) => {
+    const { account, name } = parse(renameAccountBody, await readJson(request));
+    return deps.claudeAccounts.rename(account, name);
+  },
+  "GET /claude-account/usage": async (_request, url, deps) => ({
+    report: await deps.claudeAccounts.usage(parse(claudeAccountIdSchema, url.searchParams.get("account")), AbortSignal.timeout(usageTimeoutMs)),
   }),
   "GET /usage": async (_request, url, deps) => {
     const agent = deps.agents.get(parse(z.string().min(1), url.searchParams.get("agent")));

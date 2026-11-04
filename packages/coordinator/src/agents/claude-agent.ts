@@ -4,7 +4,7 @@ import type { Writable } from "node:stream";
 import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
-import type { AgentAdapter, AgentRunRequest, ImageStore, StoredImage } from "../domain/ports.js";
+import type { AgentAdapter, AgentRunRequest, ClaudeAccountSource, ImageStore, StoredImage } from "../domain/ports.js";
 import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } from "./capability-scan.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
@@ -45,12 +45,16 @@ export function parseClaudeUsage(lines: readonly string[]): string {
   return parsed.data.result;
 }
 
+export async function claudeUsageReport(command: string, env: Readonly<Record<string, string>>, signal: AbortSignal): Promise<string> {
+  return parseClaudeUsage(await collectLines(command, ["-p", "/usage", "--no-session-persistence", "--output-format", "json"], signal, env));
+}
+
 export class ClaudeAgent implements AgentAdapter {
   readonly id = "claude";
 
   constructor(
     private readonly images: ImageStore,
-    private readonly settingsPath: string,
+    private readonly account: ClaudeAccountSource,
     private readonly toolTimeoutMs: number,
     private readonly command = "claude",
   ) {}
@@ -59,7 +63,7 @@ export class ClaudeAgent implements AgentAdapter {
     const [version, latestVersion, lines, skills] = await Promise.all([
       versionOf(this.command, signal),
       latestVersionOf(npmPackage, signal),
-      collectLines(this.command, ["mcp", "list"], signal),
+      collectLines(this.command, ["mcp", "list"], signal, this.account.env()),
       skillsIn(".claude", "skills"),
     ]);
     return { version, latestVersion, mcpServers: parseClaudeMcpList(lines), skills };
@@ -73,8 +77,8 @@ export class ClaudeAgent implements AgentAdapter {
     return claudeModelLabel(id);
   }
 
-  async usageReport(signal: AbortSignal): Promise<string> {
-    return parseClaudeUsage(await collectLines(this.command, ["-p", "/usage", "--no-session-persistence", "--output-format", "json"], signal));
+  usageReport(signal: AbortSignal): Promise<string> {
+    return claudeUsageReport(this.command, this.account.env(), signal);
   }
 
   update(signal: AbortSignal): Promise<void> {
@@ -86,7 +90,7 @@ export class ClaudeAgent implements AgentAdapter {
       const mcpConfigPath = join(dir, "mcp.json");
       await writeFile(mcpConfigPath, claudeMcpConfig(request.coordinatorUrl));
 
-      const settings = await readFile(this.settingsPath, "utf8").catch(() => null);
+      const settings = await readFile(this.account.settingsPath(), "utf8").catch(() => null);
       const parser = new ClaudeStreamParser(
         request.cwd,
         this.images,
@@ -143,7 +147,7 @@ export class ClaudeAgent implements AgentAdapter {
             request.inbox.listenForStops((subagentId) => input?.write(claudeStopTaskLine(subagentId)));
           },
           signal: request.signal,
-          env: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0", MCP_TOOL_TIMEOUT: String(this.toolTimeoutMs) },
+          env: { ...this.account.env(), CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0", MCP_TOOL_TIMEOUT: String(this.toolTimeoutMs) },
           onLine: (line) => {
             parser.push(line);
             if (parser.done) endInput();

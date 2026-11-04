@@ -8,6 +8,10 @@ export class LimitTracker implements LimitSink {
     this.latest.set(agent, limits);
   }
 
+  clear(agent: string): void {
+    this.latest.delete(agent);
+  }
+
   of(agent: string): AgentLimits | undefined {
     return this.latest.get(agent);
   }

@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import type { ClaudeAccountPaths } from "./services/claude-accounts.js";
 
 const bundledDashboard = fileURLToPath(new URL("../../dashboard/dist", import.meta.url));
 
@@ -16,7 +17,8 @@ const environmentSchema = z.object({
   COORDINATOR_TOOL_TIMEOUT_MINUTES: z.coerce.number().positive().default(10),
   COORDINATOR_DESKTOP_TOOLS: z.enum(["on", "off"]).default("on"),
   CODEX_HOME: z.string().min(1).default(join(homedir(), ".codex")),
-  CLAUDE_CONFIG_DIR: z.string().min(1).default(join(homedir(), ".claude")),
+  CLAUDE_CONFIG_DIR: z.string().min(1).optional(),
+  CLAUDE_SECOND_CONFIG_DIR: z.string().min(1).default(join(homedir(), ".claude-second")),
 });
 
 export interface Config {
@@ -31,7 +33,7 @@ export interface Config {
   readonly toolTimeoutMs: number;
   readonly desktopTools: boolean;
   readonly codexHome: string;
-  readonly claudeSettingsPath: string;
+  readonly claudeAccounts: ClaudeAccountPaths;
 }
 
 export function loadConfig(environment: NodeJS.ProcessEnv): Config {
@@ -50,6 +52,11 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     toolTimeoutMs: parsed.COORDINATOR_TOOL_TIMEOUT_MINUTES * 60_000,
     desktopTools: parsed.COORDINATOR_DESKTOP_TOOLS === "on",
     codexHome: resolve(parsed.CODEX_HOME),
-    claudeSettingsPath: join(resolve(parsed.CLAUDE_CONFIG_DIR), "settings.json"),
+    claudeAccounts: {
+      mainDir: parsed.CLAUDE_CONFIG_DIR ? resolve(parsed.CLAUDE_CONFIG_DIR) : join(homedir(), ".claude"),
+      mainGlobalConfig: parsed.CLAUDE_CONFIG_DIR ? join(resolve(parsed.CLAUDE_CONFIG_DIR), ".claude.json") : join(homedir(), ".claude.json"),
+      secondDir: resolve(parsed.CLAUDE_SECOND_CONFIG_DIR),
+      stateFile: join(dirname(resolve(parsed.COORDINATOR_DB)), "claude-account.json"),
+    },
   };
 }

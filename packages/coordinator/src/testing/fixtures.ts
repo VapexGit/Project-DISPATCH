@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { AgentRegistry } from "../domain/agent-registry.js";
 import { buildBriefing } from "../domain/briefing.js";
 import type { AgentCapabilities, ModelOption } from "../domain/capabilities.js";
@@ -7,6 +8,7 @@ import { createImageHandler } from "../http/images.js";
 import { createHttpServer } from "../http/server.js";
 import { createStaticHandler } from "../http/static.js";
 import { createMcpHandler } from "../mcp/handler.js";
+import { ClaudeAccounts } from "../services/claude-accounts.js";
 import { CapabilityService } from "../services/capability-service.js";
 import { EventFeed } from "../services/event-feed.js";
 import { LimitTracker } from "../services/limit-tracker.js";
@@ -115,8 +117,18 @@ export type Coordinator = Awaited<ReturnType<typeof createCoordinator>>;
 export function createTestServer(coordinator: Coordinator, dashboardDir: string, imagesDir = dashboardDir, desktop: DesktopControl | null = null) {
   const { agents, tasks, locks, questions, feed, live, limits, projects, capabilities, briefing } = coordinator;
   const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
+  const claudeAccounts = new ClaudeAccounts(
+    {
+      mainDir: join(imagesDir, "claude-main"),
+      mainGlobalConfig: join(imagesDir, "claude-main.json"),
+      secondDir: join(imagesDir, "claude-second"),
+      stateFile: join(imagesDir, "claude-account.json"),
+    },
+    () => limits.clear("claude"),
+    async (env) => `usage for ${env["CLAUDE_CONFIG_DIR"] ?? "main"}`,
+  );
   return createHttpServer({
-    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), briefing, limits },
+    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), briefing, limits, claudeAccounts },
     live,
     localHosts: new Set(["127.0.0.1", "localhost"]),
     handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),

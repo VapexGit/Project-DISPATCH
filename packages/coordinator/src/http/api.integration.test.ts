@@ -386,3 +386,55 @@ describe("REST API", () => {
     expect((await fetch(`${baseUrl}/api/image?path=${missing}`)).status).toBe(404);
   });
 });
+
+describe("Claude accounts", () => {
+  it("switches Claude to the second account, sharing chats, settings and MCP servers, and forgets the old account's limits", async () => {
+    mkdirSync(join(imagesDir, "claude-main", "projects"), { recursive: true });
+    writeFileSync(join(imagesDir, "claude-main", "settings.json"), '{"effortLevel":"high"}');
+    writeFileSync(join(imagesDir, "claude-main.json"), JSON.stringify({ oauthAccount: { emailAddress: "me@example.com" }, mcpServers: { studio: { command: "studio" } } }));
+    await post("/api/tasks", { agent: "claude", prompt: "anything" });
+    await coordinator.tasks.drain();
+
+    const switched = await post("/api/claude-account/use", { account: "second" });
+
+    expect(await switched.json()).toEqual({
+      active: "second",
+      accounts: [
+        { id: "main", name: "Main", email: "me@example.com" },
+        { id: "second", name: "Second", email: null },
+      ],
+    });
+    const second = join(imagesDir, "claude-second");
+    expect(existsSync(join(second, "projects"))).toBe(true);
+    expect(readFileSync(join(second, "settings.json"), "utf8")).toBe('{"effortLevel":"high"}');
+    expect(JSON.parse(readFileSync(join(second, ".claude.json"), "utf8"))).toEqual({ mcpServers: { studio: { command: "studio" } } });
+    expect(await get("/api/status")).toMatchObject({ limits: {}, claudeAccount: { active: "second" } });
+
+    await post("/api/claude-account/use", { account: "main" });
+    expect(await get("/api/status")).toMatchObject({ claudeAccount: { active: "main" } });
+  });
+
+  it("names each account and keeps the names after a restart", async () => {
+    const renamed = await post("/api/claude-account/rename", { account: "second", name: "  Work  " });
+
+    expect(await renamed.json()).toMatchObject({ accounts: [{ id: "main", name: "Main" }, { id: "second", name: "Work" }] });
+    expect(JSON.parse(readFileSync(join(imagesDir, "claude-account.json"), "utf8"))).toMatchObject({ names: { second: "Work" } });
+    expect((await post("/api/claude-account/rename", { account: "main", name: " " })).status).toBe(400);
+  });
+
+  it("reads each signed-in account's usage with that account's login", async () => {
+    mkdirSync(join(imagesDir, "claude-second"), { recursive: true });
+    writeFileSync(join(imagesDir, "claude-main.json"), JSON.stringify({ oauthAccount: { emailAddress: "me@example.com" } }));
+    writeFileSync(join(imagesDir, "claude-second", ".claude.json"), "{}");
+    expect((await fetch(`${baseUrl}/api/claude-account/usage?account=second`)).status).toBe(400);
+
+    writeFileSync(join(imagesDir, "claude-second", ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: "other@example.com" } }));
+
+    expect(await get("/api/claude-account/usage?account=main")).toEqual({ report: "usage for main" });
+    expect(await get("/api/claude-account/usage?account=second")).toEqual({ report: `usage for ${join(imagesDir, "claude-second")}` });
+  });
+
+  it("rejects an unknown account", async () => {
+    expect((await post("/api/claude-account/use", { account: "third" })).status).toBe(400);
+  });
+});

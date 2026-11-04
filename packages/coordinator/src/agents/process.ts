@@ -17,7 +17,7 @@ export interface ProcessResult {
 const isWindows = process.platform === "win32";
 const hostOnlyVariables = new Set(["CLAUDECODE", "ELECTRON_RUN_AS_NODE"]);
 
-function agentEnvironment(): NodeJS.ProcessEnv {
+export function agentEnvironment(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => !hostOnlyVariables.has(key)));
 }
 

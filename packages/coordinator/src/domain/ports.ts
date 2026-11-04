@@ -67,6 +67,11 @@ export interface LiveSink {
   clear(taskId: string): void;
 }
 
+export interface ClaudeAccountSource {
+  env(): Readonly<Record<string, string>>;
+  settingsPath(): string;
+}
+
 export interface LimitSink {
   update(agent: string, limits: AgentLimits): void;
 }

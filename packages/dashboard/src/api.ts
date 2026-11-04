@@ -67,10 +67,22 @@ const agentLimitsSchema = z.object({ session: limitWindowSchema.nullable(), week
 
 export type AgentLimits = z.infer<typeof agentLimitsSchema>;
 
+const claudeAccountIdSchema = z.enum(["main", "second"]);
+
+export type ClaudeAccountId = z.infer<typeof claudeAccountIdSchema>;
+
+const claudeAccountsSchema = z.object({
+  active: claudeAccountIdSchema,
+  accounts: z.array(z.object({ id: claudeAccountIdSchema, name: z.string(), email: z.string().nullable() })),
+});
+
+export type ClaudeAccounts = z.infer<typeof claudeAccountsSchema>;
+
 const statusSchema = z.object({
   project: projectSchema.nullable(),
   agents: z.array(z.string()).min(1),
   limits: z.record(z.string(), agentLimitsSchema),
+  claudeAccount: claudeAccountsSchema,
 });
 
 const capabilityReportSchema = z.object({
@@ -217,4 +229,8 @@ export const api = {
   refreshCapabilities: () => post("/api/capabilities/refresh", capabilitySnapshotSchema),
   updateAgent: (agent: string) => post("/api/agents/update", capabilitySnapshotSchema, { agent }),
   briefing: () => request("/api/briefing", z.object({ text: z.string() })),
+  useClaudeAccount: (account: ClaudeAccountId) => post("/api/claude-account/use", claudeAccountsSchema, { account }),
+  signInClaudeAccount: (account: ClaudeAccountId) => post("/api/claude-account/sign-in", claudeAccountsSchema, { account }),
+  renameClaudeAccount: (account: ClaudeAccountId, name: string) => post("/api/claude-account/rename", claudeAccountsSchema, { account, name }),
+  claudeAccountUsage: (account: ClaudeAccountId) => request(`/api/claude-account/usage?account=${query(account)}`, z.object({ report: z.string() })),
 };
