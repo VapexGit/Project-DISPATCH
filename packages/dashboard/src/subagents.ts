@@ -24,8 +24,21 @@ export function runningSubagents(events: readonly TaskEvent[], turnStatus: Task[
 export function subagentRecords(events: readonly TaskEvent[], known: Iterable<TaskEvent>): TaskEvent[] {
   const launches = new Set([...known, ...events].filter((event) => event.kind === "agent").map((event) => event.ref));
   return events.filter(
-    (event) => event.kind === "agent" || ((event.kind === "output" || event.kind === "error") && launches.has(event.ref)),
+    (event) =>
+      event.kind === "agent" || ((event.kind === "output" || event.kind === "error" || event.kind === "handle") && launches.has(event.ref)),
   );
+}
+
+export function subagentHandle(events: readonly TaskEvent[], ref: string): string | null {
+  return events.find((event) => event.kind === "handle" && event.ref === ref)?.text ?? null;
+}
+
+export function continueSubagentPrompt(agentId: string, description: string, message: string): string {
+  return [
+    `Pass this message from me to your subagent "${description}" with SendMessage (to: "${agentId}"), word for word, so it continues with everything it already knows. Then wait for its reply and tell me what it said.`,
+    "",
+    message,
+  ].join("\n");
 }
 
 export function subagentEvents(events: readonly TaskEvent[], ref: string): TaskEvent[] {

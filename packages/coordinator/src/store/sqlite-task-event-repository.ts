@@ -35,7 +35,7 @@ export class SqliteTaskEventRepository implements TaskEventRepository {
     this.subagentsStatement = database.prepare(`
       SELECT event.* FROM task_events event
       JOIN task_events launch ON launch.task_id = event.task_id AND launch.ref = event.ref AND launch.kind = 'agent'
-      WHERE event.task_id IN (SELECT value FROM json_each(?)) AND event.kind IN ('agent', 'output', 'error')
+      WHERE event.task_id IN (SELECT value FROM json_each(?)) AND event.kind IN ('agent', 'output', 'error', 'handle')
       ORDER BY event.id
     `);
   }

@@ -287,13 +287,20 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
     if (activeTab.kind === "subagent") {
       const task = tasksById.get(activeTab.taskId);
       if (!task) return <div className={styles.missing}>This session is not in the recent task list.</div>;
+      const session = conversations.byId.get(conversations.rootOf.get(task.id) ?? task.id);
       return (
         <SubagentView
           key={keyOf(activeTab)}
           task={task}
           agentRef={activeTab.ref}
           live={eventsByTask.get(task.id) ?? []}
+          latestTurnId={session?.latest.id ?? task.id}
+          agents={agents}
+          transcriber={transcriber}
+          models={models}
+          limits={limits}
           onOpenTask={openTask}
+          onSent={() => void refresh()}
         />
       );
     }

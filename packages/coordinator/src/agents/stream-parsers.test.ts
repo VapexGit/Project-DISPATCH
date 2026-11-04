@@ -239,6 +239,62 @@ describe("ClaudeStreamParser", () => {
     ]);
   });
 
+  it("records each subagent's id, and shows SendMessage reviving it as a new run with the message as its prompt", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const send = { to: "ag1", message: "Now say BANANA", summary: "Ask for banana" };
+    const lines = [
+      assistant([{ type: "tool_use", id: "t1", name: "Agent", input: { subagent_type: "general-purpose", description: "say apple" } }]),
+      { type: "system", subtype: "task_started", tool_use_id: "t1", task_id: "ag1" },
+      assistant([{ type: "text", text: "APPLE" }], "t1"),
+      { type: "system", subtype: "task_notification", tool_use_id: "t1", task_id: "ag1", status: "completed", summary: "APPLE" },
+      { ...user([{ type: "tool_result", tool_use_id: "t1", content: "APPLE" }]), tool_use_result: { status: "completed", agentId: "ag1" } },
+      assistant([{ type: "tool_use", id: "s1", name: "SendMessage", input: send }]),
+      { type: "system", subtype: "task_started", tool_use_id: "s1", task_id: "ag1" },
+      { ...user([{ type: "tool_result", tool_use_id: "s1", content: "Resuming agent" }]), tool_use_result: { success: true, resumedAgentId: "ag1" } },
+      assistant([{ type: "text", text: "BANANA" }], "t1"),
+      { type: "system", subtype: "task_notification", tool_use_id: "s1", task_id: "ag1", status: "completed", summary: "BANANA" },
+      assistant([{ type: "tool_use", id: "s2", name: "SendMessage", input: { to: "teammate", message: "hi" } }]),
+      user([{ type: "tool_result", tool_use_id: "s2", content: "Sent" }]),
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events).toEqual([
+      { kind: "agent", title: "general-purpose", text: "say apple", ref: "t1" },
+      { kind: "handle", text: "ag1", ref: "t1" },
+      { kind: "message", text: "APPLE", parent: "t1" },
+      { kind: "output", text: "APPLE", ref: "t1", long: true },
+      { kind: "agent", title: "general-purpose", text: "Now say BANANA", ref: "s1" },
+      { kind: "handle", text: "ag1", ref: "s1" },
+      { kind: "message", text: "BANANA", parent: "s1" },
+      { kind: "output", text: "BANANA", ref: "s1", long: true },
+      expect.objectContaining({ kind: "tool", ref: "s2" }),
+      { kind: "output", text: "Sent", ref: "s2" },
+    ]);
+  });
+
+  it("matches a subagent revived from an earlier turn to the first unknown parent in the stream", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const lines = [
+      assistant([{ type: "tool_use", id: "s1", name: "SendMessage", input: { to: "ag1", message: "Check the shop too" } }]),
+      { type: "system", subtype: "task_started", tool_use_id: "s1", task_id: "ag1" },
+      user([{ type: "tool_result", tool_use_id: "s1", content: "Resuming agent" }]),
+      assistant([{ type: "text", text: "Shop is fine" }], "old-turn-call"),
+      { type: "system", subtype: "task_notification", tool_use_id: "s1", task_id: "ag1", status: "completed", summary: "Shop is fine" },
+    ];
+
+    lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+    expect(events).toEqual([
+      { kind: "agent", title: "agent", text: "Check the shop too", ref: "s1" },
+      { kind: "handle", text: "ag1", ref: "s1" },
+      { kind: "message", text: "Shop is fine", parent: "s1" },
+      { kind: "output", text: "Shop is fine", ref: "s1", long: true },
+    ]);
+  });
+
   it("uses a background subagent's last message as its result, and stops the ones Claude exits on", () => {
     const { events, onEvent } = collect();
     const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});

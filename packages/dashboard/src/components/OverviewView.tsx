@@ -1,5 +1,6 @@
 import type { AgentLimits, ModelChoice, Task, TaskEvent } from "../api";
 import type { Attachment } from "../attachments";
+import { newChatDraft } from "../drafts";
 import { firstLine, isOutput, timing } from "../format";
 import type { Transcriber } from "../transcriber";
 import { EventLine } from "./EventLine";
@@ -89,6 +90,7 @@ export function OverviewView(props: OverviewViewProps) {
       <PromptBar
         agents={agents}
         defaultAgent={promptAgent}
+        draftKey={newChatDraft}
         onSubmit={onSubmit}
         focusToken={focusToken}
         transcriber={transcriber}

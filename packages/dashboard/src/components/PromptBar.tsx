@@ -3,6 +3,7 @@ import { type AgentLimits, type ModelChoice, defaultModelChoice } from "../api";
 import { type Attachment, attachableTypes, attachmentUrl, isAttachable, maxAttachments, readAttachment } from "../attachments";
 import { lookFor } from "../cli";
 import { type DictationState, useDictation } from "../dictation";
+import { readDraft, saveDraft } from "../drafts";
 import { compactPrompt, isUsageCommand, weeklyNotice } from "../limits";
 import { usePromptHistory } from "../prompt-history";
 import type { Transcriber } from "../transcriber";
@@ -14,6 +15,7 @@ import styles from "./PromptBar.module.css";
 interface PromptBarProps {
   readonly agents: readonly string[];
   readonly defaultAgent: string;
+  readonly draftKey: string;
   readonly fixedAgent?: boolean;
   readonly placeholder?: string;
   readonly focusToken?: number;
@@ -40,10 +42,10 @@ function dictationHint(state: DictationState): string | null {
 }
 
 export function PromptBar(props: PromptBarProps) {
-  const { agents, defaultAgent, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, limits, contextNotice, onStop, onSubmit } = props;
+  const { agents, defaultAgent, draftKey, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, limits, contextNotice, onStop, onSubmit } = props;
   const [agent, setAgent] = useState(defaultAgent);
   const choice = models.choices[agent] ?? defaultModelChoice;
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(() => readDraft(sessionStorage, draftKey));
   const [attachments, setAttachments] = useState<readonly Attachment[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +79,8 @@ export function PromptBar(props: PromptBarProps) {
   }, [dictating, prompt]);
 
   useEffect(() => setAgent(defaultAgent), [defaultAgent]);
+
+  useEffect(() => saveDraft(sessionStorage, draftKey, prompt), [draftKey, prompt]);
 
   useEffect(() => {
     if (focusToken > 0) input.current?.focus();

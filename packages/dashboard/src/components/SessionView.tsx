@@ -176,6 +176,7 @@ export function SessionView(props: SessionViewProps) {
       <PromptBar
         agents={agents}
         defaultAgent={root.agent}
+        draftKey={conversation.id}
         fixedAgent
         placeholder={active ? activePlaceholder(root.agent, latest.status) : `Reply to ${root.agent}…`}
         transcriber={transcriber}

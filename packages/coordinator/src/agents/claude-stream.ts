@@ -58,6 +58,7 @@ const lineSchema = z.union([
     summary: z.string().optional(),
     usage: z.object({ total_tokens: z.number(), tool_uses: z.number(), duration_ms: z.number() }).optional(),
   }),
+  z.object({ type: z.literal("system"), subtype: z.literal("task_started"), tool_use_id: z.string(), task_id: z.string() }),
   z.object({
     type: z.literal("system"),
     subtype: z.literal("task_progress"),
@@ -243,6 +244,19 @@ function diffOf(toolResult: unknown): string {
   return type === "create" && content ? wholeFileDiff(content, "add") : "";
 }
 
+interface PendingSend {
+  readonly input: unknown;
+  readonly summary: string;
+  readonly parent: string | undefined;
+}
+
+interface Revival {
+  readonly ref: string;
+  readonly agentId: string;
+}
+
+const sendMessageTool = "SendMessage";
+
 export class ClaudeStreamParser {
   private outcomeValue: ClaudeOutcome | null = null;
   private readonly fileInputs = new Map<string, unknown>();
@@ -250,6 +264,11 @@ export class ClaudeStreamParser {
   private readonly toolNames = new Map<string, string>();
   private readonly backgroundAgentReplies = new Map<string, string>();
   private readonly subagentTokens = new Map<string, number>();
+  private readonly agentTitles = new Map<string, string>();
+  private readonly streamedRefs = new Map<string, string>();
+  private readonly pendingSends = new Map<string, PendingSend>();
+  private readonly revivedParents = new Map<string, string>();
+  private readonly unmatchedRevivals: Revival[] = [];
   private finishedTurns: TokenUsage = noUsage;
   private currentTurn: TokenUsage = noUsage;
   private openMessage: TokenUsage = noUsage;
@@ -283,6 +302,11 @@ export class ClaudeStreamParser {
 
     if ("session_id" in event) {
       this.onSession(event.session_id, event.model ?? null);
+      return;
+    }
+
+    if ("task_id" in event) {
+      this.startAgentTask(event.tool_use_id, event.task_id);
       return;
     }
 
@@ -335,7 +359,7 @@ export class ClaudeStreamParser {
     }
 
     if ("message" in event) {
-      const parent = event.parent_tool_use_id ?? undefined;
+      const parent = this.streamedParent(event.parent_tool_use_id ?? undefined);
       const toolResult = "tool_use_result" in event ? event.tool_use_result : undefined;
       const fromAssistant = event.type === "assistant";
       for (const part of event.message.content) this.handlePart(part, parent, toolResult, fromAssistant);
@@ -446,10 +470,46 @@ export class ClaudeStreamParser {
       this.emit({ kind: "error", text: "Stopped: Claude exited before this agent finished", ref }, this.agentParents.get(ref));
     }
     this.backgroundAgentReplies.clear();
+    for (const [ref, send] of this.pendingSends) {
+      this.emit({ kind: "tool", title: describeToolName(sendMessageTool), text: send.summary, ref }, send.parent);
+    }
+    this.pendingSends.clear();
   }
 
   private emit(event: AgentEvent, parent: string | undefined): void {
     this.onEvent(parent ? { ...event, parent } : event);
+  }
+
+  private startAgentTask(ref: string, agentId: string): void {
+    const send = this.pendingSends.get(ref);
+    if (!send) {
+      if (!this.agentParents.has(ref)) return;
+      this.streamedRefs.set(agentId, ref);
+      this.emit({ kind: "handle", text: agentId, ref }, this.agentParents.get(ref));
+      return;
+    }
+    this.pendingSends.delete(ref);
+    this.backgroundAgentReplies.set(ref, "");
+    this.agentParents.set(ref, send.parent);
+    const streamed = this.streamedRefs.get(agentId);
+    const title = (streamed && this.agentTitles.get(streamed)) || "agent";
+    this.agentTitles.set(ref, title);
+    this.emit({ kind: "agent", title, text: stringField(send.input, "message") ?? send.summary, ref }, send.parent);
+    this.emit({ kind: "handle", text: agentId, ref }, send.parent);
+    if (streamed) this.revivedParents.set(streamed, ref);
+    else this.unmatchedRevivals.push({ ref, agentId });
+  }
+
+  private streamedParent(raw: string | undefined): string | undefined {
+    if (!raw) return undefined;
+    const revived = this.revivedParents.get(raw);
+    if (revived) return revived;
+    if (this.agentParents.has(raw)) return raw;
+    const revival = this.unmatchedRevivals.shift();
+    if (!revival) return raw;
+    this.revivedParents.set(raw, revival.ref);
+    this.streamedRefs.set(revival.agentId, raw);
+    return revival.ref;
   }
 
   private handlePart(part: ContentPart, parent: string | undefined, toolResult: unknown, fromAssistant: boolean): void {
@@ -469,7 +529,10 @@ export class ClaudeStreamParser {
         const text = stringField(part.input, "description") ?? summary;
         if (backgroundInputSchema.safeParse(part.input).success) this.backgroundAgentReplies.set(ref, "");
         this.agentParents.set(ref, parent);
+        this.agentTitles.set(ref, title);
         this.emit({ kind: "agent", title, text, ref }, parent);
+      } else if (part.name === sendMessageTool) {
+        this.pendingSends.set(ref, { input: part.input, summary, parent });
       } else if (commandTools.has(part.name)) {
         this.emit({ kind: "command", title: part.name, text: summary, ref }, parent);
       } else if (fileTools.has(part.name)) {
@@ -483,6 +546,11 @@ export class ClaudeStreamParser {
 
     if ("tool_use_id" in part) {
       const ref = part.tool_use_id;
+      const send = this.pendingSends.get(ref);
+      if (send) {
+        this.pendingSends.delete(ref);
+        this.emit({ kind: "tool", title: describeToolName(sendMessageTool), text: send.summary, ref }, send.parent);
+      }
       if (!part.is_error && asyncLaunchSchema.safeParse(toolResult).success) {
         if (!this.backgroundAgentReplies.has(ref)) this.backgroundAgentReplies.set(ref, "");
         return;

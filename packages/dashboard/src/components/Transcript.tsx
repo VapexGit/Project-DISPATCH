@@ -31,6 +31,7 @@ export function buildTranscript(events: readonly TaskEvent[]): TranscriptNode[] 
   const hiddenCalls = new Set<string>();
 
   for (const event of events) {
+    if (event.kind === "handle") continue;
     if (event.ref && event.kind === "tool" && hiddenTools.has(event.title)) {
       hiddenCalls.add(event.ref);
       continue;

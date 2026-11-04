@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "./api";
-import { runningSubagents, subagentEvents, subagentRecords, subagentResult, subagentsOf } from "./subagents";
+import {
+  continueSubagentPrompt,
+  runningSubagents,
+  subagentEvents,
+  subagentHandle,
+  subagentRecords,
+  subagentResult,
+  subagentsOf,
+} from "./subagents";
 
 let nextId = 0;
 
@@ -62,5 +70,21 @@ describe("subagentRecords", () => {
       event({ kind: "agent", title: "Explore", text: "new", ref: "a9" }),
     ];
     expect(subagentRecords(live, earlier).map((item) => item.text)).toEqual(["old report", "new"]);
+  });
+});
+
+describe("continuing a subagent", () => {
+  it("finds the id Claude Code gave the subagent, and keeps it with the subagent's records", () => {
+    const handle = event({ kind: "handle", text: "ag1", ref: "a1" });
+    expect(subagentHandle([...events, handle], "a1")).toBe("ag1");
+    expect(subagentHandle(events, "a1")).toBeNull();
+    expect(subagentRecords([handle], events)).toEqual([handle]);
+  });
+
+  it("asks the main session to pass the message on word for word with SendMessage", () => {
+    const prompt = continueSubagentPrompt("ag1", "find shop", "Also check the prices");
+    expect(prompt).toContain('SendMessage (to: "ag1")');
+    expect(prompt).toContain('"find shop"');
+    expect(prompt.endsWith("\n\nAlso check the prices")).toBe(true);
   });
 });
