@@ -371,7 +371,7 @@ describe("ClaudeStreamParser", () => {
     ]);
   });
 
-  it("counts each API call's final tokens from message_delta, then trusts each result's totals", () => {
+  it("counts each API call's new tokens from message_delta, then trusts each result's totals, leaving out cache reads", () => {
     const usages: unknown[] = [];
     const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
     const api = { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000 };
@@ -400,10 +400,10 @@ describe("ClaudeStreamParser", () => {
     lines.forEach((line) => parser.push(JSON.stringify(line)));
 
     expect(usages).toEqual([
-      { input: 1102, output: 0 },
-      { input: 1102, output: 279 },
-      { input: 2204, output: 463 },
-      { input: 2102, output: 463 },
+      { input: 102, output: 0 },
+      { input: 102, output: 279 },
+      { input: 204, output: 463 },
+      { input: 102, output: 463 },
     ]);
   });
 
@@ -433,8 +433,8 @@ describe("ClaudeStreamParser", () => {
     parser.push(JSON.stringify(result(169, second, carriedOver)));
 
     expect(usages).toEqual([
-      { input: 159467, output: 758 },
-      { input: 268513, output: 927 },
+      { input: 90120, output: 758 },
+      { input: 90866, output: 927 },
     ]);
   });
 
@@ -451,7 +451,7 @@ describe("ClaudeStreamParser", () => {
     lines.forEach((line) => parser.push(JSON.stringify(line)));
     parser.reportUnfinishedUsage();
 
-    expect(usages.at(-1)).toEqual({ input: 1002, output: 350 });
+    expect(usages.at(-1)).toEqual({ input: 2, output: 350 });
   });
 
   it("reports how full the main thread's context is, once Claude Code has said how big the window is", () => {
@@ -468,9 +468,9 @@ describe("ClaudeStreamParser", () => {
     lines.forEach((line) => parser.push(JSON.stringify(line)));
 
     expect(usages).toEqual([
-      { input: 102, output: 0 },
-      { input: 400002, output: 0, context: { used: 400002, limit: 1000000 } },
-      { input: 302, output: 0, context: { used: 302, limit: 1000000 } },
+      { input: 2, output: 0 },
+      { input: 2, output: 0, context: { used: 400002, limit: 1000000 } },
+      { input: 2, output: 0, context: { used: 302, limit: 1000000 } },
     ]);
   });
 
@@ -753,26 +753,26 @@ describe("CodexRolloutParser", () => {
     };
   }
 
-  it("adds up this run's token counts and skips earlier turns", () => {
+  it("adds up this run's new token counts, leaving out cached input, and skips earlier turns", () => {
     const usages: unknown[] = [];
     const parser = new CodexRolloutParser(cwd, since, images, () => {}, () => {}, (usage) => usages.push(usage));
-    const count = (timestamp: string, input: number, output: number) => ({
+    const count = (timestamp: string, input: number, cached: number, output: number) => ({
       timestamp,
       type: "event_msg",
-      payload: { type: "token_count", info: { last_token_usage: { input_tokens: input, output_tokens: output } } },
+      payload: { type: "token_count", info: { last_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } },
     });
     const lines = [
-      count("2026-10-28T12:08:00.000Z", 9999, 9999),
+      count("2026-10-28T12:08:00.000Z", 9999, 0, 9999),
       { timestamp: "2026-10-28T12:09:01.000Z", type: "event_msg", payload: { type: "token_count", info: null } },
-      count("2026-10-28T12:09:02.000Z", 21703, 59),
-      count("2026-10-28T12:09:03.000Z", 22684, 57),
+      count("2026-10-28T12:09:02.000Z", 21703, 0, 59),
+      count("2026-10-28T12:09:03.000Z", 22684, 21504, 57),
     ];
 
     lines.forEach((line) => parser.push(JSON.stringify(line)));
 
     expect(usages).toEqual([
       { input: 21703, output: 59 },
-      { input: 44387, output: 116 },
+      { input: 22883, output: 116 },
     ]);
   });
 

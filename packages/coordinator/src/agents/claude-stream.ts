@@ -126,7 +126,7 @@ const apiUsageSchema = z.object({
 
 const modelUsageSchema = z.record(
   z.string(),
-  z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() }),
+  z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheCreationInputTokens: z.number() }),
 );
 
 const noUsage: TokenUsage = { input: 0, output: 0 };
@@ -135,8 +135,15 @@ const charsPerToken = 4;
 function tokensOf(usage: unknown): TokenUsage {
   const parsed = apiUsageSchema.safeParse(usage);
   if (!parsed.success) return noUsage;
-  const { input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens } = parsed.data;
-  return { input: input_tokens + cache_creation_input_tokens + cache_read_input_tokens, output: output_tokens };
+  const { input_tokens, cache_creation_input_tokens, output_tokens } = parsed.data;
+  return { input: input_tokens + cache_creation_input_tokens, output: output_tokens };
+}
+
+function contextOf(usage: unknown): number {
+  const parsed = apiUsageSchema.safeParse(usage);
+  if (!parsed.success) return 0;
+  const { input_tokens, cache_creation_input_tokens, cache_read_input_tokens } = parsed.data;
+  return input_tokens + cache_creation_input_tokens + cache_read_input_tokens;
 }
 
 function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
@@ -149,7 +156,7 @@ function allModelsTokens(modelUsage: unknown, mainThreadUsage: unknown): TokenUs
   return Object.values(parsed.data).reduce(
     (total, model) =>
       addUsage(total, {
-        input: model.inputTokens + model.cacheReadInputTokens + model.cacheCreationInputTokens,
+        input: model.inputTokens + model.cacheCreationInputTokens,
         output: model.outputTokens,
       }),
     noUsage,
@@ -450,7 +457,7 @@ export class ClaudeStreamParser {
 
   private startMessage(usage: unknown): void {
     this.openMessage = { input: tokensOf(usage).input, output: 0 };
-    this.contextUsed = this.openMessage.input;
+    this.contextUsed = contextOf(usage);
     this.messageEstimate = 0;
     this.reportUsage(this.confirmedUsage());
   }

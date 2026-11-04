@@ -68,7 +68,7 @@ const turnContextSchema = z.object({
   payload: z.object({ model: z.string(), effort: z.string().nullish() }),
 });
 
-const lastUsageSchema = z.object({ input_tokens: z.number(), output_tokens: z.number() });
+const lastUsageSchema = z.object({ input_tokens: z.number(), cached_input_tokens: z.number().default(0), output_tokens: z.number() });
 
 const rateWindowSchema = z.object({ used_percent: z.number(), window_minutes: z.number(), resets_at: z.number() });
 
@@ -156,7 +156,8 @@ export class CodexRolloutParser {
 
   private counted(last: LastUsage, contextLimit: number | null | undefined): void {
     const context = contextLimit ? { context: { used: last.input_tokens + last.output_tokens, limit: contextLimit } } : {};
-    this.usage = { input: this.usage.input + last.input_tokens, output: this.usage.output + last.output_tokens, ...context };
+    const newInput = last.input_tokens - last.cached_input_tokens;
+    this.usage = { input: this.usage.input + newInput, output: this.usage.output + last.output_tokens, ...context };
     this.onUsage(this.usage);
   }
 
