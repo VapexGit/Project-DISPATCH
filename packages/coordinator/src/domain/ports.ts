@@ -73,6 +73,7 @@ export interface LimitSink {
 
 export interface Inbox {
   listen(onMessage: (text: string, images: readonly string[]) => void): void;
+  listenForStops(onStop: (subagentId: string) => void): void;
   close(): void;
 }
 

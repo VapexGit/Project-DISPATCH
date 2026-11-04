@@ -259,6 +259,7 @@ const sendMessageTool = "SendMessage";
 
 export class ClaudeStreamParser {
   private outcomeValue: ClaudeOutcome | null = null;
+  private awaitingResult = true;
   private readonly fileInputs = new Map<string, unknown>();
   private readonly agentParents = new Map<string, string | undefined>();
   private readonly toolNames = new Map<string, string>();
@@ -295,6 +296,14 @@ export class ClaudeStreamParser {
     return this.outcomeValue;
   }
 
+  get done(): boolean {
+    return this.outcomeValue !== null && !this.awaitingResult && this.backgroundAgentReplies.size === 0;
+  }
+
+  expectResult(): void {
+    this.awaitingResult = true;
+  }
+
   push(line: string): void {
     const parsed = lineSchema.safeParse(parseJsonLine(line));
     if (!parsed.success) return;
@@ -319,12 +328,14 @@ export class ClaudeStreamParser {
       const reply = this.backgroundAgentReplies.get(event.tool_use_id);
       if (reply === undefined) return;
       this.backgroundAgentReplies.delete(event.tool_use_id);
+      this.awaitingResult = true;
       const ref = event.tool_use_id;
       const parent = this.agentParents.get(ref);
       const done = event.usage
         ? { title: agentDoneSummary(event.usage.tool_uses, event.usage.total_tokens, event.usage.duration_ms) }
         : {};
       if (event.status === "completed") this.emit({ kind: "output", text: reply || (event.summary ?? ""), ref, long: true, ...done }, parent);
+      else if (event.status === "stopped") this.emit({ kind: "error", text: "Agent stopped", ref }, parent);
       else this.emit({ kind: "error", text: event.summary ?? `Agent ${event.status}`, ref }, parent);
       return;
     }
@@ -374,6 +385,7 @@ export class ClaudeStreamParser {
 
     if ("is_error" in event) {
       this.outcomeValue = { isError: event.is_error, subtype: event.subtype, result: event.result ?? "" };
+      this.awaitingResult = false;
       this.finishedTurns = addUsage(this.finishedTurns, allModelsTokens(event.model_usage_since_last_result, event.usage));
       this.currentTurn = noUsage;
       this.openMessage = noUsage;

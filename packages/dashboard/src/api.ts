@@ -197,6 +197,7 @@ export const api = {
   createTask: (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) =>
     post("/api/tasks", taskSchema, { agent, prompt, ...choice, images }),
   cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
+  stopSubagent: (taskId: string, ref: string) => post(`/api/tasks/${query(taskId)}/subagents/${query(ref)}/stop`, taskSchema),
   followUp: (taskId: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) =>
     post(`/api/tasks/${query(taskId)}/follow-up`, taskSchema, { prompt, ...choice, images }),
   answerQuestion: (questionId: string, answers: string[][]) =>

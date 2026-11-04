@@ -200,6 +200,13 @@ async function followUpRoute(request: IncomingMessage, path: string, deps: ApiDe
   return deps.tasks.followUp(decodeURIComponent(taskId), promptText(body), { model: body.model, effort: body.effort }, saveImages(body.images, deps));
 }
 
+function stopSubagentRoute(request: IncomingMessage, path: string, deps: ApiDependencies): unknown {
+  const [, taskId, ref] = /^\/tasks\/([^/]+)\/subagents\/([^/]+)\/stop$/.exec(path) ?? [];
+  if (request.method !== "POST" || !taskId || !ref) return undefined;
+  deps.tasks.stopSubagent(decodeURIComponent(taskId), decodeURIComponent(ref));
+  return deps.tasks.get(decodeURIComponent(taskId));
+}
+
 async function answerRoute(request: IncomingMessage, path: string, deps: ApiDependencies): Promise<unknown> {
   const questionId = /^\/questions\/([^/]+)\/answer$/.exec(path)?.[1];
   if (request.method !== "POST" || !questionId) return undefined;
@@ -217,7 +224,10 @@ export async function handleApi(
   const route = routes[`${request.method} ${path}`];
   const result = route
     ? await route(request, url, deps)
-    : (taskRoute(request, path, deps) ?? (await followUpRoute(request, path, deps)) ?? (await answerRoute(request, path, deps)));
+    : (taskRoute(request, path, deps) ??
+      stopSubagentRoute(request, path, deps) ??
+      (await followUpRoute(request, path, deps)) ??
+      (await answerRoute(request, path, deps)));
   if (result === undefined) throw new NotFoundError(`No API route for ${request.method} /api${path}`);
   const created = request.method === "POST" && (path === "/tasks" || path.endsWith("/follow-up"));
   sendJson(response, created ? 201 : 200, result);

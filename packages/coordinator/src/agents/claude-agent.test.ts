@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claudeMcpConfig, claudeUserLine, parseClaudeUsage } from "./claude-agent.js";
+import { claudeMcpConfig, claudeStopTaskLine, claudeUserLine, parseClaudeUsage } from "./claude-agent.js";
 
 describe("claudeMcpConfig", () => {
   it("lets the coordinator's tools outlast the tool limit, so ask_user can wait for an answer", () => {
@@ -19,6 +19,16 @@ describe("parseClaudeUsage", () => {
     expect(() => parseClaudeUsage([JSON.stringify({ is_error: true, result: "Not logged in" })])).toThrow("usage report");
     expect(() => parseClaudeUsage(["not json"])).toThrow("usage report");
     expect(() => parseClaudeUsage([])).toThrow("usage report");
+  });
+});
+
+describe("claudeStopTaskLine", () => {
+  it("asks Claude Code to stop one subagent by its task id", () => {
+    expect(JSON.parse(claudeStopTaskLine("a734f7eb"))).toEqual({
+      type: "control_request",
+      request_id: "stop-a734f7eb",
+      request: { subtype: "stop_task", task_id: "a734f7eb" },
+    });
   });
 });
 

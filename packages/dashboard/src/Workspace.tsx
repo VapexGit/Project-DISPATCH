@@ -23,7 +23,7 @@ import { mergeEvents, useCapabilities, type useCoordinator, useNow, type useSett
 import { useBackgroundAlerts, useQuestionAlerts } from "./alerts";
 import { waitingQuestions } from "./questions";
 import { type ThemeId, themeLabels } from "./settings";
-import { subagentRecords, subagentStatus } from "./subagents";
+import { earlierRuns, subagentRecords, subagentStatus } from "./subagents";
 import type { Transcriber } from "./transcriber";
 import { availableUpdate } from "./versions";
 import styles from "./App.module.css";
@@ -128,10 +128,11 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
     api.subagents().then((history) => setSubagentLog((current) => mergeEvents(current, history)), () => {});
   }, [finishedTasks]);
   useEffect(() => setSubagentLog((current) => mergeEvents(current, subagentRecords(events, current.values()))), [events]);
-  const subagentEventsByTask = useMemo(() => {
-    const merged = mergeEvents(subagentLog, events);
-    return groupByTask([...merged.values()].sort((a, b) => a.id - b.id));
-  }, [subagentLog, events]);
+  const subagentLogEvents = useMemo(
+    () => [...mergeEvents(subagentLog, events).values()].sort((a, b) => a.id - b.id),
+    [subagentLog, events],
+  );
+  const subagentEventsByTask = useMemo(() => groupByTask(subagentLogEvents), [subagentLogEvents]);
   const waiting = useMemo(
     () => waitingQuestions(events, new Set(tasks.filter((task) => task.status === "running").map((task) => task.id))),
     [events, tasks],
@@ -293,6 +294,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
           key={keyOf(activeTab)}
           task={task}
           agentRef={activeTab.ref}
+          earlier={earlierRuns(subagentLogEvents, task.id, activeTab.ref)}
           live={eventsByTask.get(task.id) ?? []}
           latestTurnId={session?.latest.id ?? task.id}
           agents={agents}

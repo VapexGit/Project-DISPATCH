@@ -251,6 +251,14 @@ export class TaskService {
     return task;
   }
 
+  stopSubagent(taskId: string, ref: string): void {
+    const handle = this.eventsFor(taskId).find((event) => event.kind === "handle" && event.ref === ref);
+    if (!handle) throw new NotFoundError(`Task ${taskId} has no subagent ${ref}`);
+    if (!this.inboxes.get(taskId)?.stopSubagent(handle.text)) {
+      throw new InvalidRequestError("This subagent's session is no longer running");
+    }
+  }
+
   get(id: string): Task {
     const task = this.tasks.find(id);
     if (!task) throw new NotFoundError(`Task ${id} not found`);
@@ -346,6 +354,12 @@ export class TaskService {
       () => this.options.isWaitingForUser(task.id),
       () => controller.abort(new AgentRunError(idleMessage(this.options.taskIdleMs))),
     );
+    let ended = false;
+    const whileRunning =
+      <A extends unknown[]>(handle: (...args: A) => void) =>
+      (...args: A): void => {
+        if (!ended) handle(...args);
+      };
     this.controllers.set(task.id, controller);
     this.inboxes.set(task.id, inbox);
     this.tasks.save(task);
@@ -365,28 +379,28 @@ export class TaskService {
         model: task.model,
         effort: task.effort,
         inbox,
-        onEvent: (event) => {
+        onEvent: whileRunning((event) => {
           stall.touch();
           this.record(task.id, event);
-        },
-        onSession: (sessionId) => {
+        }),
+        onSession: whileRunning((sessionId) => {
           task = { ...task, sessionId };
           this.tasks.save(task);
-        },
-        onRunInfo: (info) => {
+        }),
+        onRunInfo: whileRunning((info) => {
           task = { ...task, ranModel: info.model, ranEffort: info.effort };
           this.tasks.save(task);
-        },
-        onUsage: (usage) => {
+        }),
+        onUsage: whileRunning((usage) => {
           stall.touch();
           task = { ...task, usage };
           this.tasks.save(task);
-        },
-        onLive: (update) => {
+        }),
+        onLive: whileRunning((update) => {
           stall.touch();
           this.options.live.update(task.id, update);
-        },
-        onLimits: (limits) => this.options.limits.update(task.agent, limits),
+        }),
+        onLimits: whileRunning((limits) => this.options.limits.update(task.agent, limits)),
       });
       this.tasks.save(completeTask(task, result, this.now()));
       this.record(task.id, { kind: "status", text: "Succeeded" });
@@ -397,6 +411,7 @@ export class TaskService {
       this.record(task.id, { kind: "status", text: `Failed: ${message}` });
       this.logger.error("task failed", { taskId: task.id, agent: task.agent, error: message });
     } finally {
+      ended = true;
       stall.stop();
       inbox.close();
       this.options.releaseLocks(holderOf({ agent: task.agent, taskId: task.id }));

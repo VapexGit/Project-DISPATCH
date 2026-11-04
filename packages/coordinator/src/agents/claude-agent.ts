@@ -21,6 +21,10 @@ export function claudeMcpConfig(coordinatorUrl: string): string {
   return JSON.stringify({ mcpServers: { coordinator: { type: "http", url: coordinatorUrl, timeout: questionWaitMs } } });
 }
 
+export function claudeStopTaskLine(subagentId: string): string {
+  return `${JSON.stringify({ type: "control_request", request_id: `stop-${subagentId}`, request: { subtype: "stop_task", task_id: subagentId } })}\n`;
+}
+
 export function claudeUserLine(text: string, images: readonly StoredImage[]): string {
   const blocks = images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } }));
   const content = blocks.length > 0 ? [...blocks, { type: "text", text }] : text;
@@ -132,13 +136,17 @@ export class ClaudeAgent implements AgentAdapter {
             input = stream;
             stream.write(userLine(request.prompt, request.images));
             stream.write(contextUsageLine);
-            request.inbox.listen((text, images) => input?.write(userLine(text, images)));
+            request.inbox.listen((text, images) => {
+              parser.expectResult();
+              input?.write(userLine(text, images));
+            });
+            request.inbox.listenForStops((subagentId) => input?.write(claudeStopTaskLine(subagentId)));
           },
           signal: request.signal,
           env: { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0", MCP_TOOL_TIMEOUT: String(this.toolTimeoutMs) },
           onLine: (line) => {
             parser.push(line);
-            if (parser.outcome) endInput();
+            if (parser.done) endInput();
           },
         },
       ).finally(() => {

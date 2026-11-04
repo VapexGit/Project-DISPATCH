@@ -217,6 +217,27 @@ describe("ClaudeStreamParser", () => {
     ]);
   });
 
+  it("is done only once the main thread has answered and no background subagent is still running", () => {
+    const { events, onEvent } = collect();
+    const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
+    push(assistant([{ type: "tool_use", id: "b1", name: "Agent", input: { description: "sleeper", run_in_background: true } }]));
+    push(user([{ type: "tool_result", tool_use_id: "b1", content: "Async agent launched successfully." }]));
+    push(result);
+    expect(parser.done).toBe(false);
+
+    parser.expectResult();
+    push(result);
+    expect(parser.done).toBe(false);
+
+    push({ type: "system", subtype: "task_notification", tool_use_id: "b1", status: "stopped", summary: "sleeper" });
+    expect(parser.done).toBe(false);
+    push(result);
+    expect(parser.done).toBe(true);
+    expect(events.at(-1)).toEqual({ kind: "error", text: "Agent stopped", ref: "b1" });
+  });
+
   it("treats an agent Claude launched async as running until its notification, even without run_in_background", () => {
     const { events, onEvent } = collect();
     const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});

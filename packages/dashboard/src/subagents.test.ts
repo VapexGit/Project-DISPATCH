@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "./api";
 import {
   continueSubagentPrompt,
+  earlierRuns,
   runningSubagents,
   subagentEvents,
   subagentHandle,
@@ -79,6 +80,21 @@ describe("continuing a subagent", () => {
     expect(subagentHandle([...events, handle], "a1")).toBe("ag1");
     expect(subagentHandle(events, "a1")).toBeNull();
     expect(subagentRecords([handle], events)).toEqual([handle]);
+  });
+
+  it("finds the earlier runs of a subagent that was messaged again, across turns and oldest first", () => {
+    const log = [
+      event({ kind: "handle", text: "ag1", ref: "a1", taskId: "turn1" }),
+      event({ kind: "handle", text: "other", ref: "b1", taskId: "turn1" }),
+      event({ kind: "handle", text: "ag1", ref: "s1", taskId: "turn1" }),
+      event({ kind: "handle", text: "ag1", ref: "s2", taskId: "turn2" }),
+    ];
+    expect(earlierRuns(log, "turn2", "s2")).toEqual([
+      { taskId: "turn1", ref: "a1" },
+      { taskId: "turn1", ref: "s1" },
+    ]);
+    expect(earlierRuns(log, "turn1", "a1")).toEqual([]);
+    expect(earlierRuns(log, "turn1", "missing")).toEqual([]);
   });
 
   it("asks the main session to pass the message on word for word with SendMessage", () => {

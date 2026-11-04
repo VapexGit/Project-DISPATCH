@@ -2,7 +2,14 @@ import { useMemo, useState } from "react";
 import { type AgentLimits, type ModelChoice, type Task, type TaskEvent, api } from "../api";
 import type { Attachment } from "../attachments";
 import { useStickToBottom, useTaskEvents } from "../hooks";
-import { continueSubagentPrompt, subagentEvents, subagentHandle, subagentResult, subagentStatus } from "../subagents";
+import {
+  type SubagentRun,
+  continueSubagentPrompt,
+  subagentEvents,
+  subagentHandle,
+  subagentResult,
+  subagentStatus,
+} from "../subagents";
 import type { Transcriber } from "../transcriber";
 import type { ModelSettings } from "./ModelPicker";
 import { PromptBar } from "./PromptBar";
@@ -13,6 +20,7 @@ import styles from "./EditorViews.module.css";
 interface SubagentViewProps {
   readonly task: Task;
   readonly agentRef: string;
+  readonly earlier: readonly SubagentRun[];
   readonly live: readonly TaskEvent[];
   readonly latestTurnId: string;
   readonly agents: readonly string[];
@@ -30,6 +38,8 @@ const statusLabels: Readonly<Record<Task["status"], string>> = {
   failed: "stopped",
 };
 
+const noEvents: readonly TaskEvent[] = [];
+
 function banner(status: Task["status"], agent: string, canMessage: boolean, sent: boolean): string | null {
   if (sent) return `Sent through the main session. ${agent} passes it on, and the continued run shows as a new subagent there.`;
   if (status === "running") return null;
@@ -37,16 +47,64 @@ function banner(status: Task["status"], agent: string, canMessage: boolean, sent
   return `This subagent is closed. To follow up, reply in the main session and ${agent} can pick it up.`;
 }
 
-export function SubagentView(props: SubagentViewProps) {
-  const { task, agentRef, live, latestTurnId, agents, transcriber, models, limits, onOpenTask, onSent } = props;
-  const events = useTaskEvents(task.id, live);
+interface RunProps {
+  readonly agent: string;
+  readonly agentRef: string;
+  readonly events: readonly TaskEvent[];
+  readonly turnStatus: Task["status"];
+  readonly tokens: number | null;
+  readonly label: string | null;
+}
+
+function Run({ agent, agentRef, events, turnStatus, tokens, label }: RunProps) {
   const launch = events.find((event) => event.kind === "agent" && event.ref === agentRef);
   const own = useMemo(() => subagentEvents(events, agentRef), [events, agentRef]);
   const result = subagentResult(events, agentRef);
+  const status = subagentStatus(events, agentRef, turnStatus);
+  return (
+    <section className={styles.turn}>
+      {label && <div className={styles.turnDivider}>{label}</div>}
+      <Transcript
+        agent={agent}
+        prompt={launch?.text ?? "Loading…"}
+        events={own}
+        running={status === "running"}
+        startedAt={launch?.at ?? null}
+        subagentTokens={tokens}
+      />
+      {result?.text && (
+        <section className={styles.result} data-tone={result.kind === "error" ? "error" : undefined}>
+          <h3>{result.kind === "error" ? "Error" : "Result"}</h3>
+          <pre>{result.text}</pre>
+        </section>
+      )}
+    </section>
+  );
+}
+
+interface EarlierRunProps {
+  readonly run: SubagentRun;
+  readonly task: Task;
+  readonly live: readonly TaskEvent[];
+  readonly label: string;
+}
+
+function EarlierRun({ run, task, live, label }: EarlierRunProps) {
+  const sameTurn = run.taskId === task.id;
+  const events = useTaskEvents(run.taskId, sameTurn ? live : noEvents);
+  const tokens = sameTurn ? (task.usage?.subagents?.[run.ref] ?? null) : null;
+  return <Run agent={task.agent} agentRef={run.ref} events={events} turnStatus={sameTurn ? task.status : "succeeded"} tokens={tokens} label={label} />;
+}
+
+export function SubagentView(props: SubagentViewProps) {
+  const { task, agentRef, earlier, live, latestTurnId, agents, transcriber, models, limits, onOpenTask, onSent } = props;
+  const events = useTaskEvents(task.id, live);
+  const launch = events.find((event) => event.kind === "agent" && event.ref === agentRef);
   const status = subagentStatus(events, agentRef, task.status);
   const handle = subagentHandle(events, agentRef);
   const scroll = useStickToBottom<HTMLDivElement>();
   const [sent, setSent] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const notice = banner(status, task.agent, handle !== null, sent);
 
   const send = async (_agent: string, message: string, choice: ModelChoice, images: readonly Attachment[]): Promise<void> => {
@@ -54,6 +112,11 @@ export function SubagentView(props: SubagentViewProps) {
     await api.followUp(latestTurnId, continueSubagentPrompt(handle, launch?.text ?? "subagent", message), choice, images);
     setSent(true);
     onSent();
+  };
+
+  const stop = (): void => {
+    setActionError(null);
+    api.stopSubagent(task.id, agentRef).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause)));
   };
 
   return (
@@ -65,28 +128,31 @@ export function SubagentView(props: SubagentViewProps) {
           {task.agent} subagent · {statusLabels[status]}
         </span>
         <span className={styles.grow} />
+        {status === "running" && handle && (
+          <button type="button" className={styles.danger} onClick={stop} title={`Stop only this subagent. ${task.agent} is told and carries on.`}>
+            Stop subagent
+          </button>
+        )}
         <button type="button" className={styles.chip} data-agent={task.agent} onClick={() => onOpenTask(task.id)}>
           ↑ main session
         </button>
       </header>
+      {actionError && <div className={styles.banner} data-tone="error">{actionError}</div>}
       {notice && <div className={styles.banner}>{notice}</div>}
 
       <div className={styles.scroll} ref={scroll.ref} onScroll={scroll.onScroll}>
         <div className={styles.column}>
-          <Transcript
+          {earlier.map((run, index) => (
+            <EarlierRun key={`${run.taskId}:${run.ref}`} run={run} task={task} live={live} label={`Run ${index + 1}`} />
+          ))}
+          <Run
             agent={task.agent}
-            prompt={launch?.text ?? "Loading…"}
-            events={own}
-            running={status === "running"}
-            startedAt={launch?.at ?? null}
-            subagentTokens={task.usage?.subagents?.[agentRef] ?? null}
+            agentRef={agentRef}
+            events={events}
+            turnStatus={task.status}
+            tokens={task.usage?.subagents?.[agentRef] ?? null}
+            label={earlier.length > 0 ? `Run ${earlier.length + 1}` : null}
           />
-          {result?.text && (
-            <section className={styles.result} data-tone={result.kind === "error" ? "error" : undefined}>
-              <h3>{result.kind === "error" ? "Error" : "Result"}</h3>
-              <pre>{result.text}</pre>
-            </section>
-          )}
         </div>
       </div>
 

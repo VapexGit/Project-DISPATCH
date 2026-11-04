@@ -394,6 +394,28 @@ describe("TaskService", () => {
     expect(tasks.get(queued.id)).toMatchObject({ status: "succeeded", continuesId: running.id });
   });
 
+  it("stops one subagent of a running turn by the id Claude Code gave it", async () => {
+    const stopped: string[] = [];
+    let finish = (_result: string): void => {};
+    const claudeAgent = new FakeAgent("claude", (request) => {
+      request.onEvent({ kind: "agent", title: "general-purpose", text: "sleeper", ref: "toolu_1" });
+      request.onEvent({ kind: "handle", text: "a734f7eb", ref: "toolu_1" });
+      request.inbox.listenForStops((subagentId) => stopped.push(subagentId));
+      return new Promise((resolve) => (finish = resolve));
+    });
+    const { tasks } = await createCoordinator([claudeAgent, new FakeAgent("codex")]);
+    const running = tasks.delegate({ agent: "user", taskId: null }, "claude", "build the shop");
+    await vi.waitFor(() => expect(tasks.get(running.id).status).toBe("running"));
+
+    tasks.stopSubagent(running.id, "toolu_1");
+    expect(stopped).toEqual(["a734f7eb"]);
+    expect(() => tasks.stopSubagent(running.id, "toolu_unknown")).toThrow(NotFoundError);
+
+    finish("done");
+    await tasks.drain();
+    expect(() => tasks.stopSubagent(running.id, "toolu_1")).toThrow(InvalidRequestError);
+  });
+
   it("lists the earlier turns of a session even when they fall outside the recent limit", async () => {
     const codex = new FakeAgent("codex", async (request) => {
       request.onSession("thread");
@@ -422,6 +444,29 @@ describe("TaskService", () => {
     expect(tasks.get(running.id)).toMatchObject({ status: "failed", error: "Cancelled by the user" });
     expect(tasks.get(queued.id)).toMatchObject({ status: "failed", error: "Cancelled by the user" });
     expect(() => tasks.cancel(running.id)).toThrow(InvalidRequestError);
+  });
+
+  it("ignores what a stopped run still reports after it ends, so it stays stopped", async () => {
+    let lateReport = (): void => {};
+    const codex = new FakeAgent("codex", (request) => {
+      lateReport = () => {
+        request.onUsage({ input: 10, output: 5 });
+        request.onSession("late-session");
+        request.onEvent({ kind: "tool", title: "execute_luau", text: "late call", ref: "late" });
+        request.onLive({ phase: "tool", detail: "execute_luau" });
+      };
+      return untilAborted(request);
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const running = tasks.delegate(claude, "codex", "long");
+    await vi.waitFor(() => expect(tasks.get(running.id).status).toBe("running"));
+
+    tasks.cancel(running.id);
+    await tasks.drain();
+    lateReport();
+
+    expect(tasks.get(running.id)).toMatchObject({ status: "failed", error: "Cancelled by the user", sessionId: null });
+    expect(tasks.eventsFor(running.id).at(-1)).toMatchObject({ kind: "status", text: "Failed: Cancelled by the user" });
   });
 
   it("stops a run that goes silent for the idle limit and says why", async () => {
