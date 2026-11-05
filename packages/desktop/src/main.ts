@@ -7,6 +7,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(app.getAppPath(), "..", "..");
 const port = 4100;
 const cascadeOffset = 32;
+const zoomStep = 0.5;
 
 const coordinator = new CoordinatorProcess({
   script: app.isPackaged
@@ -46,6 +47,12 @@ function createWindow(startOnWelcome: boolean): void {
   created.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url);
     return { action: "deny" };
+  });
+  created.webContents.on("before-input-event", (event, input) => {
+    const zoomInKey = input.key === "=" || input.key === "+";
+    if (input.type !== "keyDown" || !input.control || input.alt || !zoomInKey) return;
+    event.preventDefault();
+    created.webContents.setZoomLevel(created.webContents.getZoomLevel() + zoomStep);
   });
   created.on("focus", () => created.flashFrame(false));
   void created.loadURL(startOnWelcome ? `${coordinator.url}/?welcome` : coordinator.url);
