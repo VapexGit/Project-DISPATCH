@@ -1,6 +1,7 @@
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AgentSkill } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
 import { runProcess, tail } from "./process.js";
 
@@ -9,9 +10,10 @@ export async function collectLines(
   args: readonly string[],
   signal: AbortSignal,
   env: Readonly<Record<string, string>> = {},
+  stdin = "",
 ): Promise<string[]> {
   const lines: string[] = [];
-  const output = await runProcess(command, args, { cwd: tmpdir(), stdin: "", signal, env, onLine: (line) => lines.push(line) });
+  const output = await runProcess(command, args, { cwd: tmpdir(), stdin, signal, env, onLine: (line) => lines.push(line) });
   if (output.exitCode !== 0) throw new AgentRunError(`${command} ${args.join(" ")} failed: ${tail(output.stderr, 500)}`);
   return lines;
 }
@@ -32,7 +34,33 @@ export async function installLatest(npmPackage: string, signal: AbortSignal): Pr
   await collectLines("npm", ["install", "--global", `${npmPackage}@latest`], signal);
 }
 
-export async function skillsIn(...segments: string[]): Promise<string[]> {
-  const entries = await readdir(join(homedir(), ...segments), { withFileTypes: true }).catch(() => []);
-  return entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name).sort();
+const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/;
+const descriptionLine = /^description:[ \t]*(.*)$/m;
+const blockScalar = /^[>|][+-]?$/;
+const quoted = /^(["'])([\s\S]*)\1$/;
+
+export function skillDescription(markdown: string): string {
+  const header = frontmatter.exec(markdown)?.[1] ?? "";
+  const match = descriptionLine.exec(header);
+  if (!match) return "";
+  const value = (match[1] ?? "").trim();
+  if (value && !blockScalar.test(value)) return value.replace(quoted, "$2");
+  const following = header.slice(match.index + match[0].length).split(/\r?\n/).slice(1);
+  const end = following.findIndex((line) => !/^\s/.test(line));
+  const block = end === -1 ? following : following.slice(0, end);
+  return block.map((line) => line.trim()).join(" ").trim();
+}
+
+export async function skillsIn(...segments: string[]): Promise<AgentSkill[]> {
+  const folder = join(homedir(), ...segments);
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+  const skills = await Promise.all(
+    entries
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      .map(async (entry) => {
+        const markdown = await readFile(join(folder, entry.name, "SKILL.md"), "utf8").catch(() => null);
+        return markdown === null ? [] : [{ name: entry.name, description: skillDescription(markdown), hint: "" }];
+      }),
+  );
+  return skills.flat().sort((a, b) => a.name.localeCompare(b.name));
 }

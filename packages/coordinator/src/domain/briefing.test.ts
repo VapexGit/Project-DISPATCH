@@ -3,7 +3,13 @@ import { buildBriefing } from "./briefing.js";
 import type { CapabilitySnapshot } from "./capabilities.js";
 
 function snapshot(codexSkills: string[]): CapabilitySnapshot {
-  const report = (skills: string[]) => ({ version: null, latestVersion: null, mcpServers: [], skills, error: null });
+  const report = (names: string[]) => ({
+    version: null,
+    latestVersion: null,
+    mcpServers: [],
+    skills: names.map((name) => ({ name, description: "", hint: "" })),
+    error: null,
+  });
   return { scannedAt: null, scanning: false, agents: { claude: report([]), codex: report(codexSkills) } };
 }
 

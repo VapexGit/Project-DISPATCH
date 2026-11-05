@@ -6,6 +6,7 @@ import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/ca
 import { AgentRunError } from "../domain/errors.js";
 import type { AgentAdapter, AgentRunRequest, ClaudeAccountSource, ImageStore, StoredImage } from "../domain/ports.js";
 import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } from "./capability-scan.js";
+import { claudeCommands } from "./claude-commands.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
@@ -64,7 +65,7 @@ export class ClaudeAgent implements AgentAdapter {
       versionOf(this.command, signal),
       latestVersionOf(npmPackage, signal),
       collectLines(this.command, ["mcp", "list"], signal, this.account.env()),
-      skillsIn(".claude", "skills"),
+      claudeCommands(this.command, this.account.env(), signal).catch(() => skillsIn(".claude", "skills")),
     ]);
     return { version, latestVersion, mcpServers: parseClaudeMcpList(lines), skills };
   }

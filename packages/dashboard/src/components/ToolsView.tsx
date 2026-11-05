@@ -1,3 +1,4 @@
+import { lookFor } from "../cli";
 import { ago } from "../format";
 import { useCapabilities } from "../hooks";
 import styles from "./Sidebar.module.css";
@@ -53,9 +54,9 @@ export function ToolsView({ agents, now, onOpenBriefing }: ToolsViewProps) {
               ))}
               <div className={styles.subheading}>Skills · {report?.skills.length ?? 0}</div>
               {report?.skills.map((skill) => (
-                <div key={skill} className={styles.capability} data-healthy="true">
-                  <span className={styles.childKind}>/</span>
-                  <span className={styles.childText}>{skill}</span>
+                <div key={skill.name} className={styles.capability} data-healthy="true" title={skill.description || undefined}>
+                  <span className={styles.childKind}>{lookFor(agent).skillSigil}</span>
+                  <span className={styles.childText}>{skill.name}</span>
                 </div>
               ))}
             </section>

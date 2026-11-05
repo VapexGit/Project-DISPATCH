@@ -22,6 +22,7 @@ export interface CliLook {
   readonly caret: string;
   readonly mode: string;
   readonly hearsMidTurn: boolean;
+  readonly skillSigil: string;
   banner(info: BannerInfo): readonly string[];
   call(event: TaskEvent): CallLine;
   diffSummary(call: TaskEvent, added: number, removed: number): string | null;
@@ -67,6 +68,7 @@ const claudeLook: CliLook = {
   caret: ">",
   mode: "⏵⏵ bypass permissions on",
   hearsMidTurn: true,
+  skillSigil: "/",
   banner: ({ version, modelLabel, effort, cwd }) =>
     present([`✻ Claude Code${version ? ` v${version}` : ""}`, present([modelLabel, effort]).join(" · "), cwd]),
   call: (event) => {
@@ -95,6 +97,7 @@ const codexLook: CliLook = {
   caret: "›",
   mode: "full access · no sandbox",
   hearsMidTurn: false,
+  skillSigil: "$",
   banner: ({ version, model, effort, cwd }) => [
     `>_ OpenAI Codex${version ? ` (v${version})` : ""}`,
     "",
@@ -114,7 +117,7 @@ const codexLook: CliLook = {
     return `${activity}${details.length > 0 ? ` (${details.join(" • ")})` : ""}`;
   },
   turnUsage: (_took, { input, output }) =>
-    `Token usage: total=${(input + output).toLocaleString("en-US")} input=${input.toLocaleString("en-US")} output=${output.toLocaleString("en-US")}`,
+    `Token usage: total=${tokenCount(input + output)} input=${tokenCount(input)} output=${tokenCount(output)}`,
 };
 
 function genericLook(agent: string): CliLook {

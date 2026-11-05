@@ -109,6 +109,7 @@ const routes: Readonly<Record<string, Route>> = {
     agents: deps.agents.ids(),
     limits: deps.limits.all(),
     claudeAccount: await deps.claudeAccounts.snapshot(),
+    waitingFor: deps.questions.waitingTaskIds(),
   }),
   "POST /claude-account/use": async (request, _url, deps) =>
     deps.claudeAccounts.use(parse(accountBody, await readJson(request)).account),

@@ -83,13 +83,18 @@ const statusSchema = z.object({
   agents: z.array(z.string()).min(1),
   limits: z.record(z.string(), agentLimitsSchema),
   claudeAccount: claudeAccountsSchema,
+  waitingFor: z.array(z.string()).default([]),
 });
+
+const agentSkillSchema = z.object({ name: z.string(), description: z.string(), hint: z.string() });
+
+export type AgentSkill = z.infer<typeof agentSkillSchema>;
 
 const capabilityReportSchema = z.object({
   version: z.string().nullable(),
   latestVersion: z.string().nullable(),
   mcpServers: z.array(z.object({ name: z.string(), status: z.string() })),
-  skills: z.array(z.string()),
+  skills: z.array(agentSkillSchema),
   error: z.string().nullable(),
 });
 

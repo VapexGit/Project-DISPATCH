@@ -68,7 +68,9 @@ export class SpeechRecognizer {
       const output = await recognize(audio, { ...baseOptions, max_new_tokens: tokenLimit(audio.length), streamer, logits_processor: processors });
       return this.interrupted ? null : output.text.trim();
     } catch (cause) {
+      const failed = this.loaded;
       this.loaded = null;
+      void failed?.then((recognize) => recognize.dispose()).catch(() => {});
       throw cause;
     }
   }

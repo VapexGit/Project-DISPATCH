@@ -16,6 +16,7 @@ const environmentSchema = z.object({
   COORDINATOR_TASK_IDLE_MINUTES: z.coerce.number().positive().default(30),
   COORDINATOR_TOOL_TIMEOUT_MINUTES: z.coerce.number().positive().default(10),
   COORDINATOR_DESKTOP_TOOLS: z.enum(["on", "off"]).default("on"),
+  COORDINATOR_IMAGE_RETENTION_DAYS: z.coerce.number().positive().default(7),
   CODEX_HOME: z.string().min(1).default(join(homedir(), ".codex")),
   CLAUDE_CONFIG_DIR: z.string().min(1).optional(),
   CLAUDE_SECOND_CONFIG_DIR: z.string().min(1).default(join(homedir(), ".claude-second")),
@@ -27,6 +28,7 @@ export interface Config {
   readonly port: number;
   readonly databasePath: string;
   readonly imagesDir: string;
+  readonly imageRetentionMs: number;
   readonly dashboardDir: string;
   readonly maxDepth: number;
   readonly taskIdleMs: number;
@@ -46,6 +48,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     port: parsed.COORDINATOR_PORT,
     databasePath: resolve(parsed.COORDINATOR_DB),
     imagesDir: join(dirname(resolve(parsed.COORDINATOR_DB)), "images"),
+    imageRetentionMs: parsed.COORDINATOR_IMAGE_RETENTION_DAYS * 86_400_000,
     dashboardDir: resolve(parsed.COORDINATOR_DASHBOARD_DIR),
     maxDepth: parsed.COORDINATOR_MAX_DEPTH,
     taskIdleMs: parsed.COORDINATOR_TASK_IDLE_MINUTES * 60_000,

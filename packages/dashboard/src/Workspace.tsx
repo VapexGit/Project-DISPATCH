@@ -19,6 +19,7 @@ import { StatusBar } from "./components/StatusBar";
 import { TabBar, type TabInfo } from "./components/TabBar";
 import { ToolsView } from "./components/ToolsView";
 import { buildConversations } from "./conversations";
+import { fileMark } from "./file-changes";
 import { basename, firstLine, shortId } from "./format";
 import { mergeEvents, useCapabilities, type useCoordinator, useNow, type useSettings } from "./hooks";
 import { useBackgroundAlerts, useQuestionAlerts } from "./alerts";
@@ -65,9 +66,7 @@ function fileChangesFrom(events: readonly TaskEvent[], tasksById: ReadonlyMap<st
   const changes = new Map<string, FileChange>();
   for (const event of events) {
     if (event.kind !== "file" || !event.text) continue;
-    const title = event.title?.toLowerCase();
-    const mark = title === "add" ? "A" : title === "delete" ? "D" : "M";
-    changes.set(event.text, { agent: tasksById.get(event.taskId)?.agent ?? "claude", mark, at: event.at });
+    changes.set(event.text, { agent: tasksById.get(event.taskId)?.agent ?? "claude", mark: fileMark(event), at: event.at });
   }
   return changes;
 }
@@ -120,6 +119,10 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
   const agents = status?.agents ?? ["claude", "codex"];
   const limits = status?.limits ?? {};
   const outdated = agents.filter((agent) => availableUpdate(capabilities.snapshot?.agents[agent]) !== null);
+  const skills = useMemo(
+    () => Object.fromEntries(agents.map((agent) => [agent, capabilities.snapshot?.agents[agent]?.skills ?? []])),
+    [agents, capabilities.snapshot],
+  );
   const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const conversations = useMemo(() => buildConversations(tasks), [tasks]);
   const events = useMemo(() => allEvents.filter((event) => tasksById.has(event.taskId)), [allEvents, tasksById]);
@@ -139,7 +142,8 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
     () => waitingQuestions(events, new Set(tasks.filter((task) => task.status === "running").map((task) => task.id))),
     [events, tasks],
   );
-  const waitingTasks = useMemo(() => new Set(waiting.map((question) => question.taskId)), [waiting]);
+  const waitingFor = status?.waitingFor;
+  const waitingTasks = useMemo(() => new Set(waitingFor), [waitingFor]);
   const fileChanges = useMemo(() => fileChangesFrom(events, tasksById), [events, tasksById]);
   const fileRevision = useMemo(() => events.findLast((event) => event.kind === "file")?.id ?? 0, [events]);
   const activeTab = tabs.find((tab) => keyOf(tab) === activeKey) ?? overviewTab;
@@ -325,8 +329,11 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
           transcriber={transcriber}
           models={models}
           limits={limits}
+          skills={skills}
           onOpenTask={openTask}
           onReplied={() => void refresh()}
+          onNewChat={newTask}
+          onOpenFile={openFile}
         />
       );
     }
@@ -343,6 +350,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
         transcriber={transcriber}
         models={models}
         limits={limits}
+        skills={skills}
         onOpenTask={openTask}
         onSubmit={dispatchTask}
       />
@@ -435,8 +443,8 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
         project={project}
         agents={agents}
         tasks={tasks}
-        waiting={waiting.length}
-        onOpenWaiting={() => waiting[0] && openTask(waiting[0].taskId)}
+        waiting={waitingFor?.length ?? 0}
+        onOpenWaiting={() => waitingFor?.[0] && openTask(waitingFor[0])}
         outdated={outdated}
         onOpenAgentDetails={() => open(agentDetailsTab)}
         theme={settings.theme}

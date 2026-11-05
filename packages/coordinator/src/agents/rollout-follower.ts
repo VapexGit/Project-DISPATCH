@@ -1,4 +1,4 @@
-import { open, readdir } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
@@ -10,9 +10,13 @@ async function findRollout(sessionsDir: string, threadId: string): Promise<strin
   return match ? join(sessionsDir, match) : null;
 }
 
+export async function rolloutSize(sessionsDir: string, threadId: string): Promise<number> {
+  const path = await findRollout(sessionsDir, threadId);
+  return path ? (await stat(path).catch(() => ({ size: 0 }))).size : 0;
+}
+
 export class RolloutFollower {
   private path: string | null = null;
-  private offset = 0;
   private remainder = "";
   private readonly decoder = new StringDecoder("utf8");
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -22,6 +26,7 @@ export class RolloutFollower {
     private readonly sessionsDir: string,
     private readonly threadId: string,
     private readonly onLine: (line: string) => void,
+    private offset = 0,
   ) {}
 
   start(): void {

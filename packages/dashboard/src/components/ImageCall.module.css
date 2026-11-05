@@ -45,6 +45,13 @@
   object-fit: contain;
 }
 
+.missing {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-style: italic;
+  color: var(--ink-faint);
+}
+
 .creating {
   display: grid;
   place-items: end start;

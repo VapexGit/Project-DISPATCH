@@ -15,6 +15,7 @@ export interface ProcessResult {
 }
 
 const isWindows = process.platform === "win32";
+const keptStderr = 4000;
 const hostOnlyVariables = new Set(["CLAUDECODE", "ELECTRON_RUN_AS_NODE"]);
 
 export function agentEnvironment(): NodeJS.ProcessEnv {
@@ -70,7 +71,7 @@ export function runProcess(command: string, args: readonly string[], options: Pr
     const lines = splitLines(options.onLine);
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => lines.push(chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr = tail(stderr + chunk, keptStderr)));
 
     const onAbort = (): void => {
       terminate(child);

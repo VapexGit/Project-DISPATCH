@@ -1,8 +1,9 @@
-import { memo, useCallback, useMemo, useState } from "react";
-import { type AgentLimits, type AgentModels, type ModelChoice, type Task, type TaskEvent, api } from "../api";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { type AgentLimits, type AgentModels, type AgentSkill, type ModelChoice, type Task, type TaskEvent, api } from "../api";
 import type { Attachment } from "../attachments";
 import { type BannerInfo, lookFor } from "../cli";
 import type { Conversation } from "../conversations";
+import { changedFiles } from "../file-changes";
 import { displayName, shortId, timing, tokenCount } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import { contextNotice } from "../limits";
@@ -24,20 +25,30 @@ interface SessionViewProps {
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
   readonly limits: Readonly<Record<string, AgentLimits>>;
+  readonly skills: Readonly<Record<string, readonly AgentSkill[]>>;
   readonly onOpenTask: (taskId: string) => void;
   readonly onReplied: () => void;
+  readonly onNewChat: (agent: string) => void;
+  readonly onOpenFile: (path: string) => void;
+}
+
+function sameEvents(a: readonly TaskEvent[] | undefined, b: readonly TaskEvent[]): boolean {
+  return a !== undefined && a.length === b.length && a.at(-1)?.id === b.at(-1)?.id;
 }
 
 interface TurnProps {
   readonly task: Task;
   readonly live: readonly TaskEvent[];
   readonly index: number;
+  readonly onFileEvents: (taskId: string, events: readonly TaskEvent[]) => void;
 }
 
 const noEvents: readonly TaskEvent[] = [];
 
-const Turn = memo(function Turn({ task, live, index }: TurnProps) {
+const Turn = memo(function Turn({ task, live, index, onFileEvents }: TurnProps) {
   const events = useTaskEvents(task.id, live);
+  const fileEvents = useMemo(() => events.filter((event) => event.kind === "file"), [events]);
+  useEffect(() => onFileEvents(task.id, fileEvents), [task.id, fileEvents, onFileEvents]);
   return (
     <section className={styles.turn}>
       {index > 0 && <div className={styles.turnDivider}>Turn {index + 1}</div>}
@@ -92,7 +103,8 @@ function activePlaceholder(agent: string, status: Task["status"]): string {
 }
 
 export function SessionView(props: SessionViewProps) {
-  const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, limits, onOpenTask, onReplied } = props;
+  const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, limits, skills } = props;
+  const { onOpenTask, onReplied, onNewChat, onOpenFile } = props;
   const { latest, current, root, turns } = conversation;
   const banner = bannerInfo(turns, latest, models.options[root.agent], version);
   const modelLine = [banner.modelLabel, banner.effort && `${banner.effort} effort`].filter(Boolean).join(", ") || "default model";
@@ -109,6 +121,26 @@ export function SessionView(props: SessionViewProps) {
     api.cancelTask(taskId).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause)));
   }, []);
   const stop = useMemo(() => (runningId ? () => cancel(runningId) : undefined), [runningId, cancel]);
+  const [refill, setRefill] = useState<{ readonly text: string } | null>(null);
+  const [fileEvents, setFileEvents] = useState<ReadonlyMap<string, readonly TaskEvent[]>>(new Map());
+  const [showFiles, setShowFiles] = useState(false);
+  const reportFileEvents = useCallback((taskId: string, events: readonly TaskEvent[]) => {
+    setFileEvents((current) => (sameEvents(current.get(taskId), events) ? current : new Map(current).set(taskId, events)));
+  }, []);
+  const queuedWithImages = (eventsByTask.get(latest.id) ?? noEvents).some((event) => event.kind === "picture");
+  const files = useMemo(() => changedFiles(turns.flatMap((turn) => fileEvents.get(turn.id) ?? [])), [turns, fileEvents]);
+
+  const editQueued = (): void => {
+    setActionError(null);
+    const { id, prompt } = latest;
+    api.cancelTask(id).then(
+      () => {
+        setRefill({ text: prompt });
+        onReplied();
+      },
+      (cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause)),
+    );
+  };
 
   const copyResult = (): void => {
     if (!latest.result) return;
@@ -144,9 +176,19 @@ export function SessionView(props: SessionViewProps) {
           </button>
         ))}
         <span className={styles.grow} />
+        {files.length > 0 && (
+          <button type="button" className={styles.action} aria-expanded={showFiles} onClick={() => setShowFiles((open) => !open)}>
+            {files.length} {files.length === 1 ? "file" : "files"} changed
+          </button>
+        )}
         {latest.result && (
           <button type="button" className={styles.action} onClick={copyResult}>
             {copied ? "Copied" : "Copy result"}
+          </button>
+        )}
+        {latest.status === "queued" && !queuedWithImages && (
+          <button type="button" className={styles.action} onClick={editQueued} title="Take the reply back into the prompt to change it">
+            Edit queued reply
           </button>
         )}
         {latest.status === "queued" && (
@@ -156,12 +198,26 @@ export function SessionView(props: SessionViewProps) {
         )}
       </header>
       {actionError && <div className={styles.banner} data-tone="error">{actionError}</div>}
+      {showFiles && files.length > 0 && (
+        <ul className={styles.changedFiles} aria-label="Files this session changed">
+          {files.map((file) => (
+            <li key={file.path}>
+              <button type="button" onClick={() => onOpenFile(file.path)} title={`Open ${file.path}`}>
+                <span className={styles.fileMark} data-mark={file.mark}>
+                  {file.mark}
+                </span>
+                {file.path}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div className={styles.scroll} ref={scroll.ref} onScroll={scroll.onScroll}>
         <div className={styles.column}>
           <CliBanner agent={root.agent} info={banner} />
           {turns.map((turn, index) => (
-            <Turn key={turn.id} task={turn} live={eventsByTask.get(turn.id) ?? noEvents} index={index} />
+            <Turn key={turn.id} task={turn} live={eventsByTask.get(turn.id) ?? noEvents} index={index} onFileEvents={reportFileEvents} />
           ))}
         </div>
         {!scroll.following && (
@@ -183,6 +239,9 @@ export function SessionView(props: SessionViewProps) {
         models={models}
         limits={limits}
         contextNotice={contextNotice(turns)}
+        skills={skills}
+        refill={refill}
+        onNewChat={onNewChat}
         onStop={stop}
         onSubmit={reply}
       />

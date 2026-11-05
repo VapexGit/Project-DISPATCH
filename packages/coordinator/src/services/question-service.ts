@@ -55,6 +55,10 @@ export class QuestionService {
     return [...this.waiting.values()].some((question) => question.taskId === taskId);
   }
 
+  waitingTaskIds(): string[] {
+    return [...this.waiting.values()].map((question) => question.taskId);
+  }
+
   answer(id: string, answers: Answers): AnsweredQuestion[] {
     const waiting = this.waiting.get(id);
     if (!waiting) throw new NotFoundError(`Question ${id} is not waiting for an answer`);

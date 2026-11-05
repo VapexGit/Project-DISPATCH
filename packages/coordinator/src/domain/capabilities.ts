@@ -9,11 +9,17 @@ export interface ModelOption {
   readonly efforts: readonly string[];
 }
 
+export interface AgentSkill {
+  readonly name: string;
+  readonly description: string;
+  readonly hint: string;
+}
+
 export interface AgentCapabilities {
   readonly version: string | null;
   readonly latestVersion: string | null;
   readonly mcpServers: readonly McpServerInfo[];
-  readonly skills: readonly string[];
+  readonly skills: readonly AgentSkill[];
 }
 
 export interface AgentCapabilityReport extends AgentCapabilities {

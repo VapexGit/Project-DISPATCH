@@ -1,8 +1,75 @@
 .bar {
+  position: relative;
   flex: none;
   padding: 10px 16px 12px;
   border-top: 1px solid var(--line);
   background: var(--panel);
+}
+
+.menu {
+  position: absolute;
+  z-index: 5;
+  right: 16px;
+  bottom: calc(100% - 4px);
+  left: 16px;
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  box-shadow: 0 -8px 24px color-mix(in srgb, var(--ink) 12%, transparent);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  animation: rise var(--fast) var(--ease-out) backwards;
+}
+
+.menuItem {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.menuItem[aria-selected="true"] {
+  background: color-mix(in srgb, var(--lane) 16%, transparent);
+}
+
+.menuName {
+  flex: none;
+  color: var(--lane);
+  font-weight: 600;
+}
+
+.menuHint {
+  flex: none;
+  color: var(--ink-faint);
+}
+
+.menuDescription {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuKind {
+  flex: none;
+  color: var(--ink-faint);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.menuKeys {
+  position: sticky;
+  bottom: 0;
+  padding: 4px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink-faint);
+  font-size: 0.62rem;
 }
 
 .box {

@@ -27,6 +27,8 @@ function Lightbox({ image, onClose }: { readonly image: TaskEvent; readonly onCl
 
 export function Thumbnail({ image }: { readonly image: TaskEvent }) {
   const [open, setOpen] = useState(false);
+  const [missing, setMissing] = useState(false);
+  if (missing) return <span className={styles.missing}>Image no longer kept</span>;
   return (
     <>
       <button
@@ -36,7 +38,7 @@ export function Thumbnail({ image }: { readonly image: TaskEvent }) {
         onClick={() => setOpen(true)}
         title="Click to expand"
       >
-        <img src={imageUrl(image.text)} alt={image.title ?? "Generated image"} />
+        <img src={imageUrl(image.text)} alt={image.title ?? "Generated image"} onError={() => setMissing(true)} />
       </button>
       {open && <Lightbox image={image} onClose={() => setOpen(false)} />}
     </>

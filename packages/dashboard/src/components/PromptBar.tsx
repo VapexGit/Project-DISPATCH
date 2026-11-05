@@ -1,7 +1,8 @@
 import { type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type AgentLimits, type ModelChoice, defaultModelChoice } from "../api";
+import { type AgentLimits, type AgentSkill, type ModelChoice, defaultModelChoice } from "../api";
 import { type Attachment, attachableTypes, attachmentUrl, isAttachable, maxAttachments, readAttachment } from "../attachments";
 import { lookFor } from "../cli";
+import { type AppAction, type MenuItem, matchCommands, menuItems, slashQuery } from "../commands";
 import { type DictationState, useDictation } from "../dictation";
 import { readDraft, saveDraft } from "../drafts";
 import { compactPrompt, isUsageCommand, weeklyNotice } from "../limits";
@@ -23,11 +24,15 @@ interface PromptBarProps {
   readonly models: ModelSettings;
   readonly limits: Readonly<Record<string, AgentLimits>>;
   readonly contextNotice?: string | null;
+  readonly skills?: Readonly<Record<string, readonly AgentSkill[]>>;
+  readonly refill?: { readonly text: string } | null;
+  readonly onNewChat?: (agent: string) => void;
   readonly onStop?: (() => void) | undefined;
   readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) => Promise<void>;
 }
 
 const minRows = 3;
+const noSkills: Readonly<Record<string, readonly AgentSkill[]>> = {};
 const fullLevel = 0.08;
 
 function isTextField(element: Element | null): boolean {
@@ -42,7 +47,8 @@ function dictationHint(state: DictationState): string | null {
 }
 
 export function PromptBar(props: PromptBarProps) {
-  const { agents, defaultAgent, draftKey, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, limits, contextNotice, onStop, onSubmit } = props;
+  const { agents, defaultAgent, draftKey, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, limits, contextNotice } = props;
+  const { skills = noSkills, refill = null, onNewChat, onStop, onSubmit } = props;
   const [agent, setAgent] = useState(defaultAgent);
   const choice = models.choices[agent] ?? defaultModelChoice;
   const [prompt, setPrompt] = useState(() => readDraft(sessionStorage, draftKey));
@@ -50,6 +56,10 @@ export function PromptBar(props: PromptBarProps) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [usageAgent, setUsageAgent] = useState<string | null>(null);
+  const [menuIndex, setMenuIndex] = useState(0);
+  const [dismissedAt, setDismissedAt] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const mic = useRef<HTMLButtonElement>(null);
@@ -64,7 +74,11 @@ export function PromptBar(props: PromptBarProps) {
   const showLevel = useCallback((level: number) => {
     mic.current?.style.setProperty("--level", String(Math.min(1, level / fullLevel)));
   }, []);
-  const dictation = useDictation(transcriber, showDictation, showLevel);
+  const keepDictationAfterClose = useCallback(
+    (text: string) => saveDraft(sessionStorage, draftKey, [dictationBase.current.trimEnd(), text].filter(Boolean).join(" ")),
+    [draftKey],
+  );
+  const dictation = useDictation(transcriber, showDictation, showLevel, keepDictationAfterClose);
   const recording = dictation.state.phase === "recording";
   const dictating = dictation.state.phase !== "idle";
   const notice = error ?? dictation.error;
@@ -85,6 +99,12 @@ export function PromptBar(props: PromptBarProps) {
   useEffect(() => {
     if (focusToken > 0) input.current?.focus();
   }, [focusToken]);
+
+  useEffect(() => {
+    if (!refill) return;
+    setPrompt((current) => (current.trim() ? `${refill.text}\n\n${current}` : refill.text));
+    input.current?.focus();
+  }, [refill]);
 
   useEffect(() => {
     const focusUnlessTyping = (): void => {
@@ -136,9 +156,9 @@ export function PromptBar(props: PromptBarProps) {
 
   const ready = prompt.trim().length > 0 || attachments.length > 0;
 
-  const send = async (): Promise<void> => {
-    const text = prompt.trim();
-    if (!ready || sending || dictating) return;
+  const send = async (typed = prompt): Promise<void> => {
+    const text = typed.trim();
+    if ((!text && attachments.length === 0) || sending || dictating) return;
     if (attachments.length === 0 && isUsageCommand(text)) {
       history.add(text);
       setPrompt("");
@@ -155,6 +175,7 @@ export function PromptBar(props: PromptBarProps) {
     try {
       await onSubmit(agent, compact ?? text, choice, attachments);
       if (text) history.add(text);
+      saveDraft(sessionStorage, draftKey, "");
       setPrompt("");
       setAttachments([]);
     } catch (cause) {
@@ -175,9 +196,73 @@ export function PromptBar(props: PromptBarProps) {
     setPrompt(text);
   };
 
+  const look = lookFor(agent);
+  const query = dictating || prompt === dismissedAt ? null : slashQuery(prompt);
+  const items = menuItems({
+    inSession: fixedAgent,
+    running: onStop !== undefined,
+    canStartNew: onNewChat !== undefined,
+    skillSigil: look.skillSigil,
+    skills: skills[agent] ?? [],
+  });
+  const matches = query === null ? [] : matchCommands(query, items);
+  const highlighted = Math.min(menuIndex, matches.length - 1);
+
+  useEffect(() => {
+    menu.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [highlighted, query]);
+
+  const openModelPicker = (): void => {
+    const select = form.current?.querySelector<HTMLSelectElement>('select[aria-label="Model"]');
+    select?.focus();
+    select?.showPicker();
+  };
+
+  const runAction = (action: AppAction): void => {
+    setPrompt("");
+    if (action === "new") onNewChat?.(agent);
+    else if (action === "compact") void send("/compact");
+    else if (action === "stop") onStop?.();
+    else if (action === "usage") setUsageAgent(agent);
+    else if (action === "model") openModelPicker();
+    else if (action === "attach") filePicker.current?.click();
+    else {
+      dictationBase.current = "";
+      dictation.toggle();
+    }
+  };
+
+  const complete = (item: MenuItem): void => {
+    setPrompt(item.insert);
+    input.current?.focus();
+  };
+
+  const choose = (item: MenuItem): void => (item.action ? runAction(item.action) : complete(item));
+
+  const onMenuKey = (event: KeyboardEvent<HTMLTextAreaElement>, item: MenuItem): boolean => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setMenuIndex((highlighted + step + matches.length) % matches.length);
+    } else if (event.key === "Tab" && !event.shiftKey) {
+      complete(item);
+    } else if (event.key === "Enter" && !event.shiftKey) {
+      choose(item);
+    } else if (event.key === "Escape") {
+      event.stopPropagation();
+      setDismissedAt(prompt);
+    } else {
+      return false;
+    }
+    event.preventDefault();
+    return true;
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     const { selectionStart, selectionEnd, value } = event.currentTarget;
-    if (event.key === "Enter" && !event.shiftKey) {
+    const item = matches[highlighted];
+    if (item && onMenuKey(event, item)) {
+      return;
+    } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void send();
     } else if (dictating || selectionStart !== selectionEnd) {
@@ -189,12 +274,35 @@ export function PromptBar(props: PromptBarProps) {
     }
   };
 
-  const keys = "Enter to send · Shift+Enter for a new line";
-  const look = lookFor(agent);
+  const keys = "Enter to send · Shift+Enter for a new line · / for commands";
   const weekly = weeklyNotice(limits[agent], Date.now());
+  const menuId = `${draftKey}-commands`;
+  const optionId = (index: number): string => `${menuId}-${index}`;
 
   return (
-    <form className={styles.bar} data-agent={agent} data-look={look.id} onSubmit={submit}>
+    <form ref={form} className={styles.bar} data-agent={agent} data-look={look.id} onSubmit={submit}>
+      {matches.length > 0 && (
+        <div ref={menu} className={styles.menu} id={menuId} role="listbox" aria-label="Commands">
+          {matches.map((item, index) => (
+            <div
+              key={item.name}
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === highlighted}
+              className={styles.menuItem}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setMenuIndex(index)}
+              onClick={() => choose(item)}
+            >
+              <span className={styles.menuName}>{item.insert.trim()}</span>
+              {item.hint && <span className={styles.menuHint}>{item.hint}</span>}
+              <span className={styles.menuDescription}>{item.description}</span>
+              <span className={styles.menuKind}>{item.action ? "dispatch" : "skill"}</span>
+            </div>
+          ))}
+          <div className={styles.menuKeys}>↑↓ to move · Enter to {matches[highlighted]?.action ? "run" : "fill in"} · Tab to fill in · Esc to close</div>
+        </div>
+      )}
       {attachments.length > 0 && (
         <div className={styles.attachments}>
           {attachments.map((attachment, index) => (
@@ -220,11 +328,17 @@ export function PromptBar(props: PromptBarProps) {
           value={prompt}
           rows={minRows}
           readOnly={dictating}
-          onChange={(event) => setPrompt(event.target.value)}
+          onChange={(event) => {
+            setPrompt(event.target.value);
+            setMenuIndex(0);
+          }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           placeholder={placeholder ?? `Give ${agent} a task. It starts with no context, so name the files and what done looks like.`}
           aria-label="Prompt"
+          aria-expanded={matches.length > 0}
+          aria-controls={matches.length > 0 ? menuId : undefined}
+          aria-activedescendant={matches.length > 0 ? optionId(highlighted) : undefined}
         />
         <input ref={filePicker} type="file" accept={attachableTypes.join(",")} multiple hidden onChange={onFilesPicked} />
         <button

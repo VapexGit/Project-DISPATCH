@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { type Coordinator, FakeAgent, createCoordinator, createTestServer } from "../testing/fixtures.js";
+import { type Coordinator, FakeAgent, createCoordinator, createTestServer, untilAborted } from "../testing/fixtures.js";
 
 interface ToolText {
   isError?: boolean;
@@ -28,8 +28,17 @@ function json(result: ToolText): unknown {
   return JSON.parse(result.content[0]?.text ?? "null");
 }
 
+const holdUntilCancelled = "[hold until cancelled]";
+
+async function runningClaudeTask(prompt: string) {
+  const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "claude", `${prompt} ${holdUntilCancelled}`);
+  await vi.waitFor(() => expect(coordinator.tasks.get(task.id).status).toBe("running"));
+  return task;
+}
+
 beforeAll(async () => {
-  coordinator = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", async () => "codex says hi")]);
+  const claude = new FakeAgent("claude", (request) => (request.prompt.includes(holdUntilCancelled) ? untilAborted(request) : Promise.resolve("claude done")));
+  coordinator = await createCoordinator([claude, new FakeAgent("codex", async () => "codex says hi")]);
   await coordinator.capabilities.refresh();
   server = createTestServer(coordinator, "missing-dashboard");
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -144,8 +153,7 @@ describe("coordinator over MCP", () => {
   });
 
   it("lets one agent take over another session's lock and leaves it a notice", async () => {
-    const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "claude", "edit the shop");
-    await coordinator.tasks.drain();
+    const task = await runningClaudeTask("edit the shop");
     const holder = await connect(`/mcp/claude?task=${task.id}`);
     const other = await connect("/mcp/codex");
     await call(holder, "acquire_lock", { resource: "file:src/Cart.luau", ttlSeconds: 60 });
@@ -160,6 +168,7 @@ describe("coordinator over MCP", () => {
     expect(coordinator.tasks.eventsFor(task.id).at(-1)?.text).toContain("fixing the total");
     expect(json(await call(other, "acquire_lock", { resource: "file:src/Cart.luau", ttlSeconds: 60 }))).toMatchObject({ holder: "codex" });
     await Promise.all([holder.close(), other.close()]);
+    coordinator.tasks.cancel(task.id);
   });
 
   it("returns domain errors as tool errors", async () => {
@@ -171,8 +180,7 @@ describe("coordinator over MCP", () => {
   });
 
   it("waits for the user's answers in the Dispatch app and returns them to the agent", async () => {
-    const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "claude", "pick a theme");
-    await coordinator.tasks.drain();
+    const task = await runningClaudeTask("pick a theme");
     const client = await connect(`/mcp/claude?task=${task.id}`);
     const questions = [
       { question: "Which theme?", header: "Theme", options: [{ label: "Dark" }, { label: "Light" }] },
@@ -185,6 +193,8 @@ describe("coordinator over MCP", () => {
     const answer = (answers: string[][]) =>
       fetch(`${baseUrl}/api/questions/${question?.ref}/answer`, { method: "POST", body: JSON.stringify({ answers }) });
 
+    const waitingFor = async (): Promise<unknown> => ((await (await fetch(`${baseUrl}/api/status`)).json()) as { waitingFor: unknown }).waitingFor;
+    expect(await waitingFor()).toEqual([task.id]);
     expect((await answer([["Dark", "Light"], ["Shop"]])).status).toBe(400);
     expect((await answer([["Dark"], ["Shop", "Make a settings page"]])).status).toBe(200);
     expect(json(await asking)).toEqual([
@@ -196,12 +206,13 @@ describe("coordinator over MCP", () => {
       text: JSON.stringify([["Dark"], ["Shop", "Make a settings page"]]),
     });
     expect((await answer([["Dark"], ["Shop"]])).status).toBe(404);
+    expect(await waitingFor()).toEqual([]);
     await client.close();
+    coordinator.tasks.cancel(task.id);
   });
 
   it("withdraws a question when the agent stops waiting, and refuses sessions Dispatch does not run", async () => {
-    const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "claude", "ask then quit");
-    await coordinator.tasks.drain();
+    const task = await runningClaudeTask("ask then quit");
     const client = await connect(`/mcp/claude?task=${task.id}`);
     const options = [{ label: "Yes" }, { label: "No" }];
 
@@ -218,6 +229,7 @@ describe("coordinator over MCP", () => {
     expect(refused.isError).toBe(true);
     expect(refused.content[0]?.text).toMatch(/only works in sessions Dispatch runs/);
     await topLevel.close();
+    coordinator.tasks.cancel(task.id);
   });
 
   it("rejects endpoints for unknown agents or foreign tasks", async () => {

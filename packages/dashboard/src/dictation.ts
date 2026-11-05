@@ -77,18 +77,17 @@ function release(session: Session): void {
   void session.context.close();
 }
 
-export function useDictation(transcriber: Transcriber, onText: (text: string) => void, onLevel: (level: number) => void) {
+export function useDictation(
+  transcriber: Transcriber,
+  onText: (text: string) => void,
+  onLevel: (level: number) => void,
+  onTextAfterClose: (text: string) => void,
+) {
   const [state, setState] = useState<DictationState>({ phase: "idle" });
   const [error, setError] = useState<string | null>(null);
   const session = useRef<Session | null>(null);
-
-  useEffect(
-    () => () => {
-      if (session.current) release(session.current);
-      session.current = null;
-    },
-    [],
-  );
+  const closed = useRef(false);
+  const finishAfterClose = useRef<(active: Session) => void>(() => {});
 
   const showLoading = useCallback((loading: number) => {
     setState((current) => (current.phase === "idle" ? current : { ...current, loading }));
@@ -120,6 +119,24 @@ export function useDictation(transcriber: Transcriber, onText: (text: string) =>
     },
     [transcriber, showLoading, reveal, show],
   );
+
+  finishAfterClose.current = (active: Session): void => {
+    const rest = active.segmenter.take();
+    if (rest) commit(active, rest);
+    void active.commits.then(() => onTextAfterClose(active.phrases.text()));
+  };
+
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      const active = session.current;
+      session.current = null;
+      if (!active) return;
+      release(active);
+      finishAfterClose.current(active);
+    };
+  }, []);
 
   const preview = useCallback(
     async (active: Session) => {
@@ -155,6 +172,11 @@ export function useDictation(transcriber: Transcriber, onText: (text: string) =>
         const phrase = segmenter.push(chunk);
         if (phrase && active) commit(active, phrase);
       });
+      if (closed.current) {
+        for (const track of stream.getTracks()) track.stop();
+        void context.close();
+        return;
+      }
       active = {
         stream,
         context,

@@ -11,7 +11,7 @@ import { CodexCompaction } from "./codex-compaction.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser } from "./codex-stream.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
-import { RolloutFollower } from "./rollout-follower.js";
+import { RolloutFollower, rolloutSize } from "./rollout-follower.js";
 import { withTempDir } from "./temp-dir.js";
 
 const npmPackage = "@openai/codex";
@@ -65,7 +65,13 @@ export class CodexAgent implements AgentAdapter {
       skillsIn(".codex", "skills"),
       skillsIn(".codex", "skills", ".system"),
     ]);
-    return { version, latestVersion, mcpServers: parseCodexMcpList(lines), skills: [...new Set([...userSkills, ...systemSkills])].sort() };
+    const skills = new Map([...systemSkills, ...userSkills].map((skill) => [skill.name, skill]));
+    return {
+      version,
+      latestVersion,
+      mcpServers: parseCodexMcpList(lines),
+      skills: [...skills.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    };
   }
 
   async models(): Promise<readonly ModelOption[]> {
@@ -128,10 +134,15 @@ export class CodexAgent implements AgentAdapter {
 
   private async runWith(request: AgentRunRequest, imageFlags: readonly string[]): Promise<string> {
     const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo, request.onUsage, request.onLimits);
+    const sessionsDir = join(this.codexHome, "sessions");
+    const resumedFrom = request.resumeSessionId ? await rolloutSize(sessionsDir, request.resumeSessionId) : 0;
     const followers: RolloutFollower[] = [];
+    let finished = false;
     const parser = new CodexStreamParser(request.cwd, request.onEvent, (sessionId) => {
       request.onSession(sessionId);
-      const follower = new RolloutFollower(join(this.codexHome, "sessions"), sessionId, (line) => rollout.push(line));
+      if (finished) return;
+      const startAt = sessionId === request.resumeSessionId ? resumedFrom : 0;
+      const follower = new RolloutFollower(sessionsDir, sessionId, (line) => rollout.push(line), startAt);
       follower.start();
       followers.push(follower);
     }, request.onLive);
@@ -169,6 +180,7 @@ export class CodexAgent implements AgentAdapter {
       { cwd: request.cwd, stdin: request.prompt, signal: request.signal, onLine: deliverAfterRollout },
     ).finally(async () => {
       await delivered;
+      finished = true;
       await Promise.all(followers.map((follower) => follower.stop()));
     });
 

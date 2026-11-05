@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdir, rm, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { NotFoundError } from "../domain/errors.js";
 import type { ImageStore, StoredImage } from "../domain/ports.js";
@@ -26,5 +27,19 @@ export class FileImageStore implements ImageStore {
     const mediaType = Object.keys(extensions).find((type) => extensions[type] === extname(path));
     if (!mediaType) throw new NotFoundError(`No image at ${path}`);
     return { base64: readFileSync(path).toString("base64"), mediaType };
+  }
+
+  async removeOlderThan(cutoff: Date): Promise<number> {
+    const names = await readdir(this.directory).catch(() => []);
+    const removed = await Promise.all(
+      names.map(async (name) => {
+        const path = join(this.directory, name);
+        const { mtimeMs } = await stat(path);
+        if (mtimeMs >= cutoff.getTime()) return false;
+        await rm(path);
+        return true;
+      }),
+    );
+    return removed.filter(Boolean).length;
   }
 }

@@ -94,21 +94,21 @@ export function sessionMessage(from: Caller, text: string): string {
   ].join("\n");
 }
 
-export function withNotices(prompt: string, notices: readonly string[]): string {
-  return [...notices, prompt].join("\n\n");
+const leadingCommand = /^\/[\w:.-]+(?:\s|$)/;
+
+export function leadsWithCommand(prompt: string): boolean {
+  return leadingCommand.test(prompt);
 }
 
-export function delegatedPrompt(task: Task, briefing: string): string {
-  return [
-    briefing,
-    "",
-    "---",
-    "",
+export function withNotices(prompt: string, notices: readonly string[]): string {
+  return (leadsWithCommand(prompt) ? [prompt, ...notices] : [...notices, prompt]).join("\n\n");
+}
+
+export function delegatedPrompt(task: Pick<Task, "id" | "requestedBy" | "prompt">, briefing: string): string {
+  const assignment = [
     `You are working on coordinator task ${task.id}, requested by ${task.requestedBy}.`,
     `Your final message is returned to ${task.requestedBy} as the task result, so make it a complete report.`,
-    "",
-    "## Task",
-    "",
-    task.prompt,
-  ].join("\n");
+  ];
+  if (leadsWithCommand(task.prompt)) return [task.prompt, "", "---", "", briefing, "", "---", "", ...assignment].join("\n");
+  return [briefing, "", "---", "", ...assignment, "", "## Task", "", task.prompt].join("\n");
 }

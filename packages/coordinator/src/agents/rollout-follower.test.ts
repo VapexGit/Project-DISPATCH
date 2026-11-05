@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { RolloutFollower } from "./rollout-follower.js";
+import { RolloutFollower, rolloutSize } from "./rollout-follower.js";
 
 let sessionsDir: string;
 
@@ -41,6 +41,22 @@ describe("RolloutFollower", () => {
     appendFileSync(rollout, "picture\n");
     await follower.catchUp();
     expect(lines).toEqual(["file change", "picture"]);
+    await follower.stop();
+  });
+
+  it("starts where a resumed session's log ended, so earlier turns aren't read again", async () => {
+    sessionsDir = mkdtempSync(join(tmpdir(), "dispatch-sessions-"));
+    const rollout = join(sessionsDir, "rollout-2026-10-28T18-09-01-thread-3.jsonl");
+    writeFileSync(rollout, "earlier turn ✓\n");
+    const lines: string[] = [];
+    const startAt = await rolloutSize(sessionsDir, "thread-3");
+    const follower = new RolloutFollower(sessionsDir, "thread-3", (line) => lines.push(line), startAt);
+
+    appendFileSync(rollout, "this turn\n");
+    await follower.catchUp();
+
+    expect(lines).toEqual(["this turn"]);
+    expect(await rolloutSize(sessionsDir, "missing")).toBe(0);
     await follower.stop();
   });
 });

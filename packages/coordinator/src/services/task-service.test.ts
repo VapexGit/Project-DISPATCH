@@ -94,12 +94,33 @@ describe("TaskService", () => {
     ]);
   });
 
-  it("fails a follow-up when the previous turn has no session", async () => {
-    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")]);
+  it("resumes the newest turn with a session, so a removed queued reply doesn't break the conversation", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onSession("thread-1");
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const first = tasks.delegate(claude, "codex", "work");
+    const removed = tasks.followUp(first.id, "never mind");
+    tasks.cancel(removed.id);
+    await tasks.drain();
+    tasks.followUp(removed.id, "more");
+    await tasks.drain();
+
+    expect(codex.requests.map((request) => request.resumeSessionId)).toEqual([null, "thread-1"]);
+    expect(codex.requests[1]?.prompt).toBe("more");
+  });
+
+  it("starts the agent afresh, with the briefing, when no earlier turn has a session", async () => {
+    const codex = new FakeAgent("codex");
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
     const first = tasks.delegate(claude, "codex", "work");
     const second = tasks.followUp(first.id, "more");
     await tasks.drain();
-    expect(tasks.get(second.id)).toMatchObject({ status: "failed", error: "The previous turn has no agent session to resume" });
+
+    expect(tasks.get(second.id).status).toBe("succeeded");
+    expect(codex.requests[1]).toMatchObject({ resumeSessionId: null });
+    expect(codex.requests[1]?.prompt).toContain("## Task\n\nmore");
   });
 
   it("refuses to delegate when no project is open", async () => {
@@ -157,6 +178,15 @@ describe("TaskService", () => {
 
     expect(() => tasks.delegate(claude, "gemini", "work")).toThrow(NotFoundError);
     expect(() => tasks.callerFor("claude", parent.id)).toThrow(NotFoundError);
+  });
+
+  it("refuses MCP calls for a task that has finished, such as from a process left over after a crash", async () => {
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")]);
+    const finished = tasks.delegate(claude, "codex", "work");
+    await tasks.drain();
+
+    expect(() => tasks.callerFor("codex", finished.id)).toThrow("is no longer running");
+    expect(tasks.callerFor("codex", null)).toEqual({ agent: "codex", taskId: null });
   });
 
   it("records a timeline of status and agent events", async () => {
@@ -295,6 +325,8 @@ describe("TaskService", () => {
     expect(compact.id).not.toBe(running.id);
     expect(heard).toEqual([]);
     finish("done");
+    await vi.waitFor(() => expect(agent.requests).toHaveLength(2));
+    finish("compacted");
     await tasks.drain();
   });
 
@@ -525,10 +557,12 @@ describe("TaskService", () => {
     const first = await createCoordinator([new FakeAgent("claude"), stuck], { databasePath });
     const interrupted = first.tasks.delegate(claude, "codex", "long job");
     const waiting = first.tasks.followUp(interrupted.id, "next job");
+    first.locks.acquire({ agent: "codex", taskId: interrupted.id }, "file:shop.lua", 3600);
     first.database.close();
 
     const second = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")], { databasePath, projectDir: null });
     expect(second.tasks.recoverInterrupted()).toBe(1);
+    expect(second.locks.active()).toEqual([]);
     second.tasks.resumeQueued();
     await second.tasks.drain();
 

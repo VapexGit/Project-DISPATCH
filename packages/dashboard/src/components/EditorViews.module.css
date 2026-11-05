@@ -73,6 +73,52 @@
   color: var(--bg);
 }
 
+.changedFiles {
+  flex: none;
+  max-height: 30vh;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  list-style: none;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  animation: rise var(--fast) var(--ease-out) backwards;
+}
+
+.changedFiles button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 3px 16px;
+  border: 0;
+  background: none;
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  text-align: left;
+}
+
+.changedFiles button:hover {
+  background: color-mix(in srgb, var(--lane) 10%, transparent);
+  color: var(--ink);
+}
+
+.fileMark {
+  flex: none;
+  width: 1ch;
+  font-weight: 600;
+  color: var(--lane);
+}
+
+.fileMark[data-mark="A"] {
+  color: var(--ok, var(--lane));
+}
+
+.fileMark[data-mark="D"] {
+  color: var(--fail);
+}
+
 .banner {
   flex: none;
   padding: 6px 16px;

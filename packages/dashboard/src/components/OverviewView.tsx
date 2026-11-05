@@ -1,4 +1,4 @@
-import type { AgentLimits, ModelChoice, Task, TaskEvent } from "../api";
+import type { AgentLimits, AgentSkill, ModelChoice, Task, TaskEvent } from "../api";
 import type { Attachment } from "../attachments";
 import { newChatDraft } from "../drafts";
 import { firstLine, isOutput, timing } from "../format";
@@ -23,12 +23,13 @@ interface OverviewViewProps {
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
   readonly limits: Readonly<Record<string, AgentLimits>>;
+  readonly skills: Readonly<Record<string, readonly AgentSkill[]>>;
   readonly onOpenTask: (taskId: string) => void;
   readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) => Promise<void>;
 }
 
 export function OverviewView(props: OverviewViewProps) {
-  const { agents, tasks, events, tasksById, layout, now, promptAgent, focusToken, transcriber, models, limits, onOpenTask, onSubmit } = props;
+  const { agents, tasks, events, tasksById, layout, now, promptAgent, focusToken, transcriber, models, limits, skills, onOpenTask, onSubmit } = props;
 
   return (
     <div className={styles.view}>
@@ -96,6 +97,7 @@ export function OverviewView(props: OverviewViewProps) {
         transcriber={transcriber}
         models={models}
         limits={limits}
+        skills={skills}
       />
     </div>
   );

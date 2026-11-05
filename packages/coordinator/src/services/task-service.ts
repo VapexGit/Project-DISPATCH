@@ -66,9 +66,9 @@ export class TaskService {
 
   callerFor(agent: string, taskId: string | null): Caller {
     this.agents.get(agent);
-    if (taskId && this.get(taskId).agent !== agent) {
-      throw new NotFoundError(`Task ${taskId} does not belong to ${agent}`);
-    }
+    const task = taskId ? this.get(taskId) : null;
+    if (task && task.agent !== agent) throw new NotFoundError(`Task ${task.id} does not belong to ${agent}`);
+    if (task && task.status !== "running") throw new InvalidRequestError(`Task ${task.id} is no longer running`);
     return { agent, taskId };
   }
 
@@ -217,7 +217,7 @@ export class TaskService {
   private pendingNotices(task: Task): string[] {
     if (!task.continuesId) return [];
     const previous = this.get(task.continuesId);
-    const carried = isCompactPrompt(previous.prompt) ? this.pendingNotices(previous) : [];
+    const carried = isCompactPrompt(previous.prompt) || !previous.sessionId ? this.pendingNotices(previous) : [];
     const own = this.events.forTask(previous.id).filter((event) => event.kind === "notice");
     return [...carried, ...own.map((event) => event.text)];
   }
@@ -296,6 +296,8 @@ export class TaskService {
   }
 
   recoverInterrupted(): number {
+    const interrupted = this.tasks.list({ status: "running", limit: Number.MAX_SAFE_INTEGER });
+    for (const task of interrupted) this.options.releaseLocks(holderOf({ agent: task.agent, taskId: task.id }));
     return this.tasks.failRunning("The coordinator restarted while this task was running", this.now().toISOString());
   }
 
@@ -339,10 +341,12 @@ export class TaskService {
   }
 
   private resumeSessionFor(task: Task): string | null {
-    if (!task.continuesId) return null;
-    const sessionId = this.get(task.continuesId).sessionId;
-    if (!sessionId) throw new InvalidRequestError("The previous turn has no agent session to resume");
-    return sessionId;
+    for (let id = task.continuesId; id; ) {
+      const earlier = this.get(id);
+      if (earlier.sessionId) return earlier.sessionId;
+      id = earlier.continuesId;
+    }
+    return null;
   }
 
   private async execute(queued: Task): Promise<void> {

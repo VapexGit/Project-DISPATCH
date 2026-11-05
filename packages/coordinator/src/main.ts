@@ -69,6 +69,16 @@ const briefingFor = (caller: Caller): string => briefing(tasks.projectDirFor(cal
 
 const interrupted = tasks.recoverInterrupted();
 if (interrupted > 0) logger.info("marked interrupted tasks as failed", { count: interrupted });
+
+const imageSweepMs = 6 * 3_600_000;
+const sweepImages = (): void => {
+  images.removeOlderThan(new Date(Date.now() - config.imageRetentionMs)).then(
+    (count) => count > 0 && logger.info("removed old images", { count }),
+    (error: unknown) => logger.error("image cleanup failed", { error: error instanceof Error ? error.message : String(error) }),
+  );
+};
+sweepImages();
+setInterval(sweepImages, imageSweepMs).unref();
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({

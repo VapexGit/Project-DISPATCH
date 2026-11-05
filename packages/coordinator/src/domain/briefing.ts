@@ -20,14 +20,14 @@ function describeAgent(agent: string, report: AgentCapabilityReport | undefined)
   if (!report) return [...lines, "Its tools have not been scanned yet."];
   if (report.error) lines.push(`Tool scan failed: ${report.error}`);
   const servers = report.mcpServers.map((server) => `${server.name} (${server.status})`);
-  lines.push(`MCP servers: ${list(servers)}`, `Skills: ${list(report.skills)}`);
+  lines.push(`MCP servers: ${list(servers)}`, `Skills: ${list(report.skills.map((skill) => skill.name))}`);
   return lines;
 }
 
 const imageSkill = "imagegen";
 
 function imageSection(agents: readonly string[], capabilities: CapabilitySnapshot): string[] {
-  const makers = agents.filter((agent) => capabilities.agents[agent]?.skills.includes(imageSkill));
+  const makers = agents.filter((agent) => capabilities.agents[agent]?.skills.some((skill) => skill.name === imageSkill));
   if (makers.length === 0) return [];
   return [
     "## Images",

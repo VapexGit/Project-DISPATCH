@@ -55,7 +55,7 @@ describe("Codex CLI look", () => {
     expect(codex.working("1m 2s", 0, null)).toBe("Working (1m 2s • esc to interrupt)");
     expect(codex.working("1m 2s", 0, null, "Thinking")).toBe("Thinking (1m 2s • esc to interrupt)");
     expect(codex.working("1m 2s", 0, liveTokens(1200, null))).toBe("Working (1m 2s • ↓ 1.2k tokens • esc to interrupt)");
-    expect(codex.turnUsage(null, { input: 44387, output: 116 })).toBe("Token usage: total=44,503 input=44,387 output=116");
+    expect(codex.turnUsage(null, { input: 44387, output: 116 })).toBe("Token usage: total=44.5k input=44.4k output=116");
   });
 });
 
