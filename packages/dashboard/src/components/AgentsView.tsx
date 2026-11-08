@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
 import type { Conversation } from "../conversations";
-import { eventLabel, firstLine, isOutput, shortTiming } from "../format";
+import { eventLabel, firstLine, isOutput, sessionName, shortTiming } from "../format";
 import { activityLabel, useLive } from "../live";
 import { runningSubagents } from "../subagents";
 import { StatusIcon } from "./StatusIcon";
@@ -101,7 +101,7 @@ export function AgentsView(props: AgentsViewProps) {
                         title={root.prompt}
                       >
                         <StatusIcon status={current.status} />
-                        <span className={styles.sessionTitle}>{firstLine(root.prompt, 80)}</span>
+                        <span className={styles.sessionTitle}>{sessionName(root, 80)}</span>
                         {turns.length > 1 && <span className={styles.turns}>{turns.length}</span>}
                         <span className={styles.sessionTime}>{shortTiming(current, now)}</span>
                       </button>
@@ -130,7 +130,7 @@ export function AgentsView(props: AgentsViewProps) {
                         <button key={child.id} type="button" className={styles.child} data-agent={child.agent} onClick={() => onOpenTask(child.id)}>
                           <StatusIcon status={child.status} />
                           <span className={styles.childKind}>→ {child.agent}</span>
-                          <span className={styles.childText}>{firstLine(child.prompt, 60)}</span>
+                          <span className={styles.childText}>{sessionName(child, 60)}</span>
                         </button>
                       ))}
                     </div>

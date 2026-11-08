@@ -8,6 +8,7 @@ function task(overrides: Partial<Task>): Task {
     id: "task",
     agent: "codex",
     prompt: "work",
+    title: null,
     requestedBy: "claude",
     parentId: null,
     continuesId: null,

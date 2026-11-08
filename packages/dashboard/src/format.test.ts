@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { tokenCount } from "./format";
+import type { Task } from "./api";
+import { sessionName, tokenCount } from "./format";
+
+describe("sessionName", () => {
+  it("uses the AI title once it exists, and the first prompt line until then", () => {
+    expect(sessionName({ title: "Fix the shop", prompt: "the shop is broken" } as Task, 80)).toBe("Fix the shop");
+    expect(sessionName({ title: null, prompt: "the shop is broken\nsee the log" } as Task, 8)).toBe("the shop…");
+  });
+});
 
 describe("tokenCount", () => {
   it("keeps counts under a thousand whole", () => {

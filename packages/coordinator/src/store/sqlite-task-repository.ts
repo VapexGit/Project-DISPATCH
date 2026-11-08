@@ -9,6 +9,7 @@ function toRow(task: Task): Record<string, string | number | null> {
     id: task.id,
     agent: task.agent,
     prompt: task.prompt,
+    title: task.title,
     requested_by: task.requestedBy,
     parent_id: task.parentId,
     continues_id: task.continuesId,
@@ -35,6 +36,7 @@ function toTask(row: Row): Task {
     id: row["id"],
     agent: row["agent"],
     prompt: row["prompt"],
+    title: row["title"] ?? null,
     requestedBy: row["requested_by"],
     parentId: row["parent_id"],
     continuesId: row["continues_id"] ?? null,
@@ -64,11 +66,12 @@ export class SqliteTaskRepository implements TaskRepository {
   private readonly runnableStatement: StatementSync;
   private readonly continuationStatement: StatementSync;
   private readonly failRunningStatement: StatementSync;
+  private readonly renameStatement: StatementSync;
 
   constructor(database: DatabaseSync) {
     this.insertStatement = database.prepare(`
-      INSERT INTO tasks (id, agent, prompt, requested_by, parent_id, continues_id, session_id, project_dir, model, effort, ran_model, ran_effort, usage, images, depth, status, result, error, created_at, started_at, finished_at)
-      VALUES (:id, :agent, :prompt, :requested_by, :parent_id, :continues_id, :session_id, :project_dir, :model, :effort, :ran_model, :ran_effort, :usage, :images, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
+      INSERT INTO tasks (id, agent, prompt, title, requested_by, parent_id, continues_id, session_id, project_dir, model, effort, ran_model, ran_effort, usage, images, depth, status, result, error, created_at, started_at, finished_at)
+      VALUES (:id, :agent, :prompt, :title, :requested_by, :parent_id, :continues_id, :session_id, :project_dir, :model, :effort, :ran_model, :ran_effort, :usage, :images, :depth, :status, :result, :error, :created_at, :started_at, :finished_at)
     `);
     this.saveStatement = database.prepare(`
       UPDATE tasks SET status = :status, result = :result, error = :error, session_id = :session_id,
@@ -90,6 +93,7 @@ export class SqliteTaskRepository implements TaskRepository {
     this.failRunningStatement = database.prepare(`
       UPDATE tasks SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running'
     `);
+    this.renameStatement = database.prepare("UPDATE tasks SET title = ? WHERE id = ?");
   }
 
   insert(task: Task): void {
@@ -133,5 +137,9 @@ export class SqliteTaskRepository implements TaskRepository {
 
   failRunning(error: string, finishedAt: string): number {
     return Number(this.failRunningStatement.run(error, finishedAt).changes);
+  }
+
+  rename(id: string, title: string): void {
+    this.renameStatement.run(title, id);
   }
 }

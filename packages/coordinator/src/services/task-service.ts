@@ -12,6 +12,7 @@ import type {
   Logger,
   NoticeDelivery,
   ProjectContext,
+  SessionTitler,
   TaskEventRepository,
   TaskFilter,
   TaskRepository,
@@ -26,6 +27,7 @@ import {
   failTask,
   isCompactPrompt,
   sessionMessage,
+  sessionTitle,
   startTask,
   withNotices,
 } from "../domain/task.js";
@@ -40,9 +42,11 @@ export interface TaskServiceOptions {
   readonly releaseLocks: (holder: string) => void;
   readonly live: LiveSink;
   readonly limits: LimitSink;
+  readonly titler: SessionTitler;
 }
 
 const cancelledMessage = "Cancelled by the user";
+const titleTimeoutMs = 60_000;
 
 function idleMessage(idleMs: number): string {
   return `Stopped after ${idleMs / 60_000} min with no activity`;
@@ -94,6 +98,7 @@ export class TaskService {
       id: randomUUID(),
       agent: target,
       prompt,
+      title: null,
       requestedBy: caller.agent,
       parentId: plan.parentId,
       continuesId: null,
@@ -155,6 +160,7 @@ export class TaskService {
       images: [...images],
       id: randomUUID(),
       prompt,
+      title: null,
       requestedBy,
       continuesId: previous.id,
       sessionId: null,
@@ -231,8 +237,22 @@ export class TaskService {
     this.record(task.id, { kind: "status", text: task.continuesId ? "Follow-up queued" : `Queued by ${task.requestedBy}` });
     this.recordImages(task.id, task.images);
     this.logger.info("task queued", { taskId: task.id, agent: task.agent, requestedBy: task.requestedBy, depth: task.depth });
+    if (!task.continuesId) this.nameSession(task);
     this.dispatch();
     return task;
+  }
+
+  private nameSession(task: Task): void {
+    if (!task.prompt.trim()) return;
+    this.options.titler
+      .title(task.prompt, AbortSignal.timeout(titleTimeoutMs))
+      .then((reply) => {
+        const title = sessionTitle(reply);
+        if (title) this.tasks.rename(task.id, title);
+      })
+      .catch((error: unknown) => {
+        this.logger.error("session title failed", { taskId: task.id, error: error instanceof Error ? error.message : String(error) });
+      });
   }
 
   cancel(id: string): Task {

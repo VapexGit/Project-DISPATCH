@@ -3,7 +3,7 @@ import { AgentRegistry } from "../domain/agent-registry.js";
 import { buildBriefing } from "../domain/briefing.js";
 import type { AgentCapabilities, ModelOption } from "../domain/capabilities.js";
 import type { DesktopControl } from "../domain/desktop.js";
-import type { AgentAdapter, AgentRunRequest, Logger } from "../domain/ports.js";
+import type { AgentAdapter, AgentRunRequest, Logger, SessionTitler } from "../domain/ports.js";
 import { createImageHandler } from "../http/images.js";
 import { createHttpServer } from "../http/server.js";
 import { createStaticHandler } from "../http/static.js";
@@ -74,9 +74,11 @@ export const silentLogger: Logger = { info: () => {}, error: () => {} };
 
 export const testProjectDir = process.cwd();
 
+const untitled: SessionTitler = { title: async () => "" };
+
 export async function createCoordinator(
   agentList: readonly [AgentAdapter, ...AgentAdapter[]],
-  options: { databasePath?: string; projectDir?: string | null; taskIdleMs?: number } = {},
+  options: { databasePath?: string; projectDir?: string | null; taskIdleMs?: number; titler?: SessionTitler } = {},
 ) {
   const database = openDatabase(options.databasePath ?? inMemoryDatabase);
   const agents = new AgentRegistry(agentList);
@@ -103,6 +105,7 @@ export async function createCoordinator(
       releaseLocks: (holder) => lockRepository.deleteHeldBy(holder),
       live,
       limits,
+      titler: options.titler ?? untitled,
     },
     silentLogger,
   );

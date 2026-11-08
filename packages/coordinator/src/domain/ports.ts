@@ -36,6 +36,11 @@ export interface TaskRepository {
   runnable(): Task[];
   continuationOf(id: string): Task | undefined;
   failRunning(error: string, finishedAt: string): number;
+  rename(id: string, title: string): void;
+}
+
+export interface SessionTitler {
+  title(prompt: string, signal: AbortSignal): Promise<string>;
 }
 
 export interface LockRepository {

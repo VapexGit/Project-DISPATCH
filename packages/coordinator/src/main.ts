@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { ClaudeAgent, claudeUsageReport } from "./agents/claude-agent.js";
+import { ClaudeTitler } from "./agents/claude-titler.js";
 import { CodexAgent } from "./agents/codex-agent.js";
 import { loadConfig } from "./config.js";
 import { WindowsDesktop } from "./desktop/windows-desktop.js";
@@ -61,6 +62,7 @@ const tasks = new TaskService(
     releaseLocks: (holder) => lockRepository.deleteHeldBy(holder),
     live,
     limits,
+    titler: new ClaudeTitler(claudeAccounts),
   },
   logger,
 );

@@ -20,7 +20,7 @@ import { TabBar, type TabInfo } from "./components/TabBar";
 import { ToolsView } from "./components/ToolsView";
 import { buildConversations } from "./conversations";
 import { fileMark } from "./file-changes";
-import { basename, firstLine, shortId } from "./format";
+import { basename, firstLine, sessionName, shortId } from "./format";
 import { mergeEvents, useCapabilities, type useCoordinator, useNow, type useSettings } from "./hooks";
 import { useBackgroundAlerts, useQuestionAlerts } from "./alerts";
 import { waitingQuestions } from "./questions";
@@ -276,7 +276,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
     return conversation
       ? {
           key,
-          label: `${conversation.agent}: ${firstLine(conversation.root.prompt, 32)}`,
+          label: `${conversation.agent}: ${sessionName(conversation.root, 32)}`,
           closable: true,
           agent: conversation.agent,
           status: conversation.current.status,

@@ -7,6 +7,7 @@ const schema = `
     id TEXT PRIMARY KEY,
     agent TEXT NOT NULL,
     prompt TEXT NOT NULL,
+    title TEXT,
     requested_by TEXT NOT NULL,
     parent_id TEXT REFERENCES tasks(id),
     continues_id TEXT REFERENCES tasks(id),
@@ -51,7 +52,7 @@ const schema = `
 `;
 
 const addedColumns: Readonly<Record<string, readonly string[]>> = {
-  tasks: ["project_dir", "continues_id", "session_id", "model", "effort", "ran_model", "ran_effort", "usage", "images"],
+  tasks: ["project_dir", "continues_id", "session_id", "model", "effort", "ran_model", "ran_effort", "usage", "images", "title"],
   task_events: ["title", "ref", "parent"],
 };
 

@@ -545,6 +545,41 @@ describe("TaskService", () => {
     expect(coordinator.tasks.get(queued.id)).toMatchObject({ status: "succeeded", result: "B" });
   });
 
+  it("names a new session from its first prompt and leaves follow-ups unnamed", async () => {
+    const prompts: string[] = [];
+    const titler = {
+      title: async (prompt: string) => {
+        prompts.push(prompt);
+        return '"Build the shop."';
+      },
+    };
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onSession("thread-1");
+      request.onUsage({ input: 1, output: 1 });
+      return "done";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex], { titler });
+
+    const first = tasks.delegate(claude, "codex", "make a shop with three items");
+    const second = tasks.followUp(first.id, "now add a discount");
+    await tasks.drain();
+    await vi.waitFor(() => expect(tasks.get(first.id).title).toBe("Build the shop"));
+
+    expect(prompts).toEqual(["make a shop with three items"]);
+    expect(tasks.get(second.id).title).toBeNull();
+  });
+
+  it("keeps the prompt as the name when titling fails", async () => {
+    const titler = { title: () => Promise.reject(new Error("offline")) };
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")], { titler });
+
+    const queued = tasks.delegate(claude, "codex", "review the shop");
+    await tasks.drain();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(tasks.get(queued.id)).toMatchObject({ status: "succeeded", title: null });
+  });
+
   it("fails running tasks and resumes queued ones after a restart", async () => {
     const dir = mkdtempSync(join(tmpdir(), "coordinator-test-"));
     tempDirs.push(dir);

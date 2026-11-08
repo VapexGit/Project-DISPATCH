@@ -6,6 +6,7 @@ export const taskSchema = z.object({
   id: z.string(),
   agent: z.string(),
   prompt: z.string(),
+  title: z.string().nullable(),
   requestedBy: z.string(),
   parentId: z.string().nullable(),
   continuesId: z.string().nullable(),

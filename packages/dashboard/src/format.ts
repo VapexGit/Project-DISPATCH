@@ -41,6 +41,10 @@ export function firstLine(text: string, max = 160): string {
   return line.length > max ? `${line.slice(0, max)}…` : line;
 }
 
+export function sessionName(task: Task, max: number): string {
+  return firstLine(task.title ?? task.prompt, max);
+}
+
 export function timing(task: Task, now: number): string {
   if (task.status === "queued") return `queued ${ago(task.createdAt, now)}`;
   const started = Date.parse(task.startedAt ?? task.createdAt);

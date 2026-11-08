@@ -43,6 +43,7 @@ export const taskSchema = z.object({
   id: z.string(),
   agent: z.string(),
   prompt: z.string(),
+  title: z.string().nullable(),
   requestedBy: z.string(),
   parentId: z.string().nullable(),
   continuesId: z.string().nullable(),
@@ -75,6 +76,14 @@ export function completeTask(task: Task, result: string, now: Date): Task {
 
 export function failTask(task: Task, error: string, now: Date): Task {
   return { ...task, status: "failed", error, finishedAt: now.toISOString() };
+}
+
+const maxTitleLength = 80;
+
+export function sessionTitle(reply: string): string | null {
+  const firstLine = reply.trim().split("\n")[0] ?? "";
+  const title = firstLine.replace(/^[\s"'`*#]+|[\s"'`*.]+$/g, "");
+  return title ? title.slice(0, maxTitleLength) : null;
 }
 
 export function isCompactPrompt(prompt: string): boolean {

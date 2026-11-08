@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { delegatedPrompt, leadsWithCommand, withNotices } from "./task.js";
+import { delegatedPrompt, leadsWithCommand, sessionTitle, withNotices } from "./task.js";
+
+describe("sessionTitle", () => {
+  it("keeps the first line without quotes, markdown or an ending full stop", () => {
+    expect(sessionTitle('  "Fix the shop discount."  \nExtra line')).toBe("Fix the shop discount");
+    expect(sessionTitle("**Build a sword combo**")).toBe("Build a sword combo");
+    expect(sessionTitle("# Review the UI")).toBe("Review the UI");
+  });
+
+  it("gives nothing for an empty reply and clips a long one", () => {
+    expect(sessionTitle("  \n ")).toBeNull();
+    expect(sessionTitle("word ".repeat(40))).toHaveLength(80);
+  });
+});
 
 describe("prompts that start with a slash command", () => {
   it("knows a command from a path or plain text", () => {
