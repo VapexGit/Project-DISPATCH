@@ -104,13 +104,16 @@ function saveImages(images: PromptImages, deps: ApiDependencies): string[] {
 type Route = (request: IncomingMessage, url: URL, deps: ApiDependencies) => Promise<unknown> | unknown;
 
 const routes: Readonly<Record<string, Route>> = {
-  "GET /status": async (request, _url, deps) => ({
-    project: deps.projects.project(projectOf(request, deps)),
-    agents: deps.agents.ids(),
-    limits: deps.limits.all(),
-    claudeAccount: await deps.claudeAccounts.snapshot(),
-    waitingFor: deps.questions.waitingTaskIds(),
-  }),
+  "GET /status": async (request, _url, deps) => {
+    const projectDir = projectOf(request, deps);
+    return {
+      project: deps.projects.project(projectDir),
+      agents: deps.agents.ids(),
+      limits: deps.limits.all(),
+      claudeAccount: await deps.claudeAccounts.snapshot(),
+      waitingFor: deps.questions.waitingTaskIds().filter((taskId) => deps.tasks.get(taskId).projectDir === projectDir),
+    };
+  },
   "POST /claude-account/use": async (request, _url, deps) =>
     deps.claudeAccounts.use(parse(accountBody, await readJson(request)).account),
   "POST /claude-account/sign-in": async (request, _url, deps) => {

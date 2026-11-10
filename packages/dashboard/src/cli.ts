@@ -7,6 +7,11 @@ export interface CallLine {
   readonly wrapped: boolean;
 }
 
+export interface SummaryPart {
+  readonly text: string;
+  readonly tone?: "added" | "removed";
+}
+
 export interface BannerInfo {
   readonly version: string | null;
   readonly model: string | null;
@@ -25,13 +30,13 @@ export interface CliLook {
   readonly skillSigil: string;
   banner(info: BannerInfo): readonly string[];
   call(event: TaskEvent): CallLine;
-  diffSummary(call: TaskEvent, added: number, removed: number): string | null;
+  diffSummary(call: TaskEvent, added: number, removed: number): readonly SummaryPart[] | null;
   working(elapsed: string | null, tick: number, tokens: string | null, activity?: string): string;
   turnUsage(took: string | null, usage: TokenUsage): string;
 }
 
 const claudeSpinner = ["·", "✢", "✳", "✶", "✻", "✽"];
-const claudeFileVerbs: Readonly<Record<string, string>> = { Edit: "Update", MultiEdit: "Update" };
+const claudeFileVerbs: Readonly<Record<string, string>> = { Edit: "Updated", MultiEdit: "Updated" };
 const codexFileVerbs: Readonly<Record<string, string>> = { Add: "Added", Update: "Edited", Delete: "Deleted" };
 
 function present(lines: readonly (string | null)[]): string[] {
@@ -80,8 +85,13 @@ const claudeLook: CliLook = {
   },
   diffSummary: (call, added, removed) =>
     call.title === "Write" && removed === 0
-      ? `Wrote ${count(added, "line")} to ${call.text}`
-      : `Updated ${call.text} with ${count(added, "addition")} and ${count(removed, "removal")}`,
+      ? [{ text: `Wrote ${count(added, "line")} to ${call.text}` }]
+      : [
+          { text: "with " },
+          { text: count(added, "addition"), tone: "added" },
+          { text: " and " },
+          { text: count(removed, "removal"), tone: "removed" },
+        ],
   working: (elapsed, tick, tokens, activity = "Working") => {
     const details = present([elapsed, tokens, elapsed && "esc to interrupt"]);
     return `${claudeSpinner[tick % claudeSpinner.length]} ${activity}…${details.length > 0 ? ` (${details.join(" · ")})` : ""}`;

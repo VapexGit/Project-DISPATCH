@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { TaskEvent } from "../api";
+import type { SummaryPart } from "../cli";
 import { type DiffRow, parseDiff } from "../diff";
 import styles from "./DiffView.module.css";
 
@@ -31,7 +32,7 @@ function Row({ row }: { readonly row: DiffRow }) {
 
 interface DiffViewProps {
   readonly event: TaskEvent;
-  readonly describe?: (added: number, removed: number) => string | null;
+  readonly describe?: (added: number, removed: number) => readonly SummaryPart[] | null;
 }
 
 export function DiffView({ event, describe }: DiffViewProps) {
@@ -46,7 +47,11 @@ export function DiffView({ event, describe }: DiffViewProps) {
       <span className={styles.elbow}>⎿</span>
       <div className={styles.body}>
         <div className={styles.summary}>
-          {summary ?? (
+          {summary?.map((part, index) => (
+            <span key={index} className={part.tone && styles[part.tone]}>
+              {part.text}
+            </span>
+          )) ?? (
             <>
               <span className={styles.added}>+{diff.added}</span> <span className={styles.removed}>−{diff.removed}</span>
             </>

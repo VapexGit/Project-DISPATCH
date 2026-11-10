@@ -14,7 +14,7 @@ describe("Claude Code look", () => {
   it("shows the welcome banner, tool calls and working line the way Claude Code does", () => {
     expect(claude.banner(info)).toEqual(["✻ Claude Code v2.1.311", "Opus 5.5 · xhigh", "C:\\game"]);
     expect(claude.call(event({ kind: "file", title: "Edit", text: "src/Shop.luau" }))).toEqual({
-      verb: "Update",
+      verb: "Updated",
       detail: "src/Shop.luau",
       wrapped: true,
     });
@@ -26,8 +26,13 @@ describe("Claude Code look", () => {
     expect(claude.working("12s", 4, liveTokens(0, null))).toBe("✻ Working… (12s · esc to interrupt)");
     expect(claude.turnUsage("1m 2s", { input: 93514, output: 171 })).toBe("✻ Worked for 1m 2s · ↑ 93.5k ↓ 171 tokens");
     expect(claude.call(event({ kind: "tool", title: "Grep", text: "Shop" }))).toEqual({ verb: "Search", detail: 'pattern: "Shop"', wrapped: true });
-    expect(claude.diffSummary(event({ kind: "file", title: "Edit", text: "a.luau" }), 2, 1)).toBe("Updated a.luau with 2 additions and 1 removal");
-    expect(claude.diffSummary(event({ kind: "file", title: "Write", text: "b.txt" }), 1, 0)).toBe("Wrote 1 line to b.txt");
+    expect(claude.diffSummary(event({ kind: "file", title: "Edit", text: "a.luau" }), 2, 1)).toEqual([
+      { text: "with " },
+      { text: "2 additions", tone: "added" },
+      { text: " and " },
+      { text: "1 removal", tone: "removed" },
+    ]);
+    expect(claude.diffSummary(event({ kind: "file", title: "Write", text: "b.txt" }), 1, 0)).toEqual([{ text: "Wrote 1 line to b.txt" }]);
   });
 
   it("leaves out what it doesn't know yet", () => {

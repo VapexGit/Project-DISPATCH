@@ -283,6 +283,26 @@ describe("REST API", () => {
     await post("/api/projects/open", { path: projectDir });
   });
 
+  it("shows a waiting question only in the project its session belongs to", async () => {
+    const waitingIn = async (project: string): Promise<unknown> =>
+      ((await (await fetch(`${baseUrl}/api/status`, { headers: { "x-dispatch-project": encodeURIComponent(project) } })).json()) as { waitingFor: unknown })
+        .waitingFor;
+    const task = (await (await post("/api/tasks", { agent: "codex", prompt: "ask" })).json()) as { id: string };
+    const stopAsking = new AbortController();
+    const asking = coordinator.questions
+      .ask({ agent: "codex", taskId: task.id }, [{ question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }], multiSelect: false }], stopAsking.signal)
+      .catch(() => null);
+
+    expect(await waitingIn(projectDir)).toEqual([task.id]);
+    expect(await waitingIn(otherProjectDir)).toEqual([]);
+    expect(await waitingIn("")).toEqual([]);
+
+    stopAsking.abort();
+    await asking;
+    coordinator.tasks.cancel(task.id);
+    await coordinator.tasks.drain();
+  });
+
   it("scans capabilities and builds the workflow briefing", async () => {
     const snapshot = (await (await post("/api/capabilities/refresh")).json()) as { agents: Record<string, unknown> };
     expect(Object.keys(snapshot.agents)).toEqual(["claude", "codex"]);
