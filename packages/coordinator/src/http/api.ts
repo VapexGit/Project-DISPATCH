@@ -7,8 +7,8 @@ import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError } from
 import { describeLimits } from "../domain/limits.js";
 import { learnModels } from "../domain/models.js";
 import { answersSchema } from "../domain/question.js";
-import type { ImageStore } from "../domain/ports.js";
-import { type PromptImages, modelSettingSchema, promptImagesSchema } from "../domain/task.js";
+import type { AttachmentStore, ImageStore } from "../domain/ports.js";
+import { type PromptFiles, type PromptImages, modelSettingSchema, promptFilesSchema, promptImagesSchema, withAttachedFiles } from "../domain/task.js";
 import type { ClaudeAccounts } from "../services/claude-accounts.js";
 import type { CapabilityService } from "../services/capability-service.js";
 import type { EventFeed } from "../services/event-feed.js";
@@ -28,6 +28,7 @@ export interface ApiDependencies {
   readonly questions: QuestionService;
   readonly feed: EventFeed;
   readonly images: ImageStore;
+  readonly attachments: AttachmentStore;
   readonly briefing: (projectDir: string | null) => string;
   readonly limits: LimitTracker;
   readonly claudeAccounts: ClaudeAccounts;
@@ -54,7 +55,7 @@ const pathBody = z.object({ path: z.string().min(1) });
 const accountBody = z.object({ account: claudeAccountIdSchema });
 const renameAccountBody = z.object({ account: claudeAccountIdSchema, name: claudeAccountNameSchema });
 const imageOnlyPrompt = "[Image]";
-const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]) };
+const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]), files: promptFilesSchema.default([]) };
 const projectHeader = "x-dispatch-project";
 
 function decodeHeader(value: string): string {
@@ -91,10 +92,21 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   return result.data;
 }
 
-function promptText({ prompt, images }: { readonly prompt: string; readonly images: PromptImages }): string {
-  if (prompt) return prompt;
-  if (images.length === 0) throw new InvalidRequestError("A message needs text or an image");
+interface PromptBody {
+  readonly prompt: string;
+  readonly images: PromptImages;
+  readonly files: PromptFiles;
+}
+
+function promptText({ prompt, images, files }: PromptBody): string {
+  if (prompt || files.length > 0) return prompt;
+  if (images.length === 0) throw new InvalidRequestError("A message needs text, an image or a file");
   return imageOnlyPrompt;
+}
+
+function promptWithFiles(body: PromptBody, deps: ApiDependencies): string {
+  const text = promptText(body);
+  return withAttachedFiles(text, body.files.map((file) => deps.attachments.save(file.name, file.data)));
 }
 
 function saveImages(images: PromptImages, deps: ApiDependencies): string[] {
@@ -199,7 +211,7 @@ const routes: Readonly<Record<string, Route>> = {
       await readJson(request, maxPromptBodyBytes),
     );
     const choice = { model: body.model, effort: body.effort };
-    return deps.tasks.delegate(userCaller, body.agent, promptText(body), choice, saveImages(body.images, deps), projectOf(request, deps));
+    return deps.tasks.delegate(userCaller, body.agent, promptWithFiles(body, deps), choice, saveImages(body.images, deps), projectOf(request, deps));
   },
 };
 
@@ -220,7 +232,7 @@ async function followUpRoute(request: IncomingMessage, path: string, deps: ApiDe
     z.object({ ...promptFields, model: modelSettingSchema.optional(), effort: modelSettingSchema.optional() }),
     await readJson(request, maxPromptBodyBytes),
   );
-  return deps.tasks.followUp(decodeURIComponent(taskId), promptText(body), { model: body.model, effort: body.effort }, saveImages(body.images, deps));
+  return deps.tasks.followUp(decodeURIComponent(taskId), promptWithFiles(body, deps), { model: body.model, effort: body.effort }, saveImages(body.images, deps));
 }
 
 function stopSubagentRoute(request: IncomingMessage, path: string, deps: ApiDependencies): unknown {

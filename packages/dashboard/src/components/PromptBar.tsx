@@ -1,6 +1,6 @@
 import { type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type AgentLimits, type AgentSkill, type ModelChoice, defaultModelChoice } from "../api";
-import { type Attachment, attachableTypes, attachmentUrl, isAttachable, maxAttachments, readAttachment } from "../attachments";
+import { type Attachment, attachmentUrl, isInlineImage, maxAttachments, readAttachment } from "../attachments";
 import { lookFor } from "../cli";
 import { type AppAction, type MenuItem, matchCommands, menuItems, slashQuery } from "../commands";
 import { type DictationState, useDictation } from "../dictation";
@@ -8,7 +8,7 @@ import { readDraft, saveDraft } from "../drafts";
 import { compactPrompt, isUsageCommand, weeklyNotice } from "../limits";
 import { usePromptHistory } from "../prompt-history";
 import type { Transcriber } from "../transcriber";
-import { ImageIcon, MicIcon } from "./icons";
+import { FilesIcon, MicIcon, PaperclipIcon } from "./icons";
 import { ModelPicker, type ModelSettings } from "./ModelPicker";
 import { UsageDrawer } from "./UsageDrawer";
 import styles from "./PromptBar.module.css";
@@ -129,13 +129,10 @@ export function PromptBar(props: PromptBarProps) {
   };
 
   const attach = async (files: readonly File[]): Promise<void> => {
-    const images = files.filter(isAttachable);
     const room = maxAttachments - attachments.length;
-    if (images.length < files.length) setError("Only PNG, JPEG and WebP images can be attached");
-    else if (images.length > room) setError(`A message can carry up to ${maxAttachments} images`);
-    else setError(null);
+    setError(files.length > room ? `A message can carry up to ${maxAttachments} attachments` : null);
     try {
-      const read = await Promise.all(images.slice(0, room).map(readAttachment));
+      const read = await Promise.all(files.slice(0, room).map(readAttachment));
       setAttachments((current) => [...current, ...read].slice(0, maxAttachments));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -306,11 +303,18 @@ export function PromptBar(props: PromptBarProps) {
       {attachments.length > 0 && (
         <div className={styles.attachments}>
           {attachments.map((attachment, index) => (
-            <div key={index} className={styles.attachment}>
-              <img src={attachmentUrl(attachment)} alt={`Attachment ${index + 1}`} />
+            <div key={index} className={styles.attachment} data-kind={isInlineImage(attachment) ? "image" : "file"} title={attachment.name}>
+              {isInlineImage(attachment) ? (
+                <img src={attachmentUrl(attachment)} alt={attachment.name} />
+              ) : (
+                <span className={styles.fileName}>
+                  <FilesIcon />
+                  <span>{attachment.name}</span>
+                </span>
+              )}
               <button
                 type="button"
-                aria-label={`Remove attachment ${index + 1}`}
+                aria-label={`Remove ${attachment.name}`}
                 title="Remove"
                 onClick={() => setAttachments((current) => current.filter((_, position) => position !== index))}
               >
@@ -340,15 +344,15 @@ export function PromptBar(props: PromptBarProps) {
           aria-controls={matches.length > 0 ? menuId : undefined}
           aria-activedescendant={matches.length > 0 ? optionId(highlighted) : undefined}
         />
-        <input ref={filePicker} type="file" accept={attachableTypes.join(",")} multiple hidden onChange={onFilesPicked} />
+        <input ref={filePicker} type="file" multiple hidden onChange={onFilesPicked} />
         <button
           type="button"
           className={styles.attach}
           onClick={() => filePicker.current?.click()}
-          aria-label="Attach images"
-          title="Attach images, or paste one into the prompt"
+          aria-label="Attach files"
+          title="Attach files or images, or paste one into the prompt"
         >
-          <ImageIcon />
+          <PaperclipIcon />
         </button>
         <button
           ref={mic}

@@ -8,12 +8,10 @@ function Icon({ children }: { readonly children: ReactNode }) {
   );
 }
 
-export function ImageIcon() {
+export function PaperclipIcon() {
   return (
     <Icon>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <circle cx="9" cy="10" r="1.5" />
-      <path d="m21 16-5-5L6 20" />
+      <path d="m21 11-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4L15.5 7" />
     </Icon>
   );
 }

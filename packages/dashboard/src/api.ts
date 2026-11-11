@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Attachment } from "./attachments";
+import { type Attachment, promptAttachments } from "./attachments";
 import { setWindowProject, windowProject, windowProjectHeader } from "./window-project";
 
 export const taskSchema = z.object({
@@ -212,12 +212,12 @@ export const api = {
   taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
   subagents: () => request("/api/subagents", z.array(taskEventSchema)),
   models: () => request("/api/models", z.record(z.string(), agentModelsSchema)),
-  createTask: (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) =>
-    post("/api/tasks", taskSchema, { agent, prompt, ...choice, images }),
+  createTask: (agent: string, prompt: string, choice: ModelChoice, attachments: readonly Attachment[]) =>
+    post("/api/tasks", taskSchema, { agent, prompt, ...choice, ...promptAttachments(attachments) }),
   cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
   stopSubagent: (taskId: string, ref: string) => post(`/api/tasks/${query(taskId)}/subagents/${query(ref)}/stop`, taskSchema),
-  followUp: (taskId: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) =>
-    post(`/api/tasks/${query(taskId)}/follow-up`, taskSchema, { prompt, ...choice, images }),
+  followUp: (taskId: string, prompt: string, choice: ModelChoice, attachments: readonly Attachment[]) =>
+    post(`/api/tasks/${query(taskId)}/follow-up`, taskSchema, { prompt, ...choice, ...promptAttachments(attachments) }),
   answerQuestion: (questionId: string, answers: string[][]) =>
     post(`/api/questions/${query(questionId)}/answer`, z.array(z.object({ question: z.string(), answer: z.array(z.string()) })), {
       answers,

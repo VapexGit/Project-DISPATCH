@@ -31,13 +31,25 @@ export const tokenUsageSchema = z.object({
 
 export type TokenUsage = z.infer<typeof tokenUsageSchema>;
 
-const maxPromptImages = 10;
+const maxPromptAttachments = 10;
 
 export const promptImagesSchema = z
   .array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: z.base64().min(1) }))
-  .max(maxPromptImages);
+  .max(maxPromptAttachments);
 
 export type PromptImages = z.infer<typeof promptImagesSchema>;
+
+export const promptFilesSchema = z
+  .array(z.object({ name: z.string().trim().min(1).max(255), data: z.base64() }))
+  .max(maxPromptAttachments);
+
+export type PromptFiles = z.infer<typeof promptFilesSchema>;
+
+export function withAttachedFiles(prompt: string, paths: readonly string[]): string {
+  if (paths.length === 0) return prompt;
+  const list = ["Attached files:", ...paths.map((path) => `- ${path}`)].join("\n");
+  return prompt ? `${prompt}\n\n${list}` : list;
+}
 
 export const taskSchema = z.object({
   id: z.string(),

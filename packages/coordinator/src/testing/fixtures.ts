@@ -18,6 +18,7 @@ import { ProjectService } from "../services/project-service.js";
 import { QuestionService } from "../services/question-service.js";
 import { TaskService } from "../services/task-service.js";
 import { inMemoryDatabase, openDatabase } from "../store/database.js";
+import { FileAttachmentStore } from "../store/file-attachment-store.js";
 import { FileImageStore } from "../store/file-image-store.js";
 import { SqliteLockRepository } from "../store/sqlite-lock-repository.js";
 import { SqliteProjectRepository } from "../store/sqlite-project-repository.js";
@@ -131,7 +132,7 @@ export function createTestServer(coordinator: Coordinator, dashboardDir: string,
     async (env) => `usage for ${env["CLAUDE_CONFIG_DIR"] ?? "main"}`,
   );
   return createHttpServer({
-    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), briefing, limits, claudeAccounts },
+    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), attachments: new FileAttachmentStore(join(imagesDir, "attachments")), briefing, limits, claudeAccounts },
     live,
     localHosts: new Set(["127.0.0.1", "localhost"]),
     handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),

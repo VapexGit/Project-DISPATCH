@@ -130,6 +130,10 @@ export interface ImageStore {
   read(path: string): StoredImage;
 }
 
+export interface AttachmentStore {
+  save(name: string, base64: string): string;
+}
+
 export interface Logger {
   info(message: string, fields?: Record<string, unknown>): void;
   error(message: string, fields?: Record<string, unknown>): void;

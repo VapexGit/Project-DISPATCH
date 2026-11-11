@@ -223,6 +223,28 @@ describe("REST API", () => {
     expect((await post("/api/tasks", { ...prompt, images: Array(11).fill({ mediaType: "image/png", data: "cG5n" }) })).status).toBe(400);
   });
 
+  it("saves attached files and lists their paths in the prompt, with or without text", async () => {
+    const files = [{ name: "spec.pdf", data: Buffer.from("%PDF-1.7").toString("base64") }];
+    const created = await post("/api/tasks", { agent: "claude", prompt: "summarise this", files });
+    expect(created.status).toBe(201);
+    const first = (await created.json()) as { id: string; prompt: string; images: string[] };
+    await coordinator.tasks.drain();
+
+    const [intro, list] = first.prompt.split("\n\n");
+    expect(intro).toBe("summarise this");
+    const path = list?.replace("Attached files:\n- ", "") ?? "";
+    expect(path.endsWith("spec.pdf")).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe("%PDF-1.7");
+    expect(first.images).toEqual([]);
+
+    const reply = (await (await post(`/api/tasks/${first.id}/follow-up`, { files })).json()) as { prompt: string };
+    expect(reply.prompt).toMatch(/^Attached files:\n- .*spec\.pdf$/);
+    await coordinator.tasks.drain();
+
+    expect((await post("/api/tasks", { agent: "claude", files: [{ name: "  ", data: "" }] })).status).toBe(400);
+    expect((await post("/api/tasks", { agent: "claude", files: Array(11).fill(files[0]) })).status).toBe(400);
+  });
+
   it("accepts a task carrying a large screenshot", async () => {
     const data = Buffer.alloc(12_000_000, 7).toString("base64");
     const response = await post("/api/tasks", { agent: "claude", prompt: "look", images: [{ mediaType: "image/png", data }] });

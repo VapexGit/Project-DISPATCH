@@ -31,7 +31,7 @@ const appCommands: readonly AppCommand[] = [
   { action: "stop", description: "Stop the running turn", hint: "", available: (context) => context.running },
   { action: "usage", description: "Show plan usage and limits", hint: "", available: () => true },
   { action: "model", description: "Pick the model and effort", hint: "", available: () => true },
-  { action: "attach", description: "Attach images", hint: "", available: () => true },
+  { action: "attach", description: "Attach files or images", hint: "", available: () => true },
   { action: "dictate", description: "Dictate with your microphone", hint: "", available: () => true },
 ];
 

@@ -22,6 +22,7 @@ import { ProjectService } from "./services/project-service.js";
 import { QuestionService } from "./services/question-service.js";
 import { TaskService } from "./services/task-service.js";
 import { openDatabase } from "./store/database.js";
+import { FileAttachmentStore } from "./store/file-attachment-store.js";
 import { FileImageStore } from "./store/file-image-store.js";
 import { SqliteLockRepository } from "./store/sqlite-lock-repository.js";
 import { SqliteProjectRepository } from "./store/sqlite-project-repository.js";
@@ -32,6 +33,7 @@ const config = loadConfig(process.env);
 const logger = createLogger("coordinator");
 const database = openDatabase(config.databasePath);
 const images = new FileImageStore(config.imagesDir);
+const attachments = new FileAttachmentStore(config.attachmentsDir);
 const limits = new LimitTracker();
 const claudeAccounts = new ClaudeAccounts(config.claudeAccounts, () => limits.clear("claude"), (env, signal) => claudeUsageReport("claude", env, signal));
 const agents = new AgentRegistry([
@@ -72,19 +74,22 @@ const briefingFor = (caller: Caller): string => briefing(tasks.projectDirFor(cal
 const interrupted = tasks.recoverInterrupted();
 if (interrupted > 0) logger.info("marked interrupted tasks as failed", { count: interrupted });
 
-const imageSweepMs = 6 * 3_600_000;
-const sweepImages = (): void => {
-  images.removeOlderThan(new Date(Date.now() - config.imageRetentionMs)).then(
-    (count) => count > 0 && logger.info("removed old images", { count }),
-    (error: unknown) => logger.error("image cleanup failed", { error: error instanceof Error ? error.message : String(error) }),
-  );
+const uploadSweepMs = 6 * 3_600_000;
+const sweepUploads = (): void => {
+  const cutoff = new Date(Date.now() - config.imageRetentionMs);
+  for (const [kind, store] of [["images", images], ["attachments", attachments]] as const) {
+    store.removeOlderThan(cutoff).then(
+      (count) => count > 0 && logger.info(`removed old ${kind}`, { count }),
+      (error: unknown) => logger.error(`${kind} cleanup failed`, { error: error instanceof Error ? error.message : String(error) }),
+    );
+  }
 };
-sweepImages();
-setInterval(sweepImages, imageSweepMs).unref();
+sweepUploads();
+setInterval(sweepUploads, uploadSweepMs).unref();
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
-  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, briefing, limits, claudeAccounts },
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, briefing, limits, claudeAccounts },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
   handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),

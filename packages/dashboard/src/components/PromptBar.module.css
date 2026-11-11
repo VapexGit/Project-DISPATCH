@@ -198,6 +198,36 @@
   object-fit: cover;
 }
 
+.attachment[data-kind="file"] {
+  display: flex;
+  align-items: center;
+  width: auto;
+  max-width: 220px;
+  padding: 0 26px 0 10px;
+}
+
+.fileName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+
+.fileName svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-faint);
+}
+
+.fileName span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .attachment button {
   position: absolute;
   top: 0;
