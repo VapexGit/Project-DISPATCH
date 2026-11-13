@@ -4,9 +4,11 @@ import type { Writable } from "node:stream";
 import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
+import type { LimitReset, LimitResetUse } from "../domain/limit-resets.js";
 import type { AgentAdapter, AgentRunRequest, ClaudeAccountSource, ImageStore, StoredImage } from "../domain/ports.js";
 import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } from "./capability-scan.js";
 import { claudeCommands } from "./claude-commands.js";
+import { claimClaudeLimitReset, fetchClaudeLimitResets } from "./claude-limit-resets.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
@@ -82,8 +84,24 @@ export class ClaudeAgent implements AgentAdapter {
     return claudeUsageReport(this.command, this.account.env(), signal);
   }
 
+  async limitResets(signal: AbortSignal): Promise<readonly LimitReset[]> {
+    const [oauth, version] = await Promise.all([this.account.oauth(signal), this.installedVersion(signal)]);
+    return fetchClaudeLimitResets(oauth, version, signal);
+  }
+
+  async useLimitReset(id: string, signal: AbortSignal): Promise<LimitResetUse> {
+    const [oauth, version] = await Promise.all([this.account.oauth(signal), this.installedVersion(signal)]);
+    return claimClaudeLimitReset(oauth, version, id, signal);
+  }
+
   update(signal: AbortSignal): Promise<void> {
     return installLatest(npmPackage, signal);
+  }
+
+  private async installedVersion(signal: AbortSignal): Promise<string> {
+    const version = await versionOf(this.command, signal);
+    if (!version) throw new AgentRunError("Couldn't read the installed Claude Code version");
+    return version;
   }
 
   run(request: AgentRunRequest): Promise<string> {

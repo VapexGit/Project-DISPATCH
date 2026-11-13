@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Drawer } from "./Drawer";
+import { LimitResets } from "./LimitResets";
 import styles from "./UsageDrawer.module.css";
 
 interface UsageDrawerProps {
@@ -25,6 +26,7 @@ export function UsageDrawer({ agent, onClose }: UsageDrawerProps) {
   return (
     <Drawer eyebrow="Usage" title={agent} agent={agent} onClose={onClose}>
       <pre className={styles.report}>{report}</pre>
+      <LimitResets agent={agent} />
     </Drawer>
   );
 }

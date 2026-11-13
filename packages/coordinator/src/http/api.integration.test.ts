@@ -106,6 +106,23 @@ describe("REST API", () => {
     expect((await fetch(`${baseUrl}/api/usage`)).status).toBe(400);
   });
 
+  it("lists an agent's limit resets and uses one, clearing the limits it reported", async () => {
+    const reset = { id: "full-reset", title: "Full reset", detail: null, left: 1, expiresAt: null, usableNow: true };
+    const codex = coordinator.agents.get("codex") as FakeAgent;
+    codex.resets = [reset];
+    coordinator.limits.update("codex", { session: null, weekly: { usedPercent: 99, resetsAt: "2026-11-02T18:00:00.000Z" } });
+    expect(await get("/api/limit-resets?agent=codex")).toEqual({ resets: [reset] });
+
+    expect(await (await post("/api/limit-resets/use", { agent: "codex", id: "missing" })).json()).toEqual({ used: false, message: "no such reset" });
+    expect(coordinator.limits.of("codex")).toBeDefined();
+
+    expect(await (await post("/api/limit-resets/use", { agent: "codex", id: "full-reset" })).json()).toEqual({ used: true, message: "codex reset" });
+    expect(coordinator.limits.of("codex")).toBeUndefined();
+    expect(await get("/api/limit-resets?agent=codex")).toEqual({ resets: [] });
+    expect((await post("/api/limit-resets/use", { agent: "codex" })).status).toBe(400);
+    expect((await fetch(`${baseUrl}/api/limit-resets?agent=gemini`)).status).toBe(404);
+  });
+
   it("cancels a running task", async () => {
     const task = (await (await post("/api/tasks", { agent: "codex", prompt: "long job" })).json()) as { id: string };
     expect((await post(`/api/tasks/${task.id}/cancel`)).status).toBe(200);

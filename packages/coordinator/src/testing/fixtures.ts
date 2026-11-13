@@ -3,6 +3,7 @@ import { AgentRegistry } from "../domain/agent-registry.js";
 import { buildBriefing } from "../domain/briefing.js";
 import type { AgentCapabilities, ModelOption } from "../domain/capabilities.js";
 import type { DesktopControl } from "../domain/desktop.js";
+import type { LimitReset, LimitResetUse } from "../domain/limit-resets.js";
 import type { AgentAdapter, AgentRunRequest, Logger, SessionTitler } from "../domain/ports.js";
 import { createImageHandler } from "../http/images.js";
 import { createHttpServer } from "../http/server.js";
@@ -28,6 +29,7 @@ import { SqliteTaskRepository } from "../store/sqlite-task-repository.js";
 export class FakeAgent implements AgentAdapter {
   readonly requests: AgentRunRequest[] = [];
   updates = 0;
+  resets: readonly LimitReset[] = [];
 
   constructor(
     readonly id: string,
@@ -60,6 +62,16 @@ export class FakeAgent implements AgentAdapter {
 
   async usageReport(): Promise<string | null> {
     return this.report;
+  }
+
+  async limitResets(): Promise<readonly LimitReset[]> {
+    return this.resets;
+  }
+
+  async useLimitReset(id: string): Promise<LimitResetUse> {
+    const used = this.resets.some((reset) => reset.id === id);
+    this.resets = this.resets.filter((reset) => reset.id !== id);
+    return { used, message: used ? `${this.id} reset` : "no such reset" };
   }
 
   async update(): Promise<void> {

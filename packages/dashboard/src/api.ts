@@ -68,6 +68,17 @@ const agentLimitsSchema = z.object({ session: limitWindowSchema.nullable(), week
 
 export type AgentLimits = z.infer<typeof agentLimitsSchema>;
 
+const limitResetSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  detail: z.string().nullable(),
+  left: z.number(),
+  expiresAt: z.string().nullable(),
+  usableNow: z.boolean(),
+});
+
+export type LimitReset = z.infer<typeof limitResetSchema>;
+
 const claudeAccountIdSchema = z.enum(["main", "second"]);
 
 export type ClaudeAccountId = z.infer<typeof claudeAccountIdSchema>;
@@ -208,6 +219,8 @@ function leaveProject<T>(result: T): T {
 export const api = {
   status: () => request("/api/status", statusSchema).then(adoptProject),
   usage: (agent: string) => request(`/api/usage?agent=${query(agent)}`, z.object({ report: z.string() })),
+  limitResets: (agent: string) => request(`/api/limit-resets?agent=${query(agent)}`, z.object({ resets: z.array(limitResetSchema) })),
+  useLimitReset: (agent: string, id: string) => post("/api/limit-resets/use", z.object({ used: z.boolean(), message: z.string() }), { agent, id }),
   tasks: () => request("/api/tasks", z.array(taskSchema)),
   taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
   subagents: () => request("/api/subagents", z.array(taskEventSchema)),

@@ -4,6 +4,7 @@ import { ago, tokenCount } from "../format";
 import type { AgentUpdate, useCapabilities } from "../hooks";
 import { availableUpdate } from "../versions";
 import styles from "./AgentDetailsView.module.css";
+import { LimitResets } from "./LimitResets";
 import views from "./EditorViews.module.css";
 
 type LimitWindow = NonNullable<AgentLimits["session"]>;
@@ -158,6 +159,8 @@ export function AgentDetailsView({ agents, tasks, limits, models, capabilities, 
                     <p className={views.muted}>Not reported yet. Limits arrive with {agent}'s next turn.</p>
                   )}
                 </section>
+
+                <LimitResets agent={agent} />
 
                 <UsageReport agent={agent} />
 

@@ -1,6 +1,7 @@
 import type { Caller } from "./caller.js";
 import type { AgentCapabilities, ModelOption } from "./capabilities.js";
 import type { AgentEvent, NewTaskEvent, TaskEvent } from "./event.js";
+import type { LimitReset, LimitResetUse } from "./limit-resets.js";
 import type { AgentLimits } from "./limits.js";
 import type { LiveUpdate } from "./live.js";
 import type { Lock } from "./lock.js";
@@ -72,9 +73,15 @@ export interface LiveSink {
   clear(taskId: string): void;
 }
 
+export interface ClaudeOAuth {
+  readonly accessToken: string;
+  readonly organizationUuid: string;
+}
+
 export interface ClaudeAccountSource {
   env(): Readonly<Record<string, string>>;
   settingsPath(): string;
+  oauth(signal: AbortSignal): Promise<ClaudeOAuth>;
 }
 
 export interface LimitSink {
@@ -117,6 +124,8 @@ export interface AgentAdapter {
   models(): Promise<readonly ModelOption[]>;
   modelLabel(id: string): string;
   usageReport(signal: AbortSignal): Promise<string | null>;
+  limitResets(signal: AbortSignal): Promise<readonly LimitReset[]>;
+  useLimitReset(id: string, signal: AbortSignal): Promise<LimitResetUse>;
   update(signal: AbortSignal): Promise<void>;
 }
 

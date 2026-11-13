@@ -4,6 +4,7 @@ import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { claudeAccountIdSchema, claudeAccountNameSchema } from "../domain/claude-account.js";
 import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
+import { useLimitResetBody } from "../domain/limit-resets.js";
 import { describeLimits } from "../domain/limits.js";
 import { learnModels } from "../domain/models.js";
 import { answersSchema } from "../domain/question.js";
@@ -143,6 +144,16 @@ const routes: Readonly<Record<string, Route>> = {
     const agent = deps.agents.get(parse(z.string().min(1), url.searchParams.get("agent")));
     const report = await agent.usageReport(AbortSignal.timeout(usageTimeoutMs));
     return { report: report ?? describeLimits(agent.id, deps.limits.of(agent.id)) };
+  },
+  "GET /limit-resets": async (_request, url, deps) => {
+    const agent = deps.agents.get(parse(z.string().min(1), url.searchParams.get("agent")));
+    return { resets: await agent.limitResets(AbortSignal.timeout(usageTimeoutMs)) };
+  },
+  "POST /limit-resets/use": async (request, _url, deps) => {
+    const body = parse(useLimitResetBody, await readJson(request));
+    const outcome = await deps.agents.get(body.agent).useLimitReset(body.id, AbortSignal.timeout(usageTimeoutMs));
+    if (outcome.used) deps.limits.clear(body.agent);
+    return outcome;
   },
   "GET /projects": (_request, _url, deps) => deps.projects.recent(recentProjectLimit),
   "POST /projects/open": async (request, _url, deps) => deps.projects.open(parse(pathBody, await readJson(request)).path),

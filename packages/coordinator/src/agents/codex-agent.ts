@@ -4,10 +4,12 @@ import type { Writable } from "node:stream";
 import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
+import type { LimitReset, LimitResetUse } from "../domain/limit-resets.js";
 import type { AgentAdapter, AgentRunRequest, ImageStore } from "../domain/ports.js";
 import { compactInstructions, isCompactPrompt } from "../domain/task.js";
 import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } from "./capability-scan.js";
 import { CodexCompaction } from "./codex-compaction.js";
+import { codexLimitResets, useCodexLimitReset } from "./codex-limit-resets.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser } from "./codex-stream.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
@@ -85,6 +87,14 @@ export class CodexAgent implements AgentAdapter {
 
   async usageReport(): Promise<null> {
     return null;
+  }
+
+  limitResets(signal: AbortSignal): Promise<readonly LimitReset[]> {
+    return codexLimitResets(this.command, signal);
+  }
+
+  useLimitReset(id: string, signal: AbortSignal): Promise<LimitResetUse> {
+    return useCodexLimitReset(this.command, id, signal);
   }
 
   update(signal: AbortSignal): Promise<void> {

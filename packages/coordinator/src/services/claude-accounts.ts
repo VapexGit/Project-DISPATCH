@@ -12,7 +12,7 @@ import {
   defaultClaudeAccountNames,
 } from "../domain/claude-account.js";
 import { InvalidRequestError } from "../domain/errors.js";
-import type { ClaudeAccountSource } from "../domain/ports.js";
+import type { ClaudeAccountSource, ClaudeOAuth } from "../domain/ports.js";
 
 export interface ClaudeAccountPaths {
   readonly mainDir: string;
@@ -29,15 +29,22 @@ const stateSchema = z.object({
 });
 type State = z.infer<typeof stateSchema>;
 const globalConfigSchema = z.looseObject({
-  oauthAccount: z.looseObject({ emailAddress: z.string() }).optional(),
+  oauthAccount: z.looseObject({ emailAddress: z.string(), organizationUuid: z.string().optional() }).optional(),
   mcpServers: z.record(z.string(), z.unknown()).optional(),
 });
+const credentialsSchema = z.object({ claudeAiOauth: z.object({ accessToken: z.string().min(1), expiresAt: z.number() }) });
+const tokenRefreshMarginMs = 5 * 60_000;
 const sharedFolders = ["projects", "file-history", "todos", "skills", "agents", "commands", "plugins"];
 const accountIds: readonly ClaudeAccountId[] = ["main", "second"];
 
 function readState(stateFile: string): State {
   const text = existsSync(stateFile) ? readFileSync(stateFile, "utf8") : "{}";
   return stateSchema.safeParse(JSON.parse(text)).data ?? { active: "main", names: {} };
+}
+
+async function readToken(path: string): Promise<z.infer<typeof credentialsSchema>["claudeAiOauth"] | null> {
+  const text = await readFile(path, "utf8").catch(() => "{}");
+  return credentialsSchema.safeParse(JSON.parse(text)).data?.claudeAiOauth ?? null;
 }
 
 async function readGlobalConfig(path: string): Promise<z.infer<typeof globalConfigSchema>> {
@@ -62,6 +69,20 @@ export class ClaudeAccounts implements ClaudeAccountSource {
 
   settingsPath(): string {
     return join(this.dirOf(this.state.active), "settings.json");
+  }
+
+  async oauth(signal: AbortSignal): Promise<ClaudeOAuth> {
+    const id = this.state.active;
+    const organizationUuid = (await readGlobalConfig(this.globalConfigOf(id))).oauthAccount?.organizationUuid;
+    if (!organizationUuid) throw new InvalidRequestError("This Claude account is not signed in yet.");
+    const credentials = join(this.dirOf(id), ".credentials.json");
+    let token = await readToken(credentials);
+    if (!token || token.expiresAt - Date.now() < tokenRefreshMarginMs) {
+      await this.readUsage(this.envFor(id), signal);
+      token = await readToken(credentials);
+    }
+    if (!token || token.expiresAt <= Date.now()) throw new InvalidRequestError(`Claude's sign-in in ${credentials} is missing or expired. Sign in again.`);
+    return { accessToken: token.accessToken, organizationUuid };
   }
 
   async snapshot(): Promise<ClaudeAccountsSnapshot> {
