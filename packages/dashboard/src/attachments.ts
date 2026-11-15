@@ -12,6 +12,10 @@ export function isInlineImage({ mediaType }: Pick<Attachment, "mediaType">): boo
   return inlineImageTypes.includes(mediaType);
 }
 
+export function carriesFiles(types: readonly string[]): boolean {
+  return types.includes("Files");
+}
+
 export function promptAttachments(attachments: readonly Attachment[]) {
   return {
     images: attachments.filter(isInlineImage).map(({ mediaType, data }) => ({ mediaType, data })),

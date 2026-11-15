@@ -48,6 +48,9 @@ function createWindow(startOnWelcome: boolean): void {
     void shell.openExternal(url);
     return { action: "deny" };
   });
+  created.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith("file:")) event.preventDefault();
+  });
   created.webContents.on("before-input-event", (event, input) => {
     const zoomInKey = input.key === "=" || input.key === "+";
     if (input.type !== "keyDown" || !input.control || input.alt || !zoomInKey) return;

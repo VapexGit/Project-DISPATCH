@@ -1,6 +1,6 @@
 import { type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type AgentLimits, type AgentSkill, type ModelChoice, defaultModelChoice } from "../api";
-import { type Attachment, attachmentUrl, isInlineImage, maxAttachments, readAttachment } from "../attachments";
+import { type Attachment, attachmentUrl, carriesFiles, isInlineImage, maxAttachments, readAttachment } from "../attachments";
 import { lookFor } from "../cli";
 import { type AppAction, type MenuItem, matchCommands, menuItems, slashQuery } from "../commands";
 import { type DictationState, useDictation } from "../dictation";
@@ -58,6 +58,7 @@ export function PromptBar(props: PromptBarProps) {
   const [usageAgent, setUsageAgent] = useState<string | null>(null);
   const [menuIndex, setMenuIndex] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -138,6 +139,38 @@ export function PromptBar(props: PromptBarProps) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
+
+  const latestAttach = useRef(attach);
+  latestAttach.current = attach;
+
+  useEffect(() => {
+    const chat = form.current?.parentElement;
+    if (!chat) return;
+    const offerDrop = (event: DragEvent): void => {
+      if (!event.dataTransfer || !carriesFiles([...event.dataTransfer.types])) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      setDropping(true);
+    };
+    const leave = (event: DragEvent): void => {
+      if (!(event.relatedTarget instanceof Node && chat.contains(event.relatedTarget))) setDropping(false);
+    };
+    const drop = (event: DragEvent): void => {
+      if (!event.dataTransfer || !carriesFiles([...event.dataTransfer.types])) return;
+      event.preventDefault();
+      setDropping(false);
+      void latestAttach.current([...event.dataTransfer.files]);
+      input.current?.focus();
+    };
+    chat.addEventListener("dragover", offerDrop);
+    chat.addEventListener("dragleave", leave);
+    chat.addEventListener("drop", drop);
+    return () => {
+      chat.removeEventListener("dragover", offerDrop);
+      chat.removeEventListener("dragleave", leave);
+      chat.removeEventListener("drop", drop);
+    };
+  }, []);
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
     const files = [...event.clipboardData.files];
@@ -277,7 +310,7 @@ export function PromptBar(props: PromptBarProps) {
   const optionId = (index: number): string => `${menuId}-${index}`;
 
   return (
-    <form ref={form} className={styles.bar} data-agent={agent} data-look={look.id} onSubmit={submit}>
+    <form ref={form} className={styles.bar} data-agent={agent} data-look={look.id} data-dropping={dropping} onSubmit={submit}>
       {matches.length > 0 && (
         <div ref={menu} className={styles.menu} id={menuId} role="listbox" aria-label="Commands">
           {matches.map((item, index) => (
@@ -350,7 +383,7 @@ export function PromptBar(props: PromptBarProps) {
           className={styles.attach}
           onClick={() => filePicker.current?.click()}
           aria-label="Attach files"
-          title="Attach files or images, or paste one into the prompt"
+          title="Attach files or images, or paste or drop them into the chat"
         >
           <PaperclipIcon />
         </button>
@@ -398,7 +431,9 @@ export function PromptBar(props: PromptBarProps) {
         <span className={styles.grow} />
         {contextNotice && <span className={styles.limit}>{contextNotice}</span>}
         {weekly && <span className={styles.limit} data-tone="warning">{weekly}</span>}
-        {notice ? (
+        {dropping ? (
+          <span className={styles.hint}>Drop to attach</span>
+        ) : notice ? (
           <span className={styles.error}>{notice}</span>
         ) : (
           <span className={styles.hint}>{dictationHint(dictation.state) ?? (onStop ? `Esc to stop · ${keys}` : keys)}</span>

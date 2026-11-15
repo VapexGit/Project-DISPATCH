@@ -383,3 +383,8 @@
 .limit[data-tone="warning"] {
   color: var(--fail);
 }
+
+.bar[data-dropping="true"] .box {
+  border: 1px dashed var(--lane);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lane) 18%, transparent);
+}
