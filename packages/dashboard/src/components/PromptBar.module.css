@@ -388,3 +388,49 @@
   border: 1px dashed var(--lane);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--lane) 18%, transparent);
 }
+
+.context {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-bottom: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  background: none;
+  color: var(--ink-dim);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+}
+
+.context svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--lane);
+}
+
+.context span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context:hover {
+  border-color: var(--lane);
+}
+
+.context[aria-pressed="false"] {
+  border-style: dashed;
+  color: var(--ink-faint);
+}
+
+.context[aria-pressed="false"] svg {
+  color: var(--ink-faint);
+}
+
+.contextOff {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}

@@ -3,6 +3,7 @@ import { type AgentLimits, type AgentModels, type AgentSkill, type ModelChoice, 
 import type { Attachment } from "../attachments";
 import { type BannerInfo, lookFor } from "../cli";
 import type { Conversation } from "../conversations";
+import type { EditorContext } from "../editor-selection";
 import { changedFiles } from "../file-changes";
 import { displayName, shortId, timing, tokenCount } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
@@ -30,6 +31,7 @@ interface SessionViewProps {
   readonly onReplied: () => void;
   readonly onNewChat: (agent: string) => void;
   readonly onOpenFile: (path: string) => void;
+  readonly editor?: EditorContext | null;
 }
 
 function sameEvents(a: readonly TaskEvent[] | undefined, b: readonly TaskEvent[]): boolean {
@@ -104,7 +106,7 @@ function activePlaceholder(agent: string, status: Task["status"]): string {
 
 export function SessionView(props: SessionViewProps) {
   const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, limits, skills } = props;
-  const { onOpenTask, onReplied, onNewChat, onOpenFile } = props;
+  const { onOpenTask, onReplied, onNewChat, onOpenFile, editor = null } = props;
   const { latest, current, root, turns } = conversation;
   const banner = bannerInfo(turns, latest, models.options[root.agent], version);
   const modelLine = [banner.modelLabel, banner.effort && `${banner.effort} effort`].filter(Boolean).join(", ") || "default model";
@@ -150,8 +152,8 @@ export function SessionView(props: SessionViewProps) {
     });
   };
 
-  const reply = async (_agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]): Promise<void> => {
-    await api.followUp(latest.id, prompt, choice, images);
+  const reply = async (_agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[], shared: EditorContext | null): Promise<void> => {
+    await api.followUp(latest.id, prompt, choice, images, shared);
     onReplied();
   };
 
@@ -241,6 +243,7 @@ export function SessionView(props: SessionViewProps) {
         contextNotice={contextNotice(turns)}
         skills={skills}
         refill={refill}
+        editor={editor}
         onNewChat={onNewChat}
         onStop={stop}
         onSubmit={reply}

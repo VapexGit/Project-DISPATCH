@@ -5,6 +5,7 @@ import { EditorView, basicSetup } from "codemirror";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type FileContent, api } from "../api";
 import { editorTheme, languageFor } from "../editor";
+import { type SelectedLines, sameSelection, selectionOf } from "../editor-selection";
 import { ago } from "../format";
 import type { FileChange } from "./ExplorerView";
 import styles from "./EditorViews.module.css";
@@ -13,7 +14,10 @@ interface FileEditorProps {
   readonly path: string;
   readonly change: FileChange | undefined;
   readonly now: number;
+  readonly chatOpen: boolean;
   readonly onDirtyChange: (path: string, dirty: boolean) => void;
+  readonly onSelectionChange: (path: string, selection: SelectedLines | null) => void;
+  readonly onToggleChat: () => void;
 }
 
 type Notice =
@@ -23,7 +27,7 @@ type Notice =
   | { readonly kind: "locked"; readonly message: string }
   | { readonly kind: "error"; readonly message: string };
 
-export function FileEditor({ path, change, now, onDirtyChange }: FileEditorProps) {
+export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelectionChange, onToggleChat }: FileEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const saved = useRef("");
@@ -35,6 +39,16 @@ export function FileEditor({ path, change, now, onDirtyChange }: FileEditorProps
   const [notice, setNotice] = useState<Notice | null>(null);
   const [saving, setSaving] = useState(false);
   const saveRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  const reported = useRef<SelectedLines | null>(null);
+
+  const reportSelection = useCallback(
+    (selection: SelectedLines | null) => {
+      if (sameSelection(selection, reported.current)) return;
+      reported.current = selection;
+      onSelectionChange(path, selection);
+    },
+    [onSelectionChange, path],
+  );
 
   const markDirty = useCallback(
     (next: boolean) => {
@@ -127,6 +141,7 @@ export function FileEditor({ path, change, now, onDirtyChange }: FileEditorProps
           editable.current.of(EditorState.readOnly.of(true)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) markDirty(update.state.doc.toString() !== saved.current);
+            if (update.docChanged || update.selectionSet) reportSelection(selectionOf(update.state));
           }),
         ],
       }),
@@ -136,7 +151,7 @@ export function FileEditor({ path, change, now, onDirtyChange }: FileEditorProps
       editor.destroy();
       view.current = null;
     };
-  }, [path, markDirty]);
+  }, [path, markDirty, reportSelection]);
 
   useEffect(() => {
     void load(null);
@@ -189,6 +204,9 @@ export function FileEditor({ path, change, now, onDirtyChange }: FileEditorProps
             {saving ? "Saving…" : "Save · Ctrl+S"}
           </button>
         )}
+        <button type="button" className={styles.action} aria-pressed={chatOpen} onClick={onToggleChat} title="Chat about this file beside the editor">
+          {chatOpen ? "Hide chat" : "Chat"}
+        </button>
       </header>
 
       {change && !notice && (

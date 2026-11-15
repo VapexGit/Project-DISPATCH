@@ -10,6 +10,8 @@ export const settingsSchema = z.object({
   panelOpen: z.boolean().catch(true),
   sidebarWidth: z.number().min(200).max(640).catch(300),
   panelHeight: z.number().min(120).max(640).catch(220),
+  chatOpen: z.boolean().catch(true),
+  chatWidth: z.number().min(280).max(900).catch(440),
   modelChoices: z.record(z.string(), modelChoiceSchema).catch({}),
 });
 

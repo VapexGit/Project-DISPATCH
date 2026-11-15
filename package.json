@@ -11,7 +11,7 @@
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
     "build": "tsc -b packages/coordinator && npm run build -w @ai-workspace/dashboard && npm run build -w @ai-workspace/desktop",
-    "typecheck": "tsc -p packages/coordinator/tsconfig.test.json && tsc -p packages/dashboard && tsc -p packages/desktop --noEmit",
+    "typecheck": "tsc -p packages/coordinator/tsconfig.test.json && tsc -p packages/dashboard && tsc -p packages/desktop/tsconfig.test.json",
     "test": "vitest run",
     "start": "npm run build && npm run start -w @ai-workspace/desktop",
     "serve": "npm run build && node --env-file-if-exists=.env packages/coordinator/dist/main.js",

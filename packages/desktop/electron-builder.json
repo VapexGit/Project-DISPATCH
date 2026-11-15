@@ -24,6 +24,7 @@
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
     "shortcutName": "Dispatch",
+    "include": "build/installer.nsh",
     "artifactName": "Dispatch-Setup-${version}.${ext}"
   }
 }

@@ -240,6 +240,22 @@ describe("REST API", () => {
     expect((await post("/api/tasks", { ...prompt, images: Array(11).fill({ mediaType: "image/png", data: "cG5n" }) })).status).toBe(400);
   });
 
+  it("tells the agent which file the user has open and the lines they selected", async () => {
+    const editor = { path: "src/app.js", selection: { startLine: 2, endLine: 3, text: "a\nb" } };
+    const created = (await (await post("/api/tasks", { agent: "claude", prompt: "explain", editor })).json()) as { id: string; prompt: string };
+    expect(created.prompt).toBe("explain\n\nThe user has src/app.js open in the Dispatch editor, with lines 2-3 selected:\n```\na\nb\n```");
+    await coordinator.tasks.drain();
+
+    const reply = (await (await post(`/api/tasks/${created.id}/follow-up`, { prompt: "and now?", editor: { path: "src/app.js", selection: null } })).json()) as {
+      prompt: string;
+    };
+    expect(reply.prompt).toBe("and now?\n\nThe user has src/app.js open in the Dispatch editor.");
+    await coordinator.tasks.drain();
+
+    const backwards = { path: "a.js", selection: { startLine: 5, endLine: 4, text: "" } };
+    expect((await post("/api/tasks", { agent: "claude", prompt: "x", editor: backwards })).status).toBe(400);
+  });
+
   it("saves attached files and lists their paths in the prompt, with or without text", async () => {
     const files = [{ name: "spec.pdf", data: Buffer.from("%PDF-1.7").toString("base64") }];
     const created = await post("/api/tasks", { agent: "claude", prompt: "summarise this", files });

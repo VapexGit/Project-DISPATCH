@@ -7,6 +7,7 @@ import styles from "./WelcomeScreen.module.css";
 
 interface WelcomeScreenProps {
   readonly onOpened: () => void;
+  readonly startError?: string | null;
 }
 
 const shortcutCount = 6;
@@ -16,10 +17,10 @@ function parentOf(path: string): string {
   return path.split(/[\\/]/).slice(0, -1).join(separator);
 }
 
-export function WelcomeScreen({ onOpened }: WelcomeScreenProps) {
+export function WelcomeScreen({ onOpened, startError = null }: WelcomeScreenProps) {
   const now = useNow(30_000);
   const [recent, setRecent] = useState<Project[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(startError);
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");

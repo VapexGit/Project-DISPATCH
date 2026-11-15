@@ -4,6 +4,7 @@ import { type Attachment, attachmentUrl, carriesFiles, isInlineImage, maxAttachm
 import { lookFor } from "../cli";
 import { type AppAction, type MenuItem, matchCommands, menuItems, slashQuery } from "../commands";
 import { type DictationState, useDictation } from "../dictation";
+import { type EditorContext, contextLabel } from "../editor-selection";
 import { readDraft, saveDraft } from "../drafts";
 import { compactPrompt, isUsageCommand, weeklyNotice } from "../limits";
 import { usePromptHistory } from "../prompt-history";
@@ -26,9 +27,10 @@ interface PromptBarProps {
   readonly contextNotice?: string | null;
   readonly skills?: Readonly<Record<string, readonly AgentSkill[]>>;
   readonly refill?: { readonly text: string } | null;
+  readonly editor?: EditorContext | null;
   readonly onNewChat?: (agent: string) => void;
   readonly onStop?: (() => void) | undefined;
-  readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) => Promise<void>;
+  readonly onSubmit: (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[], editor: EditorContext | null) => Promise<void>;
 }
 
 const minRows = 3;
@@ -48,7 +50,7 @@ function dictationHint(state: DictationState): string | null {
 
 export function PromptBar(props: PromptBarProps) {
   const { agents, defaultAgent, draftKey, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, limits, contextNotice } = props;
-  const { skills = noSkills, refill = null, onNewChat, onStop, onSubmit } = props;
+  const { skills = noSkills, refill = null, editor = null, onNewChat, onStop, onSubmit } = props;
   const [agent, setAgent] = useState(defaultAgent);
   const choice = models.choices[agent] ?? defaultModelChoice;
   const [prompt, setPrompt] = useState(() => readDraft(sessionStorage, draftKey));
@@ -59,6 +61,7 @@ export function PromptBar(props: PromptBarProps) {
   const [menuIndex, setMenuIndex] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  const [shareEditor, setShareEditor] = useState(true);
   const form = useRef<HTMLFormElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -203,7 +206,7 @@ export function PromptBar(props: PromptBarProps) {
     setSending(true);
     setError(null);
     try {
-      await onSubmit(agent, compact ?? text, choice, attachments);
+      await onSubmit(agent, compact ?? text, choice, attachments, compact === null && shareEditor ? editor : null);
       if (text) history.add(text);
       saveDraft(sessionStorage, draftKey, "");
       setPrompt("");
@@ -356,6 +359,19 @@ export function PromptBar(props: PromptBarProps) {
             </div>
           ))}
         </div>
+      )}
+      {editor && (
+        <button
+          type="button"
+          className={styles.context}
+          aria-pressed={shareEditor}
+          onClick={() => setShareEditor((share) => !share)}
+          title={shareEditor ? `${agent} sees ${editor.path}${editor.selection ? " and the selected lines" : ""}. Click to stop sending it.` : "Not sent. Click to send it again."}
+        >
+          <FilesIcon />
+          <span>{contextLabel(editor)}</span>
+          {!shareEditor && <span className={styles.contextOff}>not sent</span>}
+        </button>
       )}
       <div className={styles.box} onClick={focusInput}>
         <span className={styles.caret}>{look.caret}</span>

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { claudeAccountIdSchema, claudeAccountNameSchema } from "../domain/claude-account.js";
+import { type EditorContext, editorContextSchema, withEditorContext } from "../domain/editor-context.js";
 import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
 import { useLimitResetBody } from "../domain/limit-resets.js";
 import { describeLimits } from "../domain/limits.js";
@@ -56,7 +57,7 @@ const pathBody = z.object({ path: z.string().min(1) });
 const accountBody = z.object({ account: claudeAccountIdSchema });
 const renameAccountBody = z.object({ account: claudeAccountIdSchema, name: claudeAccountNameSchema });
 const imageOnlyPrompt = "[Image]";
-const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]), files: promptFilesSchema.default([]) };
+const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]), files: promptFilesSchema.default([]), editor: editorContextSchema.default(null) };
 const projectHeader = "x-dispatch-project";
 
 function decodeHeader(value: string): string {
@@ -97,6 +98,7 @@ interface PromptBody {
   readonly prompt: string;
   readonly images: PromptImages;
   readonly files: PromptFiles;
+  readonly editor: EditorContext;
 }
 
 function promptText({ prompt, images, files }: PromptBody): string {
@@ -106,7 +108,7 @@ function promptText({ prompt, images, files }: PromptBody): string {
 }
 
 function promptWithFiles(body: PromptBody, deps: ApiDependencies): string {
-  const text = promptText(body);
+  const text = withEditorContext(promptText(body), body.editor);
   return withAttachedFiles(text, body.files.map((file) => deps.attachments.save(file.name, file.data)));
 }
 

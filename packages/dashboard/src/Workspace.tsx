@@ -6,11 +6,13 @@ import { ActivityFeed } from "./components/ActivityFeed";
 import { AgentDetailsView } from "./components/AgentDetailsView";
 import { AgentsView } from "./components/AgentsView";
 import { BriefingView } from "./components/BriefingView";
+import { ChatIntro, ChatPanel } from "./components/ChatPanel";
 import { ClaudeAccountsDrawer } from "./components/ClaudeAccountsDrawer";
 import { type FileChange, ExplorerView } from "./components/ExplorerView";
 import type { ModelSettings } from "./components/ModelPicker";
 import { OverviewView } from "./components/OverviewView";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { PromptBar } from "./components/PromptBar";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SessionView } from "./components/SessionView";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -19,6 +21,7 @@ import { StatusBar } from "./components/StatusBar";
 import { TabBar, type TabInfo } from "./components/TabBar";
 import { ToolsView } from "./components/ToolsView";
 import { buildConversations } from "./conversations";
+import type { EditorContext, SelectedLines } from "./editor-selection";
 import { fileMark } from "./file-changes";
 import { basename, firstLine, sessionName, shortId } from "./format";
 import { mergeEvents, useCapabilities, type useCoordinator, useNow, type useSettings } from "./hooks";
@@ -76,15 +79,22 @@ interface WorkspaceProps {
   readonly coordinator: ReturnType<typeof useCoordinator>;
   readonly settings: ReturnType<typeof useSettings>;
   readonly transcriber: Transcriber;
+  readonly initialFile: string | null;
 }
 
-export function Workspace({ project, coordinator, settings: settingsState, transcriber }: WorkspaceProps) {
+function initialTabs(file: string | null): readonly Tab[] {
+  return file ? [overviewTab, { kind: "file", path: file }] : [overviewTab];
+}
+
+export function Workspace({ project, coordinator, settings: settingsState, transcriber, initialFile }: WorkspaceProps) {
   const { status, tasks, events: allEvents, online, refresh } = coordinator;
   const { settings, update, reset } = settingsState;
   const now = useNow();
   const [view, setView] = useState<SidebarView>("agents");
-  const [tabs, setTabs] = useState<readonly Tab[]>([overviewTab]);
-  const [activeKey, setActiveKey] = useState("overview");
+  const [tabs, setTabs] = useState<readonly Tab[]>(() => initialTabs(initialFile));
+  const [activeKey, setActiveKey] = useState(() => keyOf(initialTabs(initialFile).at(-1) ?? overviewTab));
+  const [selections, setSelections] = useState<ReadonlyMap<string, SelectedLines | null>>(new Map());
+  const [chatId, setChatId] = useState<string | null>(null);
   const [dirtyFiles, setDirtyFiles] = useState<ReadonlySet<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -157,7 +167,10 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
   const close = (key: string): void => {
     const tab = tabs.find((candidate) => keyOf(candidate) === key);
     if (tab?.kind === "file" && dirtyFiles.has(tab.path) && !window.confirm(`Discard unsaved changes to ${basename(tab.path)}?`)) return;
-    if (tab?.kind === "file") onDirtyChange(tab.path, false);
+    if (tab?.kind === "file") {
+      onDirtyChange(tab.path, false);
+      onSelectionChange(tab.path, null);
+    }
     const index = tabs.findIndex((candidate) => keyOf(candidate) === key);
     const remaining = tabs.filter((candidate) => keyOf(candidate) !== key);
     setTabs(remaining);
@@ -173,6 +186,17 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
       return next;
     });
   }, []);
+
+  const onSelectionChange = useCallback((path: string, selection: SelectedLines | null) => {
+    setSelections((current) => new Map(current).set(path, selection));
+  }, []);
+
+  const activeFile = activeTab.kind === "file" ? activeTab.path : null;
+  const activeSelection = activeFile ? (selections.get(activeFile) ?? null) : null;
+  const editorContext = useMemo<EditorContext | null>(
+    () => (activeFile ? { path: activeFile, selection: activeSelection } : null),
+    [activeFile, activeSelection],
+  );
 
   const openTask = useCallback(
     (taskId: string) => open({ kind: "session", conversationId: conversations.rootOf.get(taskId) ?? taskId }),
@@ -191,6 +215,17 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
     },
     [open, refresh],
   );
+
+  const startChat = useCallback(
+    async (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[], editor: EditorContext | null) => {
+      const task = await api.createTask(agent, prompt, choice, images, editor);
+      setChatId(task.id);
+      void refresh();
+    },
+    [refresh],
+  );
+
+  const toggleChat = useCallback(() => update("chatOpen", !settings.chatOpen), [update, settings.chatOpen]);
 
   const newTask = (agent: string): void => {
     setPromptAgent(agent);
@@ -357,6 +392,51 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
     );
   };
 
+  const renderChat = () => {
+    const chat = chatId ? conversations.byId.get(chatId) : undefined;
+    if (!chat) {
+      return (
+        <>
+          <ChatIntro />
+          <PromptBar
+            agents={agents}
+            defaultAgent="claude"
+            draftKey="chat"
+            placeholder="Ask about this file…"
+            transcriber={transcriber}
+            models={models}
+            limits={limits}
+            skills={skills}
+            editor={editorContext}
+            onSubmit={startChat}
+          />
+        </>
+      );
+    }
+    const turnIds = new Set(chat.turns.map((turn) => turn.id));
+    return (
+      <SessionView
+        key={chat.id}
+        conversation={chat}
+        parent={undefined}
+        delegated={tasks.filter((task) => task.parentId !== null && turnIds.has(task.parentId))}
+        eventsByTask={eventsByTask}
+        agents={agents}
+        version={capabilities.snapshot?.agents[chat.agent]?.version ?? null}
+        now={now}
+        transcriber={transcriber}
+        models={models}
+        limits={limits}
+        skills={skills}
+        editor={editorContext}
+        onOpenTask={openTask}
+        onReplied={() => void refresh()}
+        onNewChat={() => setChatId(null)}
+        onOpenFile={openFile}
+      />
+    );
+  };
+
   const renderSidebar = () => {
     if (view === "explorer") {
       return (
@@ -415,17 +495,35 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
 
         <div className={styles.main}>
           <TabBar tabs={tabInfos} activeKey={keyOf(activeTab)} onActivate={setActiveKey} onClose={close} />
-          <div className={styles.content}>
-            {tabs.map((tab) =>
-              tab.kind === "file" ? (
-                <div key={keyOf(tab)} className={styles.pane} hidden={keyOf(tab) !== keyOf(activeTab)}>
-                  <Suspense fallback={<div className={styles.missing}>Loading editor…</div>}>
-                    <FileEditor path={tab.path} change={fileChanges.get(tab.path)} now={now} onDirtyChange={onDirtyChange} />
-                  </Suspense>
-                </div>
-              ) : null,
+          <div className={styles.work}>
+            <div className={styles.content}>
+              {tabs.map((tab) =>
+                tab.kind === "file" ? (
+                  <div key={keyOf(tab)} className={styles.pane} hidden={keyOf(tab) !== keyOf(activeTab)}>
+                    <Suspense fallback={<div className={styles.missing}>Loading editor…</div>}>
+                      <FileEditor
+                        path={tab.path}
+                        change={fileChanges.get(tab.path)}
+                        now={now}
+                        chatOpen={settings.chatOpen}
+                        onDirtyChange={onDirtyChange}
+                        onSelectionChange={onSelectionChange}
+                        onToggleChat={toggleChat}
+                      />
+                    </Suspense>
+                  </div>
+                ) : null,
+              )}
+              {activeTab.kind !== "file" && renderContent()}
+            </div>
+            {activeFile && settings.chatOpen && (
+              <>
+                <ResizeHandle axis="x" invert value={settings.chatWidth} min={280} max={900} onChange={(width) => update("chatWidth", width)} />
+                <ChatPanel width={settings.chatWidth} inSession={chatId !== null} onNewChat={() => setChatId(null)} onClose={toggleChat}>
+                  {renderChat()}
+                </ChatPanel>
+              </>
             )}
-            {activeTab.kind !== "file" && renderContent()}
           </div>
           {settings.panelOpen && (
             <>
