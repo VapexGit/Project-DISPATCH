@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { type Settings, type ThemeId, themeLabels } from "../settings";
+import { AgentNotes } from "./AgentNotes";
 import { Drawer } from "./Drawer";
 import styles from "./SettingsPanel.module.css";
 
@@ -111,6 +112,10 @@ export function SettingsPanel({ settings, onChange, onReset, onClose }: Settings
           <span>Activity panel (Ctrl+J)</span>
         </label>
         <p className={styles.note}>Drag the edges of the sidebar and the activity panel to resize them.</p>
+      </Section>
+
+      <Section title="Agent notes">
+        <AgentNotes />
       </Section>
 
       <button type="button" className={styles.reset} onClick={onReset}>

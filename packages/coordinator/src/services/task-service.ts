@@ -194,12 +194,27 @@ export class TaskService {
   }
 
   message(caller: Caller, taskId: string, text: string): NoticeDelivery {
+    return this.deliver(caller, taskId, sessionMessage(caller, text));
+  }
+
+  deliver(caller: Caller, taskId: string, text: string): NoticeDelivery {
     const target = this.latestStartedTurn(taskId);
     if (target.status === "queued") throw new InvalidRequestError(`Task ${taskId} hasn't started yet. Message it once it is running.`);
     if (caller.taskId && this.latestStartedTurn(caller.taskId).id === target.id) {
       throw new InvalidRequestError("That is your own session");
     }
-    return this.deliverNotice(target.id, sessionMessage(caller, text));
+    if (!this.canWake(target)) return this.deliverNotice(target.id, text);
+    return this.followUp(target.id, text, {}, [], caller.agent).id === target.id ? "delivered" : "new-turn";
+  }
+
+  private canWake(turn: Task): boolean {
+    return turn.error !== cancelledMessage && !this.tasks.continuationOf(turn.id);
+  }
+
+  delegatorOf(caller: Caller): string {
+    const parentId = caller.taskId ? this.get(caller.taskId).parentId : null;
+    if (!parentId) throw new InvalidRequestError("No agent delegated this session. Pass the taskId of the session to ask, or use ask_user.");
+    return parentId;
   }
 
   private deliverNotice(taskId: string, text: string): NoticeDelivery {

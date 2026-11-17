@@ -148,6 +148,18 @@ describe("REST API", () => {
     expect((await fetch(`${baseUrl}/api/files?path=app.js`)).status).toBe(404);
   });
 
+  it("keeps the user's notes for every agent and puts them in the briefing", async () => {
+    const put = (body: unknown) =>
+      fetch(`${baseUrl}/api/notes`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    expect(await get("/api/notes")).toEqual({ text: "" });
+    expect((await put({ text: "Approve upload folders yourself." })).status).toBe(200);
+    expect(await get("/api/notes")).toEqual({ text: "Approve upload folders yourself." });
+    expect(((await get("/api/briefing")) as { text: string }).text).toContain("Approve upload folders yourself.");
+    expect((await put({ text: "x".repeat(20_001) })).status).toBe(400);
+    expect((await put({ text: "" })).status).toBe(200);
+  });
+
   it("saves files with conflict detection and lock checks", async () => {
     const put = (body: unknown) =>
       fetch(`${baseUrl}/api/file`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

@@ -37,6 +37,12 @@ function startingDraft(question: Question): Draft {
   return question.options.length === 0 ? { ...emptyDraft, writing: true } : emptyDraft;
 }
 
+function heading(askedOf: string | null, answeredBy: string | null, open: boolean, answered: boolean): string {
+  if (open) return askedOf ? `Asked ${askedOf} · waiting for an answer` : "Waiting for your answer";
+  if (answered) return answeredBy ? `${answeredBy} answered` : "You answered";
+  return "Not answered";
+}
+
 export function QuestionCard({ event, replies, running }: QuestionCardProps) {
   const questions = questionsOf(event);
   const [drafts, setDrafts] = useState<Draft[]>(() => questions.map(startingDraft));
@@ -67,7 +73,7 @@ export function QuestionCard({ event, replies, running }: QuestionCardProps) {
 
   return (
     <div className={styles.card} data-open={open}>
-      <div className={styles.heading}>{open ? "Waiting for your answer" : answers ? "You answered" : "Not answered"}</div>
+      <div className={styles.heading}>{heading(event.title, answerEvent?.title ?? null, open, answers !== null)}</div>
       {questions.map((question, index) => {
         const draft = drafts[index] ?? emptyDraft;
         const answer = answers?.[index];

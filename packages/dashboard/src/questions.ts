@@ -30,7 +30,9 @@ export function answersOf(event: TaskEvent): Answers {
 
 export function waitingQuestions(events: readonly TaskEvent[], runningTasks: ReadonlySet<string>): TaskEvent[] {
   const closed = new Set(events.filter((event) => event.kind === "answer" || event.kind === "error").map((event) => event.ref));
-  return events.filter((event) => event.kind === "question" && runningTasks.has(event.taskId) && !closed.has(event.ref));
+  return events.filter(
+    (event) => event.kind === "question" && event.title === null && runningTasks.has(event.taskId) && !closed.has(event.ref),
+  );
 }
 
 export function questionSummary(event: TaskEvent): string {

@@ -24,6 +24,7 @@ import { TaskService } from "./services/task-service.js";
 import { openDatabase } from "./store/database.js";
 import { FileAttachmentStore } from "./store/file-attachment-store.js";
 import { FileImageStore } from "./store/file-image-store.js";
+import { FileNotesStore } from "./store/file-notes-store.js";
 import { SqliteLockRepository } from "./store/sqlite-lock-repository.js";
 import { SqliteProjectRepository } from "./store/sqlite-project-repository.js";
 import { SqliteTaskEventRepository } from "./store/sqlite-task-event-repository.js";
@@ -42,8 +43,9 @@ const agents = new AgentRegistry([
 ]);
 const projects = new ProjectService(new SqliteProjectRepository(database));
 const capabilities = new CapabilityService(agents, logger);
+const notes = new FileNotesStore(config.notesFile);
 const briefing = (projectDir: string | null): string =>
-  buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current() });
+  buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current(), notes: notes.read() });
 
 const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
 const live = new LiveFeed();
@@ -89,7 +91,7 @@ setInterval(sweepUploads, uploadSweepMs).unref();
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
-  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, briefing, limits, claudeAccounts },
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
   handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),

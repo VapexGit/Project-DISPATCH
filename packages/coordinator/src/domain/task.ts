@@ -111,7 +111,7 @@ export function sessionMessage(from: Caller, text: string): string {
   return [
     `Dispatch message from ${from.agent} (task ${from.taskId}):`,
     text,
-    `If it needs an answer, call message_session("${from.taskId}", ...).`,
+    `If it needs an answer, call message_session("${from.taskId}", ...). A message wakes a finished session, so don't send one only to acknowledge this.`,
   ].join("\n");
 }
 

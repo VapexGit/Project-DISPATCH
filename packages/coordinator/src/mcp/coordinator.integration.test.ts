@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { AgentRunRequest } from "../domain/ports.js";
 import { type Coordinator, FakeAgent, createCoordinator, createTestServer, untilAborted } from "../testing/fixtures.js";
 
 interface ToolText {
@@ -36,9 +37,22 @@ async function runningClaudeTask(prompt: string) {
   return task;
 }
 
+async function answerAsked(request: AgentRunRequest): Promise<string> {
+  const questionId = /answer_question\("([^"]+)"/.exec(request.prompt)?.[1] ?? "";
+  const client = await connect(`/mcp/claude?task=${new URL(request.coordinatorUrl).searchParams.get("task")}`);
+  await call(client, "answer_question", { questionId, answers: [["Blue"]] });
+  await client.close();
+  return "answered";
+}
+
 beforeAll(async () => {
-  const claude = new FakeAgent("claude", (request) => (request.prompt.includes(holdUntilCancelled) ? untilAborted(request) : Promise.resolve("claude done")));
-  coordinator = await createCoordinator([claude, new FakeAgent("codex", async () => "codex says hi")]);
+  const claude = new FakeAgent("claude", (request) => {
+    if (request.prompt.includes(holdUntilCancelled)) return untilAborted(request);
+    if (request.prompt.includes("Dispatch question")) return answerAsked(request);
+    return Promise.resolve("claude done");
+  });
+  const codex = new FakeAgent("codex", (request) => (request.prompt.includes(holdUntilCancelled) ? untilAborted(request) : Promise.resolve("codex says hi")));
+  coordinator = await createCoordinator([claude, codex]);
   await coordinator.capabilities.refresh();
   server = createTestServer(coordinator, "missing-dashboard");
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -56,6 +70,8 @@ describe("coordinator over MCP", () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "acquire_lock",
+      "answer_question",
+      "ask_agent",
       "ask_user",
       "cancel_task",
       "delegate_task",
@@ -116,17 +132,68 @@ describe("coordinator over MCP", () => {
     await client.close();
   });
 
-  it("leaves a message for a finished session's next turn", async () => {
+  it("wakes a finished session with a turn that reads the message", async () => {
     const task = coordinator.tasks.delegate({ agent: "user", taskId: null }, "codex", "build the shop");
     await coordinator.tasks.drain();
     const client = await connect("/mcp/claude");
     expect(json(await call(client, "message_session", { taskId: task.id, message: "prices changed" }))).toEqual({
       taskId: task.id,
-      delivery: "next-turn",
+      delivery: "new-turn",
     });
-    expect(coordinator.tasks.eventsFor(task.id).at(-1)).toMatchObject({ kind: "notice" });
-    expect(coordinator.tasks.eventsFor(task.id).at(-1)?.text).toContain("from claude, a session outside Dispatch");
+    await coordinator.tasks.drain();
+    const woken = coordinator.tasks.list({ limit: 100 }).find((turn) => turn.continuesId === task.id);
+    expect(woken).toMatchObject({ requestedBy: "claude", status: "succeeded" });
+    expect(woken?.prompt).toContain("from claude, a session outside Dispatch");
     await client.close();
+  });
+
+  it("lets a delegated agent ask the session that delegated it, and wakes that session to answer", async () => {
+    const planner = coordinator.tasks.delegate({ agent: "user", taskId: null }, "claude", "plan the shop");
+    await coordinator.tasks.drain();
+    const doer = coordinator.tasks.delegate({ agent: "claude", taskId: planner.id }, "codex", `build the shop ${holdUntilCancelled}`);
+    await vi.waitFor(() => expect(coordinator.tasks.get(doer.id).status).toBe("running"));
+    const client = await connect(`/mcp/codex?task=${doer.id}`);
+
+    const questions = [{ question: "Which colour?", options: [{ label: "Blue" }, { label: "Red" }] }];
+    expect(json(await call(client, "ask_agent", { questions }))).toEqual([{ question: "Which colour?", answer: ["Blue"] }]);
+
+    const woken = coordinator.tasks.list({ limit: 100 }).find((turn) => turn.continuesId === planner.id);
+    expect(woken).toMatchObject({ agent: "claude", requestedBy: "codex" });
+    expect(woken?.prompt).toContain(`Dispatch question from codex (task ${doer.id})`);
+    expect(coordinator.tasks.eventsFor(doer.id).filter((event) => event.kind === "question" || event.kind === "answer")).toMatchObject([
+      { kind: "question", title: "claude" },
+      { kind: "answer", title: "claude" },
+    ]);
+    await client.close();
+    coordinator.tasks.cancel(doer.id);
+    await coordinator.tasks.drain();
+  });
+
+  it("shows a waiting agent question in get_task_result, and lets the user answer it instead", async () => {
+    const planner = await runningClaudeTask("plan the inventory");
+    const doer = coordinator.tasks.delegate({ agent: "claude", taskId: planner.id }, "codex", `build the inventory ${holdUntilCancelled}`);
+    await vi.waitFor(() => expect(coordinator.tasks.get(doer.id).status).toBe("running"));
+    const doerClient = await connect(`/mcp/codex?task=${doer.id}`);
+    const plannerClient = await connect(`/mcp/claude?task=${planner.id}`);
+
+    const asking = call(doerClient, "ask_agent", { questions: [{ question: "How many slots?" }] });
+    await vi.waitFor(() => expect(coordinator.questions.agentQuestionsFrom(doer.id)).toHaveLength(1));
+    const polled = json(await call(plannerClient, "get_task_result", { taskId: doer.id })) as {
+      waitingQuestions: { questionId: string; askedOf: string }[];
+    };
+    expect(polled.waitingQuestions).toMatchObject([{ askedOf: "claude", questions: [{ question: "How many slots?" }] }]);
+    const status = (await (await fetch(`${baseUrl}/api/status`)).json()) as { waitingFor: string[] };
+    expect(status.waitingFor).not.toContain(doer.id);
+
+    const questionId = polled.waitingQuestions[0]?.questionId ?? "";
+    const answered = await fetch(`${baseUrl}/api/questions/${questionId}/answer`, { method: "POST", body: JSON.stringify({ answers: [["20"]] }) });
+    expect(answered.status).toBe(200);
+    expect(json(await asking)).toEqual([{ question: "How many slots?", answer: ["20"] }]);
+    await doerClient.close();
+    await plannerClient.close();
+    coordinator.tasks.cancel(doer.id);
+    coordinator.tasks.cancel(planner.id);
+    await coordinator.tasks.drain();
   });
 
   it("lists the locks held right now", async () => {
@@ -195,6 +262,8 @@ describe("coordinator over MCP", () => {
 
     const waitingFor = async (): Promise<unknown> => ((await (await fetch(`${baseUrl}/api/status`)).json()) as { waitingFor: unknown }).waitingFor;
     expect(await waitingFor()).toEqual([task.id]);
+    const byAgent = await call(client, "answer_question", { questionId: question?.ref, answers: [["Dark"], ["Shop"]] });
+    expect(byAgent.content[0]?.text).toMatch(/only the user can answer/);
     expect((await answer([["Dark", "Light"], ["Shop"]])).status).toBe(400);
     expect((await answer([["Dark"], ["Shop", "Make a settings page"]])).status).toBe(200);
     expect(json(await asking)).toEqual([

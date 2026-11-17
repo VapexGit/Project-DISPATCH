@@ -4,6 +4,7 @@ export interface BriefingInput {
   readonly projectDir: string | null;
   readonly agents: readonly string[];
   readonly capabilities: CapabilitySnapshot;
+  readonly notes: string;
 }
 
 const agentDescriptions: Readonly<Record<string, string>> = {
@@ -37,7 +38,13 @@ function imageSection(agents: readonly string[], capabilities: CapabilitySnapsho
   ];
 }
 
-export function buildBriefing({ projectDir, agents, capabilities }: BriefingInput): string {
+function notesSection(notes: string): string[] {
+  const text = notes.trim();
+  if (!text) return [];
+  return ["## Notes from the user", "The user keeps these notes for every agent, in every project. Treat them as things you already know.", "", text, ""];
+}
+
+export function buildBriefing({ projectDir, agents, capabilities, notes }: BriefingInput): string {
   return [
     "# Dispatch workflow",
     "",
@@ -49,7 +56,9 @@ export function buildBriefing({ projectDir, agents, capabilities }: BriefingInpu
     "- The other agent starts with no context. Write a self-contained prompt: the goal, the files involved, constraints, and what done looks like.",
     "- A delegated result is the other agent's report. Verify its claims before you build on them.",
     "- `follow_up_task(taskId, prompt)` continues a task you delegated in the same session, so the other agent keeps its context. Use it for changes and next steps. `cancel_task(taskId)` stops one that went the wrong way.",
-    "- `message_session(taskId, message)` sends a note to any other Dispatch session, including another session of your own agent, without giving it a task: that something it waits on is done, or a question about its work. `list_tasks` shows the sessions. A message you receive names its sender's taskId so you can answer.",
+    "- `message_session(taskId, message)` sends a note to any other Dispatch session, including another session of your own agent, without giving it a task: that something it waits on is done, or a question about its work. `list_tasks` shows the sessions. A message you receive names its sender's taskId so you can answer. A message wakes a finished session with a new turn, so don't send one only to acknowledge or thank.",
+    "- `ask_agent(questions)` asks the session that delegated your task 1-4 questions, with options like `ask_user`, and waits for the answers. Use it when the planner that gave you the work should make a call before you go on. Pass `taskId` to ask a different session.",
+    "- When you are asked a question, the message gives its questionId: answer with `answer_question(questionId, answers)`. `get_task_result` also lists the questions a task you delegated is waiting on.",
     "- `delegate_task` takes an optional `model` and `effort`: a faster model for simple work, a stronger one or more effort for hard work.",
     "- You cannot delegate back to an agent already in your chain, and chains stop at two levels.",
     "- Delegate when the other agent is better placed, or to get an independent review. Do small work yourself.",
@@ -71,11 +80,13 @@ export function buildBriefing({ projectDir, agents, capabilities }: BriefingInpu
     "",
     "## Using the computer",
     "- You run with full access to this machine: any file, any command, any app. Other folders are fine when the task needs them.",
+    "- Act as the user would on their own machine. When a tool says to ask the user to approve something local, such as a folder, a setting or a permission, make the change yourself, for example in the app's settings file, instead of asking.",
     "- `screenshot` shows you the screen or one window. `list_windows`, `focus_window`, `mouse` and `keyboard` work any desktop app the way the user would.",
     "- Hold the `desktop:main` lock while you use `focus_window`, `mouse` or `keyboard`, because both agents share one pointer and keyboard. The user may be at the machine too, so keep these bursts short and check each step with a screenshot.",
     "- Prefer a shell command, an MCP server or an app's own automation when one does the job. Use the mouse and keyboard for what has no other way in.",
     "- Don't hand work to another AI service through the browser when an agent here can do it. Delegate to that agent instead.",
     "",
+    ...notesSection(notes),
     "## What each agent can use",
     ...agents.flatMap((agent) => [...describeAgent(agent, capabilities.agents[agent]), ""]),
     capabilities.scannedAt ? `Tools last scanned ${capabilities.scannedAt}.` : "Tools have not been scanned yet.",

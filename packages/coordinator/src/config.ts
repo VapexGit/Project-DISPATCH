@@ -29,6 +29,7 @@ export interface Config {
   readonly databasePath: string;
   readonly imagesDir: string;
   readonly attachmentsDir: string;
+  readonly notesFile: string;
   readonly imageRetentionMs: number;
   readonly dashboardDir: string;
   readonly maxDepth: number;
@@ -50,6 +51,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     databasePath: resolve(parsed.COORDINATOR_DB),
     imagesDir: join(dirname(resolve(parsed.COORDINATOR_DB)), "images"),
     attachmentsDir: join(dirname(resolve(parsed.COORDINATOR_DB)), "attachments"),
+    notesFile: join(dirname(resolve(parsed.COORDINATOR_DB)), "agent-notes.md"),
     imageRetentionMs: parsed.COORDINATOR_IMAGE_RETENTION_DAYS * 86_400_000,
     dashboardDir: resolve(parsed.COORDINATOR_DASHBOARD_DIR),
     maxDepth: parsed.COORDINATOR_MAX_DEPTH,

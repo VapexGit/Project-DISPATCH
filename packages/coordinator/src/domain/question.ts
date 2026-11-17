@@ -31,6 +31,24 @@ export interface AnsweredQuestion {
   readonly answer: readonly string[];
 }
 
+function choiceHint(question: Question): string {
+  if (question.options.length === 0) return "";
+  return question.multiSelect ? " (tick any)" : " (pick one)";
+}
+
+export function agentQuestionMessage(agent: string, taskId: string, questionId: string, questions: readonly Question[]): string {
+  const lines = [`Dispatch question from ${agent} (task ${taskId}). It is waiting for your answer:`];
+  questions.forEach((question, index) => {
+    const header = question.header ? `[${question.header}] ` : "";
+    lines.push(`${index + 1}. ${header}${question.question}${choiceHint(question)}`);
+    for (const option of question.options) lines.push(`   - ${option.label}${option.description ? `: ${option.description}` : ""}`);
+  });
+  lines.push(
+    `Answer with answer_question("${questionId}", answers): one list per question, holding the option labels you pick or your own words, such as [["Option label"], ["Your own words"]].`,
+  );
+  return lines.join("\n");
+}
+
 export function pairAnswers(questions: readonly Question[], answers: Answers): AnsweredQuestion[] {
   if (answers.length !== questions.length) {
     throw new InvalidRequestError(`Expected ${questions.length} answers, got ${answers.length}`);

@@ -52,7 +52,7 @@ export interface LockRepository {
   deleteHeldBy(holder: string): void;
 }
 
-export type NoticeDelivery = "delivered" | "next-turn" | "unreachable";
+export type NoticeDelivery = "delivered" | "new-turn" | "next-turn" | "unreachable";
 
 export interface SessionNotifier {
   projectDirFor(caller: Caller): string | null;
@@ -132,6 +132,11 @@ export interface AgentAdapter {
 export interface StoredImage {
   readonly base64: string;
   readonly mediaType: string;
+}
+
+export interface NotesStore {
+  read(): string;
+  write(text: string): void;
 }
 
 export interface ImageStore {

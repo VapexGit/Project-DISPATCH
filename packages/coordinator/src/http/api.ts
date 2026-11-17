@@ -9,7 +9,7 @@ import { useLimitResetBody } from "../domain/limit-resets.js";
 import { describeLimits } from "../domain/limits.js";
 import { learnModels } from "../domain/models.js";
 import { answersSchema } from "../domain/question.js";
-import type { AttachmentStore, ImageStore } from "../domain/ports.js";
+import type { AttachmentStore, ImageStore, NotesStore } from "../domain/ports.js";
 import { type PromptFiles, type PromptImages, modelSettingSchema, promptFilesSchema, promptImagesSchema, withAttachedFiles } from "../domain/task.js";
 import type { ClaudeAccounts } from "../services/claude-accounts.js";
 import type { CapabilityService } from "../services/capability-service.js";
@@ -31,6 +31,7 @@ export interface ApiDependencies {
   readonly feed: EventFeed;
   readonly images: ImageStore;
   readonly attachments: AttachmentStore;
+  readonly notes: NotesStore;
   readonly briefing: (projectDir: string | null) => string;
   readonly limits: LimitTracker;
   readonly claudeAccounts: ClaudeAccounts;
@@ -57,6 +58,7 @@ const pathBody = z.object({ path: z.string().min(1) });
 const accountBody = z.object({ account: claudeAccountIdSchema });
 const renameAccountBody = z.object({ account: claudeAccountIdSchema, name: claudeAccountNameSchema });
 const imageOnlyPrompt = "[Image]";
+const notesBody = z.object({ text: z.string().max(20_000) });
 const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]), files: promptFilesSchema.default([]), editor: editorContextSchema.default(null) };
 const projectHeader = "x-dispatch-project";
 
@@ -179,6 +181,12 @@ const routes: Readonly<Record<string, Route>> = {
     return deps.capabilities.update(agent);
   },
   "GET /briefing": (request, _url, deps) => ({ text: deps.briefing(projectOf(request, deps)) }),
+  "GET /notes": (_request, _url, deps) => ({ text: deps.notes.read() }),
+  "PUT /notes": async (request, _url, deps) => {
+    const { text } = parse(notesBody, await readJson(request));
+    deps.notes.write(text);
+    return { text };
+  },
   "GET /files": (request, url, deps) => deps.projects.files(projectOf(request, deps)).list(url.searchParams.get("path") ?? ""),
   "GET /file": (request, url, deps) =>
     deps.projects.files(projectOf(request, deps)).read(parse(z.string().min(1), url.searchParams.get("path"))),

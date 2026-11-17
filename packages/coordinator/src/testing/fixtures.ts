@@ -4,7 +4,7 @@ import { buildBriefing } from "../domain/briefing.js";
 import type { AgentCapabilities, ModelOption } from "../domain/capabilities.js";
 import type { DesktopControl } from "../domain/desktop.js";
 import type { LimitReset, LimitResetUse } from "../domain/limit-resets.js";
-import type { AgentAdapter, AgentRunRequest, Logger, SessionTitler } from "../domain/ports.js";
+import type { AgentAdapter, AgentRunRequest, Logger, NotesStore, SessionTitler } from "../domain/ports.js";
 import { createImageHandler } from "../http/images.js";
 import { createHttpServer } from "../http/server.js";
 import { createStaticHandler } from "../http/static.js";
@@ -83,6 +83,18 @@ export function untilAborted(request: AgentRunRequest): Promise<string> {
   return new Promise((_, reject) => request.signal.addEventListener("abort", () => reject(request.signal.reason)));
 }
 
+export class MemoryNotesStore implements NotesStore {
+  private text = "";
+
+  read(): string {
+    return this.text;
+  }
+
+  write(text: string): void {
+    this.text = text;
+  }
+}
+
 export const silentLogger: Logger = { info: () => {}, error: () => {} };
 
 export const testProjectDir = process.cwd();
@@ -97,8 +109,9 @@ export async function createCoordinator(
   const agents = new AgentRegistry(agentList);
   const projects = new ProjectService(new SqliteProjectRepository(database));
   const capabilities = new CapabilityService(agents, silentLogger);
+  const notes = new MemoryNotesStore();
   const briefing = (projectDir: string | null): string =>
-    buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current() });
+    buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current(), notes: notes.read() });
   const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
   const questions = new QuestionService(taskEvents);
   const live = new LiveFeed();
@@ -125,13 +138,13 @@ export async function createCoordinator(
   const locks = new LockService(lockRepository, tasks);
   const projectDir = options.projectDir === undefined ? testProjectDir : options.projectDir;
   if (projectDir) await projects.open(projectDir);
-  return { database, agents, tasks, locks, questions, feed: taskEvents, live, limits, projects, capabilities, briefing };
+  return { database, agents, tasks, locks, questions, feed: taskEvents, live, limits, projects, capabilities, notes, briefing };
 }
 
 export type Coordinator = Awaited<ReturnType<typeof createCoordinator>>;
 
 export function createTestServer(coordinator: Coordinator, dashboardDir: string, imagesDir = dashboardDir, desktop: DesktopControl | null = null) {
-  const { agents, tasks, locks, questions, feed, live, limits, projects, capabilities, briefing } = coordinator;
+  const { agents, tasks, locks, questions, feed, live, limits, projects, capabilities, notes, briefing } = coordinator;
   const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
   const claudeAccounts = new ClaudeAccounts(
     {
@@ -144,7 +157,7 @@ export function createTestServer(coordinator: Coordinator, dashboardDir: string,
     async (env) => `usage for ${env["CLAUDE_CONFIG_DIR"] ?? "main"}`,
   );
   return createHttpServer({
-    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), attachments: new FileAttachmentStore(join(imagesDir, "attachments")), briefing, limits, claudeAccounts },
+    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), attachments: new FileAttachmentStore(join(imagesDir, "attachments")), notes, briefing, limits, claudeAccounts },
     live,
     localHosts: new Set(["127.0.0.1", "localhost"]),
     handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),

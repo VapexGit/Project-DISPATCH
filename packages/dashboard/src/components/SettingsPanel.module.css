@@ -152,3 +152,22 @@
   border-color: var(--ink);
   color: var(--ink);
 }
+
+.notes {
+  display: block;
+  width: 100%;
+  min-height: 160px;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-raised);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.saveNotes {
+  composes: reset;
+  margin-top: 10px;
+}

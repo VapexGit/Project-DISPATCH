@@ -3,12 +3,19 @@ import type { Caller } from "../domain/caller.js";
 import { InvalidRequestError, NotFoundError } from "../domain/errors.js";
 import { type AgentEvent, toNewTaskEvent } from "../domain/event.js";
 import type { Clock, TaskEventRepository } from "../domain/ports.js";
-import { type AnsweredQuestion, type Answers, type Question, pairAnswers } from "../domain/question.js";
+import { type AnsweredQuestion, type Answers, type Question, agentQuestionMessage, pairAnswers } from "../domain/question.js";
 
 interface WaitingQuestion {
   readonly taskId: string;
+  readonly askedOf: string | null;
   readonly questions: readonly Question[];
   readonly resolve: (answers: AnsweredQuestion[]) => void;
+}
+
+export interface AgentQuestion {
+  readonly questionId: string;
+  readonly askedOf: string;
+  readonly questions: readonly Question[];
 }
 
 export class QuestionService {
@@ -20,22 +27,44 @@ export class QuestionService {
   ) {}
 
   ask(caller: Caller, questions: readonly Question[], signal: AbortSignal): Promise<AnsweredQuestion[]> {
-    const taskId = caller.taskId;
-    if (!taskId) {
+    if (!caller.taskId) {
       throw new InvalidRequestError("ask_user only works in sessions Dispatch runs. Ask the user in your own chat instead.");
     }
+    return this.wait(randomUUID(), caller.taskId, null, questions, signal);
+  }
+
+  askAgent(
+    caller: Caller,
+    askedOf: string,
+    questions: readonly Question[],
+    signal: AbortSignal,
+    send: (message: string) => void,
+  ): Promise<AnsweredQuestion[]> {
+    if (!caller.taskId) throw new InvalidRequestError("ask_agent only works in sessions Dispatch runs. Use message_session instead.");
     const id = randomUUID();
-    this.record(taskId, { kind: "question", text: JSON.stringify(questions), ref: id });
+    send(agentQuestionMessage(caller.agent, caller.taskId, id, questions));
+    return this.wait(id, caller.taskId, askedOf, questions, signal);
+  }
+
+  private wait(
+    id: string,
+    taskId: string,
+    askedOf: string | null,
+    questions: readonly Question[],
+    signal: AbortSignal,
+  ): Promise<AnsweredQuestion[]> {
+    this.record(taskId, { kind: "question", text: JSON.stringify(questions), ref: id, ...(askedOf ? { title: askedOf } : {}) });
 
     return new Promise((resolve, reject) => {
       const withdraw = (): void => {
         this.waiting.delete(id);
         this.record(taskId, { kind: "error", text: "The agent stopped waiting for an answer", ref: id });
-        reject(new InvalidRequestError("The question was withdrawn before the user answered"));
+        reject(new InvalidRequestError("The question was withdrawn before it was answered"));
       };
       signal.addEventListener("abort", withdraw, { once: true });
       this.waiting.set(id, {
         taskId,
+        askedOf,
         questions,
         resolve: (answers) => {
           signal.removeEventListener("abort", withdraw);
@@ -56,15 +85,35 @@ export class QuestionService {
   }
 
   waitingTaskIds(): string[] {
-    return [...this.waiting.values()].map((question) => question.taskId);
+    return [...this.waiting.values()].filter((question) => question.askedOf === null).map((question) => question.taskId);
+  }
+
+  agentQuestionsFrom(taskId: string): AgentQuestion[] {
+    return [...this.waiting.entries()].flatMap(([questionId, { taskId: asker, askedOf, questions }]) =>
+      asker === taskId && askedOf ? [{ questionId, askedOf, questions }] : [],
+    );
   }
 
   answer(id: string, answers: Answers): AnsweredQuestion[] {
+    return this.settle(this.waitingFor(id), id, answers, null);
+  }
+
+  answerAsAgent(caller: Caller, id: string, answers: Answers): AnsweredQuestion[] {
+    const waiting = this.waitingFor(id);
+    if (!waiting.askedOf) throw new InvalidRequestError("That question is for the user, so only the user can answer it");
+    return this.settle(waiting, id, answers, caller.agent);
+  }
+
+  private waitingFor(id: string): WaitingQuestion {
     const waiting = this.waiting.get(id);
     if (!waiting) throw new NotFoundError(`Question ${id} is not waiting for an answer`);
+    return waiting;
+  }
+
+  private settle(waiting: WaitingQuestion, id: string, answers: Answers, answeredBy: string | null): AnsweredQuestion[] {
     const answered = pairAnswers(waiting.questions, answers);
     this.waiting.delete(id);
-    this.record(waiting.taskId, { kind: "answer", text: JSON.stringify(answers), ref: id });
+    this.record(waiting.taskId, { kind: "answer", text: JSON.stringify(answers), ref: id, ...(answeredBy ? { title: answeredBy } : {}) });
     waiting.resolve(answered);
     return answered;
   }

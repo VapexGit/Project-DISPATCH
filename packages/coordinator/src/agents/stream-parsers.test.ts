@@ -238,6 +238,22 @@ describe("ClaudeStreamParser", () => {
     expect(events.at(-1)).toEqual({ kind: "error", text: "Agent stopped", ref: "b1" });
   });
 
+  it("keeps listening while a background shell runs, until the turn its notification starts has answered", () => {
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
+    push(assistant([{ type: "tool_use", id: "s1", name: "Bash", input: { command: "sleep 20", run_in_background: true } }]));
+    push({ type: "system", subtype: "task_started", tool_use_id: "s1", task_id: "bkw1", task_type: "local_bash" });
+    push(user([{ type: "tool_result", tool_use_id: "s1", content: "Command running in background with ID: bkw1." }]));
+    push(result);
+    expect(parser.done).toBe(false);
+
+    push({ type: "system", subtype: "task_notification", tool_use_id: "s1", task_id: "bkw1", status: "completed", summary: "done" });
+    expect(parser.done).toBe(false);
+    push(result);
+    expect(parser.done).toBe(true);
+  });
+
   it("treats an agent Claude launched async as running until its notification, even without run_in_background", () => {
     const { events, onEvent } = collect();
     const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});

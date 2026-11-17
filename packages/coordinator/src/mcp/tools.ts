@@ -6,7 +6,7 @@ import type { DesktopControl } from "../domain/desktop.js";
 import type { Caller } from "../domain/caller.js";
 import { DomainError } from "../domain/errors.js";
 import { resourceSchema } from "../domain/lock.js";
-import { questionsSchema } from "../domain/question.js";
+import { answersSchema, questionsSchema } from "../domain/question.js";
 import { type Task, modelSettingSchema, taskStatusSchema } from "../domain/task.js";
 import type { LockService } from "../services/lock-service.js";
 import type { QuestionService } from "../services/question-service.js";
@@ -86,7 +86,7 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "message_session",
     {
       description:
-        "Send a short message to another Dispatch session, of either agent, without handing it a task: for example that you finished something it is waiting on, or a question about its work. Find sessions with list_tasks. The message names you and your taskId so it can answer the same way. delivery in the result: delivered (a running Claude turn has it now) or next-turn (it is read when that session next runs: a running Codex turn, or a finished session once the user continues it). Sending a message never starts a turn.",
+        "Send a short message to another Dispatch session, of either agent, without handing it a task: for example that you finished something it is waiting on, or a question about its work. Find sessions with list_tasks. The message names you and your taskId so it can answer the same way. delivery in the result: delivered (a running Claude turn has it now), new-turn (Dispatch starts a turn with it: right away for a finished session, or after a running turn that can't take messages, such as Codex) or next-turn (it is read with the turn already queued, or when the user continues a session they stopped). Because a message wakes a finished session, don't send one only to acknowledge or thank.",
       inputSchema: { taskId: z.string().min(1), message: z.string().trim().min(1).max(4000) },
     },
     ({ taskId, message }) => respond(() => ({ taskId, delivery: services.tasks.message(caller, taskId, message) })),
@@ -107,7 +107,12 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
       description: "Get a delegated task's status, and its result or error once it has finished.",
       inputSchema: { taskId: z.string().min(1) },
     },
-    ({ taskId }) => respond(() => services.tasks.get(taskId)),
+    ({ taskId }) =>
+      respond(() => {
+        const task = services.tasks.get(taskId);
+        const waitingQuestions = services.questions.agentQuestionsFrom(task.id);
+        return waitingQuestions.length > 0 ? { ...task, waitingQuestions } : task;
+      }),
   );
 
   server.registerTool(
@@ -161,6 +166,33 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
       inputSchema: { questions: questionsSchema },
     },
     ({ questions }, extra) => respond(() => services.questions.ask(caller, questions, extra.signal)),
+  );
+
+  server.registerTool(
+    "ask_agent",
+    {
+      description:
+        "Ask another Dispatch session 1-4 questions and wait for its answers, the way ask_user asks the user. Leave taskId out to ask the session that delegated your task, such as the planner that gave you this work; pass a taskId to ask another session. Each question offers 2-4 options, or none for an open question. The session gets the questions as a message, and a finished session starts a new turn to answer them with answer_question. The user can also answer in the Dispatch app.",
+      inputSchema: { questions: questionsSchema, taskId: z.string().min(1).optional() },
+    },
+    ({ questions, taskId }, extra) =>
+      respond(() => {
+        const target = taskId ?? services.tasks.delegatorOf(caller);
+        const askedOf = services.tasks.get(target).agent;
+        return services.questions.askAgent(caller, askedOf, questions, extra.signal, (message) => {
+          services.tasks.deliver(caller, target, message);
+        });
+      }),
+  );
+
+  server.registerTool(
+    "answer_question",
+    {
+      description:
+        "Answer a question another session asked you with ask_agent. answers holds one list per question, in order: the option labels you pick (one unless the question lets you tick several) or your own words. The asking session gets the answers straight away.",
+      inputSchema: { questionId: z.string().min(1), answers: answersSchema },
+    },
+    ({ questionId, answers }) => respond(() => services.questions.answerAsAgent(caller, questionId, answers)),
   );
 
   server.registerTool(

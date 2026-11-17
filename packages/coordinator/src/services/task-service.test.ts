@@ -279,11 +279,63 @@ describe("TaskService", () => {
 
     expect(tasks.message({ agent: "claude", taskId: builder.id }, wirer.id, "The shop UI is done")).toBe("delivered");
     expect(heard).toEqual([
-      `Dispatch message from claude (task ${builder.id}):\nThe shop UI is done\nIf it needs an answer, call message_session("${builder.id}", ...).`,
+      `Dispatch message from claude (task ${builder.id}):\nThe shop UI is done\nIf it needs an answer, call message_session("${builder.id}", ...). A message wakes a finished session, so don't send one only to acknowledge this.`,
     ]);
     expect(() => tasks.message({ agent: "claude", taskId: builder.id }, builder.id, "hi me")).toThrow(/your own session/);
     for (const finish of finishers) finish("done");
     await tasks.drain();
+  });
+
+  it("wakes a finished session with a new turn that reads the message", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      request.onSession("thread-1");
+      return "ok";
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const first = tasks.delegate(claude, "codex", "build");
+    await tasks.drain();
+
+    expect(tasks.message(claude, first.id, "prices changed")).toBe("new-turn");
+    await tasks.drain();
+
+    expect(codex.requests).toHaveLength(2);
+    expect(codex.requests[1]).toMatchObject({ resumeSessionId: "thread-1" });
+    expect(codex.requests[1]?.prompt).toContain("prices changed");
+    const woken = tasks.list({ limit: 10 }).find((task) => task.continuesId === first.id);
+    expect(woken).toMatchObject({ requestedBy: "claude", status: "succeeded" });
+  });
+
+  it("queues one turn behind a running turn that can't take messages, and folds later messages into it", async () => {
+    const finishers: ((result: string) => void)[] = [];
+    const codex = new FakeAgent("codex", (request) => {
+      request.onSession("thread-1");
+      return new Promise((resolve) => finishers.push(resolve));
+    });
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const first = tasks.delegate(claude, "codex", "build");
+    await vi.waitFor(() => expect(tasks.get(first.id).status).toBe("running"));
+
+    expect(tasks.message(claude, first.id, "one")).toBe("new-turn");
+    expect(tasks.message(claude, first.id, "two")).toBe("next-turn");
+    finishers.shift()?.("done");
+    await vi.waitFor(() => expect(codex.requests).toHaveLength(2));
+    finishers.shift()?.("done");
+    await tasks.drain();
+
+    expect(codex.requests[1]?.prompt).toMatch(/two[\s\S]*one/);
+  });
+
+  it("doesn't wake a session the user stopped", async () => {
+    const codex = new FakeAgent("codex", untilAborted);
+    const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const first = tasks.delegate(claude, "codex", "build");
+    await vi.waitFor(() => expect(tasks.get(first.id).status).toBe("running"));
+    tasks.cancel(first.id);
+    await tasks.drain();
+
+    expect(tasks.message(claude, first.id, "are you there?")).toBe("next-turn");
+    await tasks.drain();
+    expect(codex.requests).toHaveLength(1);
   });
 
   it("keeps a notice for a stopped session's next turn without waking it, and sends it once", async () => {

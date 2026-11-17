@@ -271,6 +271,7 @@ export class ClaudeStreamParser {
   private readonly agentParents = new Map<string, string | undefined>();
   private readonly toolNames = new Map<string, string>();
   private readonly backgroundAgentReplies = new Map<string, string>();
+  private readonly backgroundShells = new Set<string>();
   private readonly subagentTokens = new Map<string, number>();
   private readonly agentTitles = new Map<string, string>();
   private readonly streamedRefs = new Map<string, string>();
@@ -304,7 +305,7 @@ export class ClaudeStreamParser {
   }
 
   get done(): boolean {
-    return this.outcomeValue !== null && !this.awaitingResult && this.backgroundAgentReplies.size === 0;
+    return this.outcomeValue !== null && !this.awaitingResult && this.backgroundAgentReplies.size === 0 && this.backgroundShells.size === 0;
   }
 
   expectResult(): void {
@@ -322,7 +323,7 @@ export class ClaudeStreamParser {
     }
 
     if ("task_id" in event) {
-      this.startAgentTask(event.tool_use_id, event.task_id);
+      this.startBackgroundTask(event.tool_use_id, event.task_id);
       return;
     }
 
@@ -330,6 +331,10 @@ export class ClaudeStreamParser {
       if (event.subtype === "task_progress") {
         this.subagentTokens.set(event.tool_use_id, event.usage.total_tokens);
         this.reportUsage(this.confirmedUsage());
+        return;
+      }
+      if (this.backgroundShells.delete(event.tool_use_id)) {
+        this.awaitingResult = true;
         return;
       }
       const reply = this.backgroundAgentReplies.get(event.tool_use_id);
@@ -489,6 +494,7 @@ export class ClaudeStreamParser {
       this.emit({ kind: "error", text: "Stopped: Claude exited before this agent finished", ref }, this.agentParents.get(ref));
     }
     this.backgroundAgentReplies.clear();
+    this.backgroundShells.clear();
     for (const [ref, send] of this.pendingSends) {
       this.emit({ kind: "tool", title: describeToolName(sendMessageTool), text: send.summary, ref }, send.parent);
     }
@@ -499,10 +505,13 @@ export class ClaudeStreamParser {
     this.onEvent(parent ? { ...event, parent } : event);
   }
 
-  private startAgentTask(ref: string, agentId: string): void {
+  private startBackgroundTask(ref: string, agentId: string): void {
     const send = this.pendingSends.get(ref);
     if (!send) {
-      if (!this.agentParents.has(ref)) return;
+      if (!this.agentParents.has(ref)) {
+        this.backgroundShells.add(ref);
+        return;
+      }
       this.streamedRefs.set(agentId, ref);
       this.emit({ kind: "handle", text: agentId, ref }, this.agentParents.get(ref));
       return;
