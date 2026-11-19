@@ -60,5 +60,5 @@ export function subagentEvents(events: readonly TaskEvent[], ref: string): TaskE
 }
 
 export function subagentResult(events: readonly TaskEvent[], ref: string): TaskEvent | undefined {
-  return events.find((event) => event.ref === ref && event.parent === null && (event.kind === "output" || event.kind === "error"));
+  return events.find((event) => event.ref === ref && (event.kind === "output" || event.kind === "error"));
 }

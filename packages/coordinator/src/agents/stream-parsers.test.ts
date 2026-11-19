@@ -3,6 +3,7 @@ import type { AgentEvent } from "../domain/event.js";
 import type { AgentLimits } from "../domain/limits.js";
 import type { LiveUpdate } from "../domain/live.js";
 import type { ImageStore } from "../domain/ports.js";
+import type { TokenUsage } from "../domain/task.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexStreamParser, unwrapShell } from "./codex-stream.js";
@@ -252,6 +253,134 @@ describe("ClaudeStreamParser", () => {
     expect(parser.done).toBe(false);
     push(result);
     expect(parser.done).toBe(true);
+  });
+
+  describe("a workflow", () => {
+    const script = "export const meta = { name: 'probe', description: 'Probe workflow', phases: [{ title: 'Ping' }] }\nawait agent('pong')";
+    const launch = [
+      assistant([{ type: "tool_use", id: "w1", name: "Workflow", input: { script } }]),
+      { type: "system", subtype: "task_started", tool_use_id: "w1", task_id: "wh1", task_type: "local_workflow", description: "Probe workflow" },
+      {
+        ...user([{ type: "tool_result", tool_use_id: "w1", content: "Workflow launched in background. Task ID: wh1" }]),
+        tool_use_result: { status: "async_launched", taskId: "wh1", taskType: "local_workflow", runId: "wf_1" },
+      },
+    ];
+    const phase = { type: "workflow_phase", index: 1, title: "Ping" };
+    const pinger = { type: "workflow_agent", index: 1, label: "pinger", phaseIndex: 1, agentId: "a1", promptPreview: "Reply pong" };
+    const checker = { type: "workflow_agent", index: 2, label: "checker", phaseIndex: 1, agentId: "a2", promptPreview: "Check it" };
+    const progress = (items: unknown[], total: number) => ({
+      type: "system",
+      subtype: "task_progress",
+      tool_use_id: "w1",
+      usage: { total_tokens: total, tool_uses: 0, duration_ms: 50 },
+      workflow_progress: items,
+    });
+    const notification = (items: unknown[], status = "completed") => ({
+      type: "system",
+      subtype: "task_notification",
+      tool_use_id: "w1",
+      status,
+      output_file: "C:\\tmp\\wh1.output",
+      summary: 'Dynamic workflow "Probe workflow" completed',
+      usage: { total_tokens: 22000, tool_uses: 0, duration_ms: 1500 },
+      workflow_progress: items,
+    });
+    const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
+
+    it("shows its phases and agents as they start and finish, with the result from its output file", () => {
+      const { events, onEvent } = collect();
+      const readText = (path: string) => (path === "C:\\tmp\\wh1.output" ? JSON.stringify({ result: { a: "pong" } }) : null);
+      const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, () => {}, () => {}, readText);
+      const done = { ...pinger, state: "done", tokens: 21976, toolCalls: 0, durationMs: 1515, resultPreview: "pong" };
+      const lines = [
+        ...launch,
+        progress([phase, { ...pinger, state: "start" }, { ...checker, state: "start" }], 0),
+        progress([phase, done, { ...checker, state: "start" }], 21976),
+        notification([phase, done, { ...checker, state: "start" }]),
+      ];
+
+      lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+      expect(events).toEqual([
+        { kind: "agent", title: "workflow", text: "Probe workflow", ref: "w1" },
+        { kind: "status", text: "Ping", parent: "w1" },
+        { kind: "agent", title: "pinger", text: "Reply pong", ref: "a1", parent: "w1" },
+        { kind: "agent", title: "checker", text: "Check it", ref: "a2", parent: "w1" },
+        { kind: "output", text: "pong", ref: "a1", parent: "w1", long: true, title: "Done (0 tool uses · 22.0k tokens · 1.5s)" },
+        { kind: "error", text: "Agent start", ref: "a2", parent: "w1" },
+        { kind: "output", text: '{\n  "a": "pong"\n}', ref: "w1", long: true, title: "Done (0 tool uses · 22.0k tokens · 1.5s)" },
+      ]);
+    });
+
+    it("asks for each agent's transcript in the launch's transcript dir as the agent starts", () => {
+      const followed: string[][] = [];
+      const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, () => {}, () => {}, () => {}, undefined, undefined, (dir, agentId) =>
+        followed.push([dir, agentId]),
+      );
+      const [call, started, launched] = launch;
+      const withDir = { ...launched, tool_use_result: { status: "async_launched", transcriptDir: "C:\runs\wf_1" } };
+      const lines = [call, started, progress([phase, { ...pinger, state: "start" }], 0), withDir, progress([phase, { ...pinger, state: "done" }, { ...checker, state: "start" }], 0)];
+
+      lines.forEach((line) => parser.push(JSON.stringify(line)));
+
+      expect(followed).toEqual([
+        ["C:\runs\wf_1", "a1"],
+        ["C:\runs\wf_1", "a2"],
+      ]);
+    });
+
+    it("waits for the output file Claude Code fills just after the notification, and falls back to the summary", () => {
+      const { events, onEvent } = collect();
+      let written = "";
+      const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {}, () => {}, () => {}, () => {}, () => written);
+      [...launch, notification([phase])].forEach((line) => parser.push(JSON.stringify(line)));
+      expect(events.some((event) => event.ref === "w1" && event.kind === "output")).toBe(false);
+
+      written = JSON.stringify({ result: "pong" });
+      parser.push(JSON.stringify(result));
+      expect(events.filter((event) => event.ref === "w1" && event.kind === "output").map((event) => event.text)).toEqual(["pong"]);
+
+      const unwritten = collect();
+      const other = new ClaudeStreamParser(cwd, images, unwritten.onEvent, () => {}, () => {}, () => {}, () => {}, () => "");
+      [...launch, notification([phase])].forEach((line) => other.push(JSON.stringify(line)));
+      other.finish();
+      expect(unwritten.events.at(-1)).toEqual({
+        kind: "output",
+        text: 'Dynamic workflow "Probe workflow" completed',
+        ref: "w1",
+        long: true,
+        title: "Done (0 tool uses · 22.0k tokens · 1.5s)",
+      });
+    });
+
+    it("reports each workflow agent's tokens so its tab can count them", () => {
+      const usages: TokenUsage[] = [];
+      const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, (usage) => usages.push(usage));
+
+      [...launch, progress([phase, { ...pinger, state: "start", tokens: 900 }], 900)].forEach((line) => parser.push(JSON.stringify(line)));
+
+      expect(usages.at(-1)?.subagents).toEqual({ w1: 900, a1: 900 });
+    });
+
+    it("keeps the turn open until the workflow's notification, then ends after the turn it starts", () => {
+      const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
+      [...launch, result].forEach((line) => parser.push(JSON.stringify(line)));
+      expect(parser.done).toBe(false);
+
+      parser.push(JSON.stringify(notification([phase])));
+      expect(parser.done).toBe(false);
+      parser.push(JSON.stringify(result));
+      expect(parser.done).toBe(true);
+    });
+
+    it("records a stopped workflow as an error", () => {
+      const { events, onEvent } = collect();
+      const parser = new ClaudeStreamParser(cwd, images, onEvent, () => {});
+
+      [...launch, notification([], "stopped")].forEach((line) => parser.push(JSON.stringify(line)));
+
+      expect(events.at(-1)).toEqual({ kind: "error", text: "Workflow stopped", ref: "w1" });
+    });
   });
 
   it("treats an agent Claude launched async as running until its notification, even without run_in_background", () => {

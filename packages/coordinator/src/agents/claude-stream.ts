@@ -7,6 +7,14 @@ import type { LivePhase, LiveUpdate } from "../domain/live.js";
 import type { TokenUsage } from "../domain/task.js";
 import type { ImageStore } from "../domain/ports.js";
 import { agentDoneSummary, claudeToolSummary, compactSummary } from "./claude-summary.js";
+import {
+  type WorkflowAgentListener,
+  WorkflowRun,
+  workflowDescription,
+  workflowResult,
+  workflowTitle,
+  workflowTranscriptDir,
+} from "./claude-workflow.js";
 import { describeToolName, stringField, summarizeInput } from "./describe.js";
 import { hunksToDiff, replacementDiff, wholeFileDiff } from "./diff-text.js";
 import { parseJsonLine } from "./process.js";
@@ -48,22 +56,29 @@ const unifiedWindowSchema = z.object({ utilization: z.number(), resetsAt: z.numb
 
 type UnifiedWindow = z.infer<typeof unifiedWindowSchema>;
 
+const taskNotificationSchema = z.object({
+  type: z.literal("system"),
+  subtype: z.literal("task_notification"),
+  tool_use_id: z.string(),
+  status: z.string(),
+  summary: z.string().optional(),
+  usage: z.object({ total_tokens: z.number(), tool_uses: z.number(), duration_ms: z.number() }).optional(),
+  output_file: z.string().optional(),
+  workflow_progress: z.array(z.unknown()).optional(),
+});
+
+type TaskNotification = z.infer<typeof taskNotificationSchema>;
+
 const lineSchema = z.union([
   z.object({ type: z.literal("system"), subtype: z.literal("init"), session_id: z.string(), model: z.string().optional() }),
-  z.object({
-    type: z.literal("system"),
-    subtype: z.literal("task_notification"),
-    tool_use_id: z.string(),
-    status: z.string(),
-    summary: z.string().optional(),
-    usage: z.object({ total_tokens: z.number(), tool_uses: z.number(), duration_ms: z.number() }).optional(),
-  }),
+  taskNotificationSchema,
   z.object({ type: z.literal("system"), subtype: z.literal("task_started"), tool_use_id: z.string(), task_id: z.string() }),
   z.object({
     type: z.literal("system"),
     subtype: z.literal("task_progress"),
     tool_use_id: z.string(),
     usage: z.object({ total_tokens: z.number() }),
+    workflow_progress: z.array(z.unknown()).optional(),
   }),
   z.object({ type: z.literal("system"), subtype: z.literal("status"), status: z.string().nullable() }),
   z.object({ type: z.literal("system"), subtype: z.literal("api_retry"), attempt: z.number() }),
@@ -257,12 +272,19 @@ interface PendingSend {
   readonly parent: string | undefined;
 }
 
+interface PendingWorkflowResult {
+  readonly event: AgentEvent;
+  readonly parent: string | undefined;
+  readonly outputFile: string;
+}
+
 interface Revival {
   readonly ref: string;
   readonly agentId: string;
 }
 
 const sendMessageTool = "SendMessage";
+const workflowTool = "Workflow";
 
 export class ClaudeStreamParser {
   private outcomeValue: ClaudeOutcome | null = null;
@@ -278,6 +300,8 @@ export class ClaudeStreamParser {
   private readonly pendingSends = new Map<string, PendingSend>();
   private readonly revivedParents = new Map<string, string>();
   private readonly unmatchedRevivals: Revival[] = [];
+  private readonly workflows = new Map<string, WorkflowRun>();
+  private pendingResults: readonly PendingWorkflowResult[] = [];
   private finishedTurns: TokenUsage = noUsage;
   private currentTurn: TokenUsage = noUsage;
   private openMessage: TokenUsage = noUsage;
@@ -298,6 +322,7 @@ export class ClaudeStreamParser {
     private readonly onLimits: (limits: AgentLimits) => void = () => {},
     private readonly readText: ReadText = readTextFile,
     private readonly now: () => number = Date.now,
+    private readonly onWorkflowAgent: WorkflowAgentListener = () => {},
   ) {}
 
   get outcome(): ClaudeOutcome | null {
@@ -313,6 +338,7 @@ export class ClaudeStreamParser {
   }
 
   push(line: string): void {
+    this.settleWorkflowResults(false);
     const parsed = lineSchema.safeParse(parseJsonLine(line));
     if (!parsed.success) return;
     const event = parsed.data;
@@ -330,7 +356,13 @@ export class ClaudeStreamParser {
     if ("tool_use_id" in event) {
       if (event.subtype === "task_progress") {
         this.subagentTokens.set(event.tool_use_id, event.usage.total_tokens);
+        this.trackWorkflow(event.tool_use_id, event.workflow_progress, false);
         this.reportUsage(this.confirmedUsage());
+        return;
+      }
+      const workflow = this.workflows.get(event.tool_use_id);
+      if (workflow) {
+        this.finishWorkflow(workflow, event);
         return;
       }
       if (this.backgroundShells.delete(event.tool_use_id)) {
@@ -490,6 +522,7 @@ export class ClaudeStreamParser {
   }
 
   finish(): void {
+    this.settleWorkflowResults(true);
     for (const ref of this.backgroundAgentReplies.keys()) {
       this.emit({ kind: "error", text: "Stopped: Claude exited before this agent finished", ref }, this.agentParents.get(ref));
     }
@@ -505,7 +538,45 @@ export class ClaudeStreamParser {
     this.onEvent(parent ? { ...event, parent } : event);
   }
 
+  private trackWorkflow(ref: string, progress: readonly unknown[] | undefined, ended: boolean): void {
+    const workflow = this.workflows.get(ref);
+    if (!workflow || !progress) return;
+    const { events, tokens } = workflow.update(progress, ended);
+    for (const [agentId, total] of tokens) this.subagentTokens.set(agentId, total);
+    for (const event of events) this.onEvent(event);
+  }
+
+  private finishWorkflow(workflow: WorkflowRun, notice: TaskNotification): void {
+    const { ref, parent } = workflow;
+    this.trackWorkflow(ref, notice.workflow_progress ?? [], true);
+    this.workflows.delete(ref);
+    this.backgroundAgentReplies.delete(ref);
+    this.awaitingResult = true;
+    if (notice.status === "completed") {
+      const done = notice.usage ? { title: agentDoneSummary(notice.usage.tool_uses, notice.usage.total_tokens, notice.usage.duration_ms) } : {};
+      const event: AgentEvent = { kind: "output", text: notice.summary ?? "", ref, long: true, ...done };
+      if (!notice.output_file) this.emit(event, parent);
+      else {
+        this.pendingResults = [...this.pendingResults, { event, parent, outputFile: notice.output_file }];
+        this.settleWorkflowResults(false);
+      }
+    } else if (notice.status === "stopped") this.emit({ kind: "error", text: "Workflow stopped", ref }, parent);
+    else this.emit({ kind: "error", text: notice.summary ?? `Workflow ${notice.status}`, ref }, parent);
+    this.reportUsage(this.confirmedUsage());
+  }
+
+  private settleWorkflowResults(final: boolean): void {
+    if (this.pendingResults.length === 0) return;
+    this.pendingResults = this.pendingResults.filter(({ event, parent, outputFile }) => {
+      const result = workflowResult(this.readText(outputFile));
+      if (result === undefined && !final) return true;
+      this.emit(result === undefined ? event : { ...event, text: result }, parent);
+      return false;
+    });
+  }
+
   private startBackgroundTask(ref: string, agentId: string): void {
+    if (this.workflows.has(ref)) return;
     const send = this.pendingSends.get(ref);
     if (!send) {
       if (!this.agentParents.has(ref)) {
@@ -559,6 +630,9 @@ export class ClaudeStreamParser {
         this.agentParents.set(ref, parent);
         this.agentTitles.set(ref, title);
         this.emit({ kind: "agent", title, text, ref }, parent);
+      } else if (part.name === workflowTool) {
+        this.workflows.set(ref, new WorkflowRun(ref, parent, this.onWorkflowAgent));
+        this.emit({ kind: "agent", title: workflowTitle, text: workflowDescription(part.input) ?? summary, ref }, parent);
       } else if (part.name === sendMessageTool) {
         this.pendingSends.set(ref, { input: part.input, summary, parent });
       } else if (commandTools.has(part.name)) {
@@ -580,6 +654,8 @@ export class ClaudeStreamParser {
         this.emit({ kind: "tool", title: describeToolName(sendMessageTool), text: send.summary, ref }, send.parent);
       }
       if (!part.is_error && asyncLaunchSchema.safeParse(toolResult).success) {
+        const transcriptDir = workflowTranscriptDir(toolResult);
+        if (transcriptDir) this.workflows.get(ref)?.transcriptsIn(transcriptDir);
         if (!this.backgroundAgentReplies.has(ref)) this.backgroundAgentReplies.set(ref, "");
         return;
       }

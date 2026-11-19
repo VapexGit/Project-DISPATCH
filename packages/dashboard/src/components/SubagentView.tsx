@@ -125,7 +125,7 @@ export function SubagentView(props: SubagentViewProps) {
         <StatusIcon status={status} />
         <span className={styles.agentLabel}>{launch?.title ?? "agent"}</span>
         <span className={styles.meta}>
-          {task.agent} subagent · {statusLabels[status]}
+          {task.agent} {launch?.title === "workflow" ? "workflow" : "subagent"} · {statusLabels[status]}
         </span>
         <span className={styles.grow} />
         {status === "running" && handle && (

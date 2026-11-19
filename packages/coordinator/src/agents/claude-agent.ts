@@ -11,7 +11,9 @@ import { claudeCommands } from "./claude-commands.js";
 import { claimClaudeLimitReset, fetchClaudeLimitResets } from "./claude-limit-resets.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
+import { workflowAgentLine } from "./claude-workflow.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
+import { RolloutFollower } from "./rollout-follower.js";
 import { withTempDir } from "./temp-dir.js";
 
 const npmPackage = "@anthropic-ai/claude-code";
@@ -110,6 +112,13 @@ export class ClaudeAgent implements AgentAdapter {
       await writeFile(mcpConfigPath, claudeMcpConfig(request.coordinatorUrl));
 
       const settings = await readFile(this.account.settingsPath(), "utf8").catch(() => null);
+      const followers: RolloutFollower[] = [];
+      const followWorkflowAgent = (transcriptDir: string, agentId: string): void => {
+        const agentParser = new ClaudeStreamParser(request.cwd, this.images, request.onEvent, () => {});
+        const follower = new RolloutFollower(transcriptDir, agentId, (line) => agentParser.push(workflowAgentLine(line, agentId)));
+        follower.start();
+        followers.push(follower);
+      };
       const parser = new ClaudeStreamParser(
         request.cwd,
         this.images,
@@ -121,6 +130,9 @@ export class ClaudeAgent implements AgentAdapter {
         request.onUsage,
         request.onLive,
         request.onLimits,
+        undefined,
+        undefined,
+        followWorkflowAgent,
       );
       const resume = request.resumeSessionId ? ["--resume", request.resumeSessionId] : [];
       const model = request.model ? ["--model", request.model] : [];
@@ -172,9 +184,10 @@ export class ClaudeAgent implements AgentAdapter {
             if (parser.done) endInput();
           },
         },
-      ).finally(() => {
+      ).finally(async () => {
         endInput();
         parser.reportUnfinishedUsage();
+        await Promise.all(followers.map((follower) => follower.stop()));
       });
 
       parser.finish();

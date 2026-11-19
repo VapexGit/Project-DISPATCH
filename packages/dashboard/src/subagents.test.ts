@@ -59,6 +59,16 @@ describe("subagent transcript", () => {
     expect(subagentResult(events, "a1")?.text).toBe("Shop is in Shop.luau");
     expect(subagentResult(events, "a2")).toBeUndefined();
   });
+
+  it("finds the result of an agent nested under a workflow", () => {
+    const nested = [
+      event({ kind: "agent", title: "workflow", text: "Probe", ref: "w1" }),
+      event({ kind: "agent", title: "pinger", text: "Reply pong", ref: "p1", parent: "w1" }),
+      event({ kind: "output", text: "pong", ref: "p1", parent: "w1" }),
+    ];
+    expect(subagentResult(nested, "p1")?.text).toBe("pong");
+    expect(subagentEvents(nested, "w1").map((item) => item.ref)).toEqual(["p1", "p1"]);
+  });
 });
 
 describe("subagentRecords", () => {
