@@ -10,6 +10,7 @@ export interface LiveUpdate {
   readonly delta?: string;
   readonly fresh?: boolean;
   readonly tokens?: number;
+  readonly waitingOn?: readonly string[];
 }
 
 export interface LiveMessage {
@@ -19,4 +20,5 @@ export interface LiveMessage {
   readonly delta: string;
   readonly fresh: boolean;
   readonly tokens: number | null;
+  readonly waitingOn: readonly string[];
 }

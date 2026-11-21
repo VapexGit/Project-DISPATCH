@@ -252,13 +252,13 @@ describe("ClaudeStreamParser", () => {
     push({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
     push({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "I'll wait for their reports." } } });
     push(result);
-    expect(live.at(-1)).toMatchObject({ phase: "waiting", detail: "2 agents and 1 background command", fresh: true });
+    expect(live.at(-1)).toMatchObject({ phase: "waiting", detail: "2 agents and 1 background command", fresh: true, waitingOn: ["b1", "b2", "s1"] });
 
     push({ type: "system", subtype: "task_notification", tool_use_id: "s1", status: "completed", summary: "done" });
     push({ type: "system", subtype: "task_notification", tool_use_id: "b1", status: "completed", summary: "read" });
     push({ type: "system", subtype: "status", status: "requesting" });
     push(result);
-    expect(live.at(-1)).toMatchObject({ phase: "waiting", detail: "1 agent" });
+    expect(live.at(-1)).toMatchObject({ phase: "waiting", detail: "1 agent", waitingOn: ["b2"] });
 
     push({ type: "system", subtype: "task_notification", tool_use_id: "b2", status: "completed", summary: "read" });
     const before = live.length;
@@ -281,6 +281,72 @@ describe("ClaudeStreamParser", () => {
     expect(parser.done).toBe(false);
     push(result);
     expect(parser.done).toBe(true);
+  });
+
+  it("shows a background command the way the terminal does: launched, named when stopped, and its ending", () => {
+    const events: AgentEvent[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, (event) => events.push(event), () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    const description = "Run delayed echo that exits with code 3 in background";
+    push(assistant([{ type: "tool_use", id: "s1", name: "Bash", input: { command: "sleep 6; exit 3", description, run_in_background: true } }]));
+    push({ type: "system", subtype: "task_started", tool_use_id: "s1", task_id: "b2azu12fs", description, task_type: "local_bash" });
+    push({
+      ...user([{ type: "tool_result", tool_use_id: "s1", content: "Command running in background with ID: b2azu12fs. Output is being written to: x.output." }]),
+      tool_use_result: { stdout: "", stderr: "", interrupted: false, backgroundTaskId: "b2azu12fs" },
+    });
+    push(assistant([{ type: "tool_use", id: "t1", name: "TaskStop", input: { task_id: "b2azu12fs" } }]));
+    const summary = `Background command "${description}" failed with exit code 3`;
+    push({ type: "system", subtype: "task_notification", tool_use_id: "s1", status: "failed", summary });
+
+    expect(events).toEqual([
+      { kind: "command", title: "Bash", text: "sleep 6; exit 3", ref: "s1" },
+      { kind: "handle", text: "b2azu12fs", ref: "s1" },
+      { kind: "output", text: expect.stringContaining("Command running in background"), ref: "s1", title: "Running in the background" },
+      { kind: "tool", title: "TaskStop", text: description, ref: "t1" },
+      { kind: "status", text: summary },
+    ]);
+  });
+
+  it("finishes a turn whose background command the user stopped, since Claude Code starts no turn for it", () => {
+    const events: AgentEvent[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, (event) => events.push(event), () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    push(assistant([{ type: "tool_use", id: "s1", name: "Bash", input: { command: "sleep 60", run_in_background: true } }]));
+    push({ type: "system", subtype: "task_started", tool_use_id: "s1", task_id: "b48mex1ra", description: "Sleep 60 seconds" });
+    push({ type: "result", subtype: "success", is_error: false, result: "started" });
+    expect(parser.done).toBe(false);
+
+    push({ type: "system", subtype: "task_notification", tool_use_id: "s1", status: "stopped", summary: "Sleep 60 seconds" });
+    expect(parser.done).toBe(true);
+    expect(events.at(-1)).toEqual({ kind: "status", text: 'Background command "Sleep 60 seconds" stopped' });
+  });
+
+  it("updates what it waits for when the user stops one of two background commands", () => {
+    const live: LiveUpdate[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, () => {}, (update) => live.push(update));
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    for (const id of ["s1", "s2"]) {
+      push(assistant([{ type: "tool_use", id, name: "Bash", input: { command: "sleep 60", run_in_background: true } }]));
+      push({ type: "system", subtype: "task_started", tool_use_id: id, task_id: `task-${id}` });
+    }
+    push({ type: "result", subtype: "success", is_error: false, result: "started" });
+    expect(live.at(-1)).toMatchObject({ phase: "waiting", detail: "2 background commands", waitingOn: ["s1", "s2"] });
+
+    push({ type: "system", subtype: "task_notification", tool_use_id: "s1", status: "stopped", summary: "sleep" });
+    expect(live.at(-1)).toMatchObject({ phase: "waiting", detail: "1 background command", waitingOn: ["s2"] });
+    expect(parser.done).toBe(false);
+  });
+
+  it("shows a Monitor as watching in the background", () => {
+    const events: AgentEvent[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, (event) => events.push(event), () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    push(assistant([{ type: "tool_use", id: "m1", name: "Monitor", input: { command: "tail -f log", description: "Watch the log" } }]));
+    push({
+      ...user([{ type: "tool_result", tool_use_id: "m1", content: "Monitor started (task bus6cwm0p, expires in 1m unless the source ends first)." }]),
+      tool_use_result: { taskId: "bus6cwm0p", timeoutMs: 60000, persistent: false },
+    });
+    expect(events.at(-1)).toMatchObject({ kind: "output", title: "Watching in the background" });
   });
 
   describe("a workflow", () => {

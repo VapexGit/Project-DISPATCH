@@ -72,7 +72,13 @@ type TaskNotification = z.infer<typeof taskNotificationSchema>;
 const lineSchema = z.union([
   z.object({ type: z.literal("system"), subtype: z.literal("init"), session_id: z.string(), model: z.string().optional() }),
   taskNotificationSchema,
-  z.object({ type: z.literal("system"), subtype: z.literal("task_started"), tool_use_id: z.string(), task_id: z.string() }),
+  z.object({
+    type: z.literal("system"),
+    subtype: z.literal("task_started"),
+    tool_use_id: z.string(),
+    task_id: z.string(),
+    description: z.string().optional(),
+  }),
   z.object({
     type: z.literal("system"),
     subtype: z.literal("task_progress"),
@@ -294,6 +300,7 @@ export class ClaudeStreamParser {
   private readonly toolNames = new Map<string, string>();
   private readonly backgroundAgentReplies = new Map<string, string>();
   private readonly backgroundShells = new Set<string>();
+  private readonly taskNames = new Map<string, string>();
   private readonly subagentTokens = new Map<string, number>();
   private readonly agentTitles = new Map<string, string>();
   private readonly streamedRefs = new Map<string, string>();
@@ -349,6 +356,7 @@ export class ClaudeStreamParser {
     }
 
     if ("task_id" in event) {
+      if (event.description) this.taskNames.set(event.task_id, event.description);
       this.startBackgroundTask(event.tool_use_id, event.task_id);
       return;
     }
@@ -366,7 +374,7 @@ export class ClaudeStreamParser {
         return;
       }
       if (this.backgroundShells.delete(event.tool_use_id)) {
-        this.awaitingResult = true;
+        this.finishShell(event);
         return;
       }
       const reply = this.backgroundAgentReplies.get(event.tool_use_id);
@@ -436,8 +444,7 @@ export class ClaudeStreamParser {
       this.messageEstimate = 0;
       this.subagentEstimate = 0;
       this.reportUsage(this.finishedTurns);
-      const waitingFor = backgroundWorkSummary(this.backgroundAgentReplies.size, this.backgroundShells.size);
-      if (waitingFor) this.live({ phase: "waiting", detail: waitingFor, fresh: true });
+      this.reportWaiting();
     }
   }
 
@@ -583,6 +590,7 @@ export class ClaudeStreamParser {
     if (!send) {
       if (!this.agentParents.has(ref)) {
         this.backgroundShells.add(ref);
+        this.onEvent({ kind: "handle", text: agentId, ref });
         return;
       }
       this.streamedRefs.set(agentId, ref);
@@ -599,6 +607,27 @@ export class ClaudeStreamParser {
     this.emit({ kind: "handle", text: agentId, ref }, send.parent);
     if (streamed) this.revivedParents.set(streamed, ref);
     else this.unmatchedRevivals.push({ ref, agentId });
+  }
+
+  private reportWaiting(): void {
+    const waitingFor = backgroundWorkSummary(this.backgroundAgentReplies.size, this.backgroundShells.size);
+    const waitingOn = [...this.backgroundAgentReplies.keys(), ...this.backgroundShells];
+    if (waitingFor) this.live({ phase: "waiting", detail: waitingFor, fresh: true, waitingOn });
+  }
+
+  private finishShell(notice: TaskNotification): void {
+    const stopped = notice.status === "stopped";
+    if (!stopped) this.awaitingResult = true;
+    if (notice.summary) {
+      const label = this.toolNames.get(notice.tool_use_id) === "Monitor" ? "Monitor" : "Background command";
+      this.onEvent({ kind: "status", text: stopped ? `${label} "${notice.summary}" stopped` : notice.summary });
+    }
+    if (stopped && !this.awaitingResult) this.reportWaiting();
+  }
+
+  private taskName(input: unknown): string | undefined {
+    const taskId = stringField(input, "task_id");
+    return taskId ? this.taskNames.get(taskId) : undefined;
   }
 
   private streamedParent(raw: string | undefined): string | undefined {
@@ -624,7 +653,7 @@ export class ClaudeStreamParser {
     if ("name" in part) {
       const ref = part.id;
       this.toolNames.set(ref, part.name);
-      const summary = summarizeInput(part.input, this.cwd);
+      const summary = this.taskName(part.input) ?? summarizeInput(part.input, this.cwd);
       if (agentTools.has(part.name)) {
         const title = stringField(part.input, "subagent_type") ?? "agent";
         const text = stringField(part.input, "description") ?? summary;

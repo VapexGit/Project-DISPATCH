@@ -26,6 +26,12 @@ describe("Claude Code look", () => {
     expect(claude.working("12s", 4, liveTokens(0, null))).toBe("✻ Working… (12s · esc to interrupt)");
     expect(claude.turnUsage("1m 2s", { input: 93514, output: 171 })).toBe("✻ Worked for 1m 2s · ↑ 93.5k ↓ 171 tokens");
     expect(claude.call(event({ kind: "tool", title: "Grep", text: "Shop" }))).toEqual({ verb: "Search", detail: 'pattern: "Shop"', wrapped: true });
+    expect(claude.call(event({ kind: "tool", title: "Roblox_Studio.execute_luau", text: '{"studio_id":"fd99","code":"print(1)\\nprint(2)","is_start":true}' })).detail).toBe(
+      'studio_id: "fd99", code: "print(1)\\nprint(2)", is_start: true',
+    );
+    expect(claude.call(event({ kind: "tool", title: "Skill", text: '{"skill":"workflow-authoring","args":"x"}' }))).toEqual({ verb: "Skill", detail: "workflow-authoring", wrapped: true });
+    expect(claude.call(event({ kind: "tool", title: "Glob", text: "{src,test}/**" })).detail).toBe('pattern: "{src,test}/**"');
+    expect(claude.call(event({ kind: "tool", title: "Mcp", text: "{not json" })).detail).toBe("{not json");
     expect(claude.diffSummary(event({ kind: "file", title: "Edit", text: "a.luau" }), 2, 1)).toEqual([
       { text: "with " },
       { text: "2 additions", tone: "added" },

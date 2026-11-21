@@ -8,6 +8,7 @@ import { changedFiles } from "../file-changes";
 import { displayName, shortId, timing, tokenCount } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import { contextNotice } from "../limits";
+import { useLive } from "../live";
 import type { Transcriber } from "../transcriber";
 import { type ModelSettings, defaultEffortOf } from "./ModelPicker";
 import { PromptBar } from "./PromptBar";
@@ -99,7 +100,8 @@ function CliBanner({ agent, info }: { readonly agent: string; readonly info: Ban
   );
 }
 
-function activePlaceholder(agent: string, status: Task["status"]): string {
+function activePlaceholder(agent: string, status: Task["status"], idle: boolean): string {
+  if (status === "running" && idle) return `Message ${agent}. It's only waiting on background work, so it answers right away.`;
   if (status === "running" && lookFor(agent).hearsMidTurn) return `Message ${agent}. It reads it at its next step.`;
   return `Queue a reply for ${agent}. It runs when the current turn finishes.`;
 }
@@ -117,6 +119,7 @@ export function SessionView(props: SessionViewProps) {
   const active = latest.status === "queued" || latest.status === "running";
   const runningTurn = turns.find((turn) => turn.status === "running");
   const runningId = runningTurn?.id;
+  const idle = useLive(runningId)?.phase === "waiting";
 
   const cancel = useCallback((taskId: string): void => {
     setActionError(null);
@@ -236,7 +239,7 @@ export function SessionView(props: SessionViewProps) {
         defaultAgent={root.agent}
         draftKey={conversation.id}
         fixedAgent
-        placeholder={active ? activePlaceholder(root.agent, latest.status) : `Reply to ${root.agent}…`}
+        placeholder={active ? activePlaceholder(root.agent, latest.status, idle) : `Reply to ${root.agent}…`}
         transcriber={transcriber}
         models={models}
         limits={limits}

@@ -144,6 +144,7 @@
 
 .args {
   color: var(--ink-dim);
+  white-space: pre-wrap;
 }
 
 .children {
@@ -172,6 +173,33 @@
 
 .outputBody {
   min-width: 0;
+}
+
+.waited {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.stopWaited {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--fail) 45%, transparent);
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  font-size: 0.9em;
+  color: var(--fail);
+  cursor: pointer;
+}
+
+.stopWaited:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fail) 12%, transparent);
+}
+
+.stopWaited:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .more {

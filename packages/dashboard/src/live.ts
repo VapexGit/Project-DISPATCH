@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
+import type { TaskEvent } from "./api";
 
 const livePhaseSchema = z.enum(["requesting", "thinking", "writing", "tool", "compacting", "retrying", "waiting"]);
 
@@ -12,6 +13,7 @@ export const liveMessageSchema = z.object({
   delta: z.string(),
   fresh: z.boolean(),
   tokens: z.number().nullable(),
+  waitingOn: z.array(z.string()).default([]),
 });
 
 export type LiveMessage = z.infer<typeof liveMessageSchema>;
@@ -22,13 +24,14 @@ export interface LiveState {
   readonly text: string;
   readonly block: number;
   readonly tokens: number | null;
+  readonly waitingOn: readonly string[];
 }
 
 export function applyLive(current: LiveState | undefined, message: LiveMessage): LiveState | undefined {
   if (message.phase === null) return undefined;
   const keptText = message.fresh ? "" : (current?.text ?? "");
   const block = (current?.block ?? 0) + (message.fresh ? 1 : 0);
-  return { phase: message.phase, detail: message.detail, text: keptText + message.delta, block, tokens: message.tokens };
+  return { phase: message.phase, detail: message.detail, text: keptText + message.delta, block, tokens: message.tokens, waitingOn: message.waitingOn };
 }
 
 export function activityLabel(live: LiveState | undefined): string {
@@ -39,6 +42,10 @@ export function activityLabel(live: LiveState | undefined): string {
   if (live.phase === "retrying") return live.detail ? `Retrying (${live.detail})` : "Retrying";
   if (live.phase === "waiting") return live.detail ? `Waiting for ${live.detail}` : "Waiting";
   return "Thinking";
+}
+
+export function waitedCalls(events: readonly TaskEvent[], refs: readonly string[]): TaskEvent[] {
+  return refs.flatMap((ref) => events.find((event) => event.ref === ref && event.kind !== "handle") ?? []);
 }
 
 export function isAlreadyShown(draft: string, message: string | undefined): boolean {

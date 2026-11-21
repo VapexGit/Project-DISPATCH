@@ -22,13 +22,14 @@ export class LiveFeed implements LiveSink {
     const delta = update.delta ?? "";
     const detail = update.detail ?? known?.detail ?? null;
     const tokens = update.tokens ?? null;
-    this.states.set(taskId, { taskId, phase: update.phase, detail, delta: (known?.delta ?? "") + delta, fresh: true, tokens });
-    this.publish({ taskId, phase: update.phase, detail, delta, fresh, tokens });
+    const waitingOn = update.waitingOn ?? known?.waitingOn ?? [];
+    this.states.set(taskId, { taskId, phase: update.phase, detail, delta: (known?.delta ?? "") + delta, fresh: true, tokens, waitingOn });
+    this.publish({ taskId, phase: update.phase, detail, delta, fresh, tokens, waitingOn });
   }
 
   clear(taskId: string): void {
     this.states.delete(taskId);
-    this.publish({ taskId, phase: null, detail: null, delta: "", fresh: true, tokens: null });
+    this.publish({ taskId, phase: null, detail: null, delta: "", fresh: true, tokens: null, waitingOn: [] });
   }
 
   private publish(message: LiveMessage): void {

@@ -91,3 +91,12 @@ export const kindGlyphs: Readonly<Record<EventKind, string>> = {
   error: "!",
   handle: "#",
 };
+
+const foldedLines = 4;
+const foldedChars = 400;
+
+export function foldArgs(text: string): string | null {
+  const lines = text.split("\n");
+  if (lines.length <= foldedLines && text.length <= foldedChars) return null;
+  return `${lines.slice(0, foldedLines).join("\n").slice(0, foldedChars)}…`;
+}

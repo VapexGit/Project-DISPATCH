@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useMemo, useState } from "react";
 import type { Task, TaskEvent, TokenUsage } from "../api";
-import { type CliLook, lookFor } from "../cli";
-import { clock, duration } from "../format";
+import { type CallLine, type CliLook, lookFor } from "../cli";
+import { clock, duration, foldArgs } from "../format";
 import { CopyButton } from "./CopyButton";
 import { DiffView } from "./DiffView";
 import { ImageCall, Thumbnail } from "./ImageCall";
@@ -100,6 +100,23 @@ function Output({ event }: { readonly event: TaskEvent }) {
         )}
       </div>
     </div>
+  );
+}
+
+function CallArgs({ call }: { readonly call: CallLine }) {
+  const [expanded, setExpanded] = useState(false);
+  const text = call.wrapped ? `(${call.detail})` : ` ${call.detail}`;
+  const folded = foldArgs(text);
+
+  return (
+    <span className={styles.args}>
+      {expanded || folded === null ? text : folded}
+      {folded !== null && (
+        <button type="button" className={styles.more} onClick={() => setExpanded(!expanded)}>
+          {expanded ? " (click to collapse)" : " (click to expand)"}
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -219,7 +236,7 @@ const NodeView = memo(function NodeView({ node, pending, running }: NodeViewProp
       <div className={styles.call}>
         <div className={styles.signature}>
           <strong>{call.verb}</strong>
-          {call.detail && <span className={styles.args}>{call.wrapped ? `(${call.detail})` : ` ${call.detail}`}</span>}
+          {call.detail && <CallArgs call={call} />}
         </div>
         {node.children.length > 0 && (
           <div className={styles.children}>
@@ -283,6 +300,7 @@ export function Transcript({ taskId, agent, prompt, events, running, startedAt, 
             usage={usage}
             subagentTokens={subagentTokens}
             lastMessage={lastMessage}
+            events={events}
           />
         )}
         {!running && usage && <div className={styles.turnUsage}>{look.turnUsage(took, usage)}</div>}

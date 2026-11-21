@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { TaskEvent, TokenUsage } from "./api";
 import { tokenCount } from "./format";
 
@@ -54,11 +55,32 @@ function count(amount: number, one: string): string {
 
 const claudeSearchTools = new Set(["Grep", "Glob"]);
 
+const toolInputSchema = z.record(z.string(), z.unknown());
+
+function toolInput(detail: string): Record<string, unknown> | undefined {
+  if (!detail.startsWith("{")) return undefined;
+  try {
+    return toolInputSchema.safeParse(JSON.parse(detail)).data;
+  } catch {
+    return undefined;
+  }
+}
+
+function claudeArgs(detail: string): string {
+  const input = toolInput(detail);
+  if (!input) return detail;
+  return Object.entries(input)
+    .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
+    .join(", ");
+}
+
 function claudeToolCall(title: string, detail: string): CallLine {
   if (claudeSearchTools.has(title)) return { verb: "Search", detail: `pattern: "${detail}"`, wrapped: true };
   if (title === "WebSearch") return { verb: "Web Search", detail: `"${detail}"`, wrapped: true };
   if (title === "WebFetch") return { verb: "Fetch", detail, wrapped: true };
-  return { verb: claudeToolName(title), detail, wrapped: true };
+  const skill = title === "Skill" ? toolInput(detail)?.["skill"] : undefined;
+  if (typeof skill === "string") return { verb: "Skill", detail: skill, wrapped: true };
+  return { verb: claudeToolName(title), detail: claudeArgs(detail), wrapped: true };
 }
 
 function claudeToolName(title: string): string {

@@ -9,6 +9,8 @@ const grepSchema = z.object({
   numMatches: z.number().optional(),
 });
 const webSearchSchema = z.object({ searchCount: z.number().optional(), durationSeconds: z.number() });
+const backgroundCommandSchema = z.object({ backgroundTaskId: z.string() });
+const monitorSchema = z.object({ taskId: z.string(), timeoutMs: z.number() });
 const webFetchSchema = z.object({ bytes: z.number(), code: z.number(), codeText: z.string() });
 
 function count(amount: number, one: string, many = `${one}s`): string {
@@ -53,6 +55,10 @@ function agentSummary(result: unknown): string | undefined {
   return agentDoneSummary(parsed.data.totalToolUseCount, parsed.data.totalTokens, parsed.data.totalDurationMs);
 }
 
+function backgroundCommandSummary(result: unknown): string | undefined {
+  return backgroundCommandSchema.safeParse(result).success ? "Running in the background" : undefined;
+}
+
 function grepSummary({ mode, numFiles, numLines, numMatches }: z.infer<typeof grepSchema>): string {
   if (mode === "content" && numLines !== undefined) return `Found ${count(numLines, "line")}`;
   if (mode === "count" && numMatches !== undefined) {
@@ -64,6 +70,9 @@ function grepSummary({ mode, numFiles, numLines, numMatches }: z.infer<typeof gr
 const summarizers: Readonly<Record<string, (result: unknown) => string | undefined>> = {
   Agent: agentSummary,
   Task: agentSummary,
+  Bash: backgroundCommandSummary,
+  PowerShell: backgroundCommandSummary,
+  Monitor: (result) => (monitorSchema.safeParse(result).success ? "Watching in the background" : undefined),
   Read: (result) => {
     const parsed = readSchema.safeParse(result);
     return parsed.success ? `Read ${count(parsed.data.file.numLines, "line")}` : undefined;
