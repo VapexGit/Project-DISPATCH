@@ -5,33 +5,31 @@ import { summarizeInput } from "./describe.js";
 import { parseJsonLine } from "./process.js";
 
 const itemSchema = z.union([
-  z.object({ id: z.string(), type: z.literal("agent_message"), text: z.string() }),
+  z.object({ id: z.string(), type: z.literal("agentMessage"), text: z.string() }),
   z.object({
     id: z.string(),
-    type: z.literal("command_execution"),
+    type: z.literal("commandExecution"),
     command: z.string(),
-    aggregated_output: z.string().optional(),
-    exit_code: z.number().nullable().optional(),
+    aggregatedOutput: z.string().nullish(),
+    exitCode: z.number().nullish(),
   }),
   z.object({
     id: z.string(),
-    type: z.literal("mcp_tool_call"),
+    type: z.literal("mcpToolCall"),
     server: z.string(),
     tool: z.string(),
     arguments: z.unknown().optional(),
     result: z.unknown().optional(),
-    error: z.unknown().optional(),
+    error: z.object({ message: z.string() }).nullish(),
   }),
-  z.object({ id: z.string(), type: z.literal("web_search"), query: z.string() }),
+  z.object({ id: z.string(), type: z.literal("webSearch"), query: z.string() }),
   z.object({ type: z.string() }),
 ]);
 
 const lineSchema = z.union([
-  z.object({ type: z.literal("thread.started"), thread_id: z.string() }),
-  z.object({ type: z.enum(["item.started", "item.completed"]), item: itemSchema }),
-  z.object({ type: z.literal("turn.failed"), error: z.object({ message: z.string() }) }),
-  z.object({ type: z.literal("error"), message: z.string() }),
-  z.object({ type: z.string() }),
+  z.object({ method: z.enum(["item/started", "item/completed"]), params: z.object({ item: itemSchema }) }),
+  z.object({ method: z.literal("error"), params: z.object({ error: z.object({ message: z.string() }) }) }),
+  z.object({ method: z.string() }),
 ]);
 
 type Item = z.infer<typeof itemSchema>;
@@ -52,12 +50,10 @@ export function unwrapShell(command: string): string {
 
 export class CodexStreamParser {
   private lastMessageValue: string | null = null;
-  private failureValue: string | null = null;
 
   constructor(
     private readonly cwd: string,
     private readonly onEvent: (event: AgentEvent) => void,
-    private readonly onSession: (sessionId: string) => void = () => {},
     private readonly onLive: (update: LiveUpdate) => void = () => {},
   ) {}
 
@@ -65,34 +61,22 @@ export class CodexStreamParser {
     return this.lastMessageValue;
   }
 
-  get failure(): string | null {
-    return this.failureValue;
-  }
-
   push(line: string): void {
     const parsed = lineSchema.safeParse(parseJsonLine(line));
     if (!parsed.success) return;
-    const event = parsed.data;
+    const message = parsed.data;
 
-    if ("thread_id" in event) {
-      this.onSession(event.thread_id);
-      return;
-    }
-    if (event.type === "turn.started") {
+    if (message.method === "turn/started") {
       this.onLive({ phase: "thinking", fresh: true });
       return;
     }
-    if ("item" in event) {
-      if (event.type === "item.started") this.started(event.item);
-      else this.completed(event.item);
+    if (!("params" in message)) return;
+    if ("item" in message.params) {
+      if (message.method === "item/started") this.started(message.params.item);
+      else this.completed(message.params.item);
       return;
     }
-    if ("error" in event) {
-      this.failureValue = event.error.message;
-      this.onEvent({ kind: "error", text: event.error.message });
-    } else if ("message" in event) {
-      this.onEvent({ kind: "error", text: event.message });
-    }
+    this.onEvent({ kind: "error", text: message.params.error.message });
   }
 
   private started(item: Item): void {
@@ -120,12 +104,12 @@ export class CodexStreamParser {
       this.lastMessageValue = item.text;
       this.onEvent({ kind: "message", text: item.text });
     } else if ("command" in item) {
-      const output = item.aggregated_output ?? "";
-      if (item.exit_code) this.onEvent({ kind: "error", text: `exit ${item.exit_code}\n${output}`, ref: item.id });
+      const output = item.aggregatedOutput ?? "";
+      if (item.exitCode) this.onEvent({ kind: "error", text: `exit ${item.exitCode}\n${output}`, ref: item.id });
       else this.onEvent({ kind: "output", text: output, ref: item.id });
     } else if ("tool" in item) {
-      if (item.error) this.onEvent({ kind: "error", text: JSON.stringify(item.error), ref: item.id });
-      else if (item.result !== undefined) this.onEvent({ kind: "output", text: resultText(item.result), ref: item.id });
+      if (item.error) this.onEvent({ kind: "error", text: item.error.message, ref: item.id });
+      else if (item.result) this.onEvent({ kind: "output", text: resultText(item.result), ref: item.id });
     }
   }
 }

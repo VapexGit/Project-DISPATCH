@@ -261,7 +261,7 @@ interface TranscriptProps {
 
 export function Transcript({ taskId, agent, prompt, events, running, startedAt, finishedAt = null, usage = null, subagentTokens = null }: TranscriptProps) {
   const nodes = useMemo(() => buildTranscript(events), [events]);
-  const lastMessage = useMemo(() => events.findLast((event) => event.kind === "message")?.text, [events]);
+  const lastMessage = useMemo(() => events.findLast((event) => event.kind === "message" && !event.parent)?.text, [events]);
   const look = lookFor(agent);
   const took = startedAt && finishedAt ? duration(Date.parse(startedAt), Date.parse(finishedAt)) : null;
 

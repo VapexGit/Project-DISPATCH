@@ -76,7 +76,7 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "follow_up_task",
     {
       description:
-        "Send another message to a task you delegated, in the same session, so the other agent keeps everything it already knows. Use it to ask for changes or a next step instead of delegating from scratch. If that turn is still running, Claude takes the message straight away; otherwise it becomes the next turn. Returns the turn that will handle it: poll get_task_result with that taskId.",
+        "Send another message to a task you delegated, in the same session, so the other agent keeps everything it already knows. Use it to ask for changes or a next step instead of delegating from scratch. If that turn is still running, the agent takes the message straight away; otherwise it becomes the next turn. Returns the turn that will handle it: poll get_task_result with that taskId.",
       inputSchema: { taskId: z.string().min(1), prompt: z.string().min(1) },
     },
     ({ taskId, prompt }) => respond(() => summarize(services.tasks.followUpBy(caller, taskId, prompt))),
@@ -86,7 +86,7 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "message_session",
     {
       description:
-        "Send a short message to another Dispatch session, of either agent, without handing it a task: for example that you finished something it is waiting on, or a question about its work. Find sessions with list_tasks. The message names you and your taskId so it can answer the same way. delivery in the result: delivered (a running Claude turn has it now), new-turn (Dispatch starts a turn with it: right away for a finished session, or after a running turn that can't take messages, such as Codex) or next-turn (it is read with the turn already queued, or when the user continues a session they stopped). Because a message wakes a finished session, don't send one only to acknowledge or thank.",
+        "Send a short message to another Dispatch session, of either agent, without handing it a task: for example that you finished something it is waiting on, or a question about its work. Find sessions with list_tasks. The message names you and your taskId so it can answer the same way. delivery in the result: delivered (the running turn has it now), new-turn (Dispatch starts a turn with it: right away for a finished session, or after a running turn that can't take messages, such as one changing model) or next-turn (it is read with the turn already queued, or when the user continues a session they stopped). Because a message wakes a finished session, don't send one only to acknowledge or thank.",
       inputSchema: { taskId: z.string().min(1), message: z.string().trim().min(1).max(4000) },
     },
     ({ taskId, message }) => respond(() => ({ taskId, delivery: services.tasks.message(caller, taskId, message) })),

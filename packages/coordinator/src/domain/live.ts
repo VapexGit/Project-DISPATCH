@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const livePhaseSchema = z.enum(["requesting", "thinking", "writing", "tool", "compacting", "retrying"]);
+export const livePhaseSchema = z.enum(["requesting", "thinking", "writing", "tool", "compacting", "retrying", "waiting"]);
 
 export type LivePhase = z.infer<typeof livePhaseSchema>;
 

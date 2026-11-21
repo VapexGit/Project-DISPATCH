@@ -106,7 +106,7 @@ const codexLook: CliLook = {
   elbow: "└",
   caret: "›",
   mode: "full access · no sandbox",
-  hearsMidTurn: false,
+  hearsMidTurn: true,
   skillSigil: "$",
   banner: ({ version, model, effort, cwd }) => [
     `>_ OpenAI Codex${version ? ` (v${version})` : ""}`,

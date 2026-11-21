@@ -231,6 +231,10 @@
   animation: sweep 2.4s linear infinite;
 }
 
+.thinking[data-phase="waiting"] {
+  color: var(--ink-faint);
+}
+
 .transcript[data-look="claude"] .prompt {
   padding: 2px 0;
   border-left: 0;

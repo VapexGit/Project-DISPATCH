@@ -35,7 +35,9 @@ export function LiveTail({ taskId, agent, startedAt, usage, subagentTokens, last
   const look = lookFor(agent);
   const live = useLive(taskId);
   const now = useNow(spinnerMs);
-  const elapsed = startedAt ? duration(Date.parse(startedAt), now) : null;
+  const waiting = live?.phase === "waiting";
+  const elapsed = startedAt && !waiting ? duration(Date.parse(startedAt), now) : null;
+  const tick = waiting ? 0 : Math.floor(now / spinnerMs);
   const draft = live && !isAlreadyShown(live.text, lastMessage) ? live.text : "";
   const output = useCountUp(live?.tokens ?? usage?.output ?? 0, now);
 
@@ -43,7 +45,7 @@ export function LiveTail({ taskId, agent, startedAt, usage, subagentTokens, last
     <>
       {draft && <Draft key={live?.block} text={draft} bullet={look.bullet} />}
       <div className={styles.thinking} data-phase={live?.phase ?? "working"}>
-        {look.working(elapsed, Math.floor(now / spinnerMs), liveTokens(output, subagentTokens), activityLabel(live))}
+        {look.working(elapsed, tick, liveTokens(output, subagentTokens), activityLabel(live))}
       </div>
     </>
   );

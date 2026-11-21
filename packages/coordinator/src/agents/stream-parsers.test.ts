@@ -239,6 +239,34 @@ describe("ClaudeStreamParser", () => {
     expect(events.at(-1)).toEqual({ kind: "error", text: "Agent stopped", ref: "b1" });
   });
 
+  it("shows the main thread as waiting once it has answered and background work still runs", () => {
+    const live: LiveUpdate[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, () => {}, (update) => live.push(update));
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
+    for (const id of ["b1", "b2"]) {
+      push(assistant([{ type: "tool_use", id, name: "Agent", input: { description: "reader", run_in_background: true } }]));
+    }
+    push(assistant([{ type: "tool_use", id: "s1", name: "Bash", input: { command: "sleep 20", run_in_background: true } }]));
+    push({ type: "system", subtype: "task_started", tool_use_id: "s1", task_id: "bkw1" });
+    push({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
+    push({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "I'll wait for their reports." } } });
+    push(result);
+    expect(live.at(-1)).toMatchObject({ phase: "waiting", detail: "2 agents and 1 background command", fresh: true });
+
+    push({ type: "system", subtype: "task_notification", tool_use_id: "s1", status: "completed", summary: "done" });
+    push({ type: "system", subtype: "task_notification", tool_use_id: "b1", status: "completed", summary: "read" });
+    push({ type: "system", subtype: "status", status: "requesting" });
+    push(result);
+    expect(live.at(-1)).toMatchObject({ phase: "waiting", detail: "1 agent" });
+
+    push({ type: "system", subtype: "task_notification", tool_use_id: "b2", status: "completed", summary: "read" });
+    const before = live.length;
+    push(result);
+    expect(live.length).toBe(before);
+    expect(parser.done).toBe(true);
+  });
+
   it("keeps listening while a background shell runs, until the turn its notification starts has answered", () => {
     const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
     const push = (line: unknown): void => parser.push(JSON.stringify(line));
@@ -789,13 +817,17 @@ describe("ClaudeStreamParser", () => {
 });
 
 describe("CodexStreamParser", () => {
+  const notify = (method: string, params: unknown = {}) => JSON.stringify({ method, params });
+  const started = (item: unknown) => notify("item/started", { item, threadId: "t", turnId: "u" });
+  const completed = (item: unknown) => notify("item/completed", { item, threadId: "t", turnId: "u" });
+
   it("reports thinking between items and the tool while one runs", () => {
     const live: LiveUpdate[] = [];
-    const parser = new CodexStreamParser(cwd, () => {}, () => {}, (update) => live.push(update));
-    const command = { id: "c1", type: "command_execution", command: "ls" };
-    parser.push(JSON.stringify({ type: "turn.started" }));
-    parser.push(JSON.stringify({ type: "item.started", item: command }));
-    parser.push(JSON.stringify({ type: "item.completed", item: { ...command, aggregated_output: "", exit_code: 0 } }));
+    const parser = new CodexStreamParser(cwd, () => {}, (update) => live.push(update));
+    const command = { id: "c1", type: "commandExecution", command: "ls", aggregatedOutput: null, exitCode: null };
+    parser.push(notify("turn/started", { threadId: "t", turn: { id: "u" } }));
+    parser.push(started(command));
+    parser.push(completed({ ...command, aggregatedOutput: "", exitCode: 0 }));
 
     expect(live).toEqual([
       { phase: "thinking", fresh: true },
@@ -804,29 +836,29 @@ describe("CodexStreamParser", () => {
     ]);
   });
 
-  it("turns exec --json lines into linked events and a final message", () => {
+  it("turns app-server notifications into linked events and a final message", () => {
     const { events, onEvent } = collect();
-    const sessions: string[] = [];
-    const parser = new CodexStreamParser(cwd, onEvent, (id) => sessions.push(id));
+    const parser = new CodexStreamParser(cwd, onEvent);
+    const tool = { id: "4", type: "mcpToolCall", server: "blender", tool: "get_objects_summary", arguments: {}, result: null, error: null };
     const lines = [
-      { type: "thread.started", thread_id: "codex-thread" },
-      { type: "item.completed", item: { id: "0", type: "agent_message", text: "Checking." } },
-      {
-        type: "item.started",
-        item: { id: "1", type: "command_execution", command: "\"C:\\pwsh.exe\" -Command 'node --version'", aggregated_output: "", exit_code: null },
-      },
-      { type: "item.completed", item: { id: "1", type: "command_execution", command: "x", aggregated_output: "v22.20.0\r\n", exit_code: 0 } },
-      { type: "item.started", item: { id: "2", type: "command_execution", command: "bad", exit_code: null } },
-      { type: "item.completed", item: { id: "2", type: "command_execution", command: "bad", aggregated_output: "boom", exit_code: 1 } },
-      { type: "item.completed", item: { id: "3", type: "file_change", changes: [{ path: "C:\\game\\note.txt", kind: "add" }] } },
-      { type: "item.started", item: { id: "4", type: "mcp_tool_call", server: "blender", tool: "get_objects_summary", arguments: {} } },
-      { type: "item.completed", item: { id: "4", type: "mcp_tool_call", server: "blender", tool: "get_objects_summary", result: { ok: true } } },
-      { type: "error", message: "Reconnecting... 1/5" },
-      { type: "item.completed", item: { id: "5", type: "agent_message", text: "Done." } },
-      { type: "turn.completed", usage: {} },
+      notify("thread/started", { thread: { id: "t" } }),
+      started({ id: "u1", type: "userMessage", content: [{ type: "text", text: "Go" }] }),
+      completed({ id: "0", type: "agentMessage", text: "Checking.", phase: "commentary" }),
+      started({ id: "1", type: "commandExecution", command: "\"C:\pwsh.exe\" -Command 'node --version'", aggregatedOutput: null, exitCode: null }),
+      completed({ id: "1", type: "commandExecution", command: "x", aggregatedOutput: "v22.20.0\r\n", exitCode: 0 }),
+      started({ id: "2", type: "commandExecution", command: "bad", aggregatedOutput: null, exitCode: null }),
+      completed({ id: "2", type: "commandExecution", command: "bad", aggregatedOutput: "boom", exitCode: 1 }),
+      completed({ id: "3", type: "fileChange", changes: [{ path: "C:\game\note.txt", kind: "add" }] }),
+      started(tool),
+      completed({ ...tool, result: { content: [], structuredContent: { ok: true } } }),
+      started({ ...tool, id: "5" }),
+      completed({ ...tool, id: "5", error: { message: "Blender isn't running" } }),
+      notify("error", { error: { message: "Reconnecting... 1/5" }, willRetry: true, threadId: "t", turnId: "u" }),
+      completed({ id: "6", type: "agentMessage", text: "Done.", phase: "final_answer" }),
+      notify("turn/completed", { threadId: "t", turn: { id: "u", status: "completed", error: null } }),
     ];
 
-    lines.forEach((line) => parser.push(JSON.stringify(line)));
+    lines.forEach((line) => parser.push(line));
 
     expect(events).toEqual([
       { kind: "message", text: "Checking." },
@@ -835,13 +867,13 @@ describe("CodexStreamParser", () => {
       { kind: "command", title: "Shell", text: "bad", ref: "2" },
       { kind: "error", text: "exit 1\nboom", ref: "2" },
       { kind: "tool", title: "blender.get_objects_summary", text: "", ref: "4" },
-      { kind: "output", text: '{"ok":true}', ref: "4" },
+      { kind: "output", text: "", ref: "4" },
+      { kind: "tool", title: "blender.get_objects_summary", text: "", ref: "5" },
+      { kind: "error", text: "Blender isn't running", ref: "5" },
       { kind: "error", text: "Reconnecting... 1/5" },
       { kind: "message", text: "Done." },
     ]);
     expect(parser.lastMessage).toBe("Done.");
-    expect(parser.failure).toBeNull();
-    expect(sessions).toEqual(["codex-thread"]);
   });
 
   it("keeps the start of long output, reads MCP text, and finishes silent commands", () => {
@@ -853,15 +885,16 @@ describe("CodexStreamParser", () => {
         { type: "text", text: '{\n  "released": "file:a.md"\n}' },
         { type: "image", data: "iVBOR", mimeType: "image/png" },
       ],
-      structured_content: null,
+      structuredContent: null,
+      _meta: null,
     };
     const lines = [
-      { type: "item.completed", item: { id: "1", type: "command_execution", command: "cat big", aggregated_output: long, exit_code: 0 } },
-      { type: "item.completed", item: { id: "2", type: "command_execution", command: "mkdir x", aggregated_output: "", exit_code: 0 } },
-      { type: "item.completed", item: { id: "3", type: "mcp_tool_call", server: "coordinator", tool: "release_lock", result: mcpResult } },
+      completed({ id: "1", type: "commandExecution", command: "cat big", aggregatedOutput: long, exitCode: 0 }),
+      completed({ id: "2", type: "commandExecution", command: "mkdir x", aggregatedOutput: null, exitCode: 0 }),
+      completed({ id: "3", type: "mcpToolCall", server: "coordinator", tool: "release_lock", result: mcpResult, error: null }),
     ];
 
-    lines.forEach((line) => parser.push(JSON.stringify(line)));
+    lines.forEach((line) => parser.push(line));
 
     expect(events).toEqual([
       { kind: "output", text: long, ref: "1" },
@@ -871,15 +904,9 @@ describe("CodexStreamParser", () => {
   });
 
   it("unwraps PowerShell commands in either quote style", () => {
-    expect(unwrapShell(`"C:\\pwsh.exe" -Command 'Get-Content ''a b'''`)).toBe("Get-Content 'a b'");
-    expect(unwrapShell(`"C:\\pwsh.exe" -Command "Get-ChildItem -Force; echo \\"hi\\""`)).toBe('Get-ChildItem -Force; echo "hi"');
+    expect(unwrapShell(`"C:\pwsh.exe" -Command 'Get-Content ''a b'''`)).toBe("Get-Content 'a b'");
+    expect(unwrapShell(`"C:\pwsh.exe" -Command "Get-ChildItem -Force; echo \\"hi\\""`)).toBe('Get-ChildItem -Force; echo "hi"');
     expect(unwrapShell("ls -la")).toBe("ls -la");
-  });
-
-  it("reports a failed turn", () => {
-    const parser = new CodexStreamParser(cwd, () => {});
-    parser.push(JSON.stringify({ type: "turn.failed", error: { message: "model_not_found" } }));
-    expect(parser.failure).toBe("model_not_found");
   });
 });
 

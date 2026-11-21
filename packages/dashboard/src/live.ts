@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 
-const livePhaseSchema = z.enum(["requesting", "thinking", "writing", "tool", "compacting", "retrying"]);
+const livePhaseSchema = z.enum(["requesting", "thinking", "writing", "tool", "compacting", "retrying", "waiting"]);
 
 const countUpTicks = 6;
 
@@ -37,6 +37,7 @@ export function activityLabel(live: LiveState | undefined): string {
   if (live.phase === "compacting") return "Compacting";
   if (live.phase === "tool") return live.detail ? `Running ${live.detail}` : "Running";
   if (live.phase === "retrying") return live.detail ? `Retrying (${live.detail})` : "Retrying";
+  if (live.phase === "waiting") return live.detail ? `Waiting for ${live.detail}` : "Waiting";
   return "Thinking";
 }
 

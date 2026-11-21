@@ -1,5 +1,5 @@
-import { copyFile, readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Writable } from "node:stream";
 import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
@@ -11,10 +11,10 @@ import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } fro
 import { CodexCompaction } from "./codex-compaction.js";
 import { codexLimitResets, useCodexLimitReset } from "./codex-limit-resets.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
+import { CodexSession, codexInput } from "./codex-session.js";
 import { CodexStreamParser } from "./codex-stream.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
 import { RolloutFollower, rolloutSize } from "./rollout-follower.js";
-import { withTempDir } from "./temp-dir.js";
 
 const npmPackage = "@openai/codex";
 const statusWord =/\b(enabled|disabled)\b/;
@@ -103,16 +103,7 @@ export class CodexAgent implements AgentAdapter {
 
   run(request: AgentRunRequest): Promise<string> {
     if (request.resumeSessionId && isCompactPrompt(request.prompt)) return this.compact(request, request.resumeSessionId);
-    return withTempDir("coordinator-codex-", async (dir) => {
-      const imageFlags = await Promise.all(
-        request.images.map(async (image) => {
-          const copy = join(dir, basename(image));
-          await copyFile(image, copy);
-          return `--image=${copy}`;
-        }),
-      );
-      return this.runWith(request, imageFlags);
-    });
+    return this.runTurns(request);
   }
 
   private async compact(request: AgentRunRequest, threadId: string): Promise<string> {
@@ -142,60 +133,73 @@ export class CodexAgent implements AgentAdapter {
     return "";
   }
 
-  private async runWith(request: AgentRunRequest, imageFlags: readonly string[]): Promise<string> {
+  private async runTurns(request: AgentRunRequest): Promise<string> {
     const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo, request.onUsage, request.onLimits);
     const sessionsDir = join(this.codexHome, "sessions");
     const resumedFrom = request.resumeSessionId ? await rolloutSize(sessionsDir, request.resumeSessionId) : 0;
     const followers: RolloutFollower[] = [];
     let finished = false;
-    const parser = new CodexStreamParser(request.cwd, request.onEvent, (sessionId) => {
-      request.onSession(sessionId);
+    let input: Writable | null = null;
+    const endInput = (): void => {
+      request.inbox.close();
+      input?.end();
+      input = null;
+    };
+    const followRollout = (threadId: string): void => {
+      request.onSession(threadId);
       if (finished) return;
-      const startAt = sessionId === request.resumeSessionId ? resumedFrom : 0;
-      const follower = new RolloutFollower(sessionsDir, sessionId, (line) => rollout.push(line), startAt);
+      const startAt = threadId === request.resumeSessionId ? resumedFrom : 0;
+      const follower = new RolloutFollower(sessionsDir, threadId, (line) => rollout.push(line), startAt);
       follower.start();
       followers.push(follower);
-    }, request.onLive);
+    };
+    const parser = new CodexStreamParser(request.cwd, request.onEvent, request.onLive);
+    const session = new CodexSession(
+      { resumeThreadId: request.resumeSessionId, cwd: request.cwd, model: request.model, effort: request.effort },
+      codexInput(request.prompt, request.images),
+      (message) => input?.write(`${JSON.stringify(message)}\n`),
+      endInput,
+      followRollout,
+    );
     let delivered = Promise.resolve();
     const deliverAfterRollout = (line: string): void => {
       delivered = delivered.then(async () => {
         await Promise.all(followers.map((follower) => follower.catchUp()));
         parser.push(line);
+        session.push(line);
       });
     };
-    const resume = request.resumeSessionId ? ["resume"] : [];
-    const session = request.resumeSessionId ? [request.resumeSessionId] : [];
-    const model = request.model ? ["-m", request.model] : [];
-    const effort = request.effort ? ["-c", `model_reasoning_effort='${request.effort}'`] : [];
     const output = await runProcess(
       this.command,
       [
-        "exec",
-        ...resume,
-        "--json",
-        "--dangerously-bypass-approvals-and-sandbox",
-        "--skip-git-repo-check",
+        "app-server",
         "-c",
         `mcp_servers.coordinator.url='${request.coordinatorUrl}'`,
         "-c",
         "mcp_servers.coordinator.default_tools_approval_mode='approve'",
         "-c",
         `mcp_servers.coordinator.tool_timeout_sec=${questionWaitSeconds}`,
-        ...model,
-        ...effort,
-        ...imageFlags,
-        ...session,
-        "-",
       ],
-      { cwd: request.cwd, stdin: request.prompt, signal: request.signal, onLine: deliverAfterRollout },
+      {
+        cwd: request.cwd,
+        stdin: (stream) => {
+          input = stream;
+          session.start();
+          request.inbox.listen((text, images) => session.message(codexInput(text, images)));
+        },
+        signal: request.signal,
+        onLine: deliverAfterRollout,
+      },
     ).finally(async () => {
+      endInput();
       await delivered;
       finished = true;
       await Promise.all(followers.map((follower) => follower.stop()));
     });
 
-    if (parser.failure) throw new AgentRunError(`Codex failed: ${parser.failure}`);
+    if (session.failure) throw new AgentRunError(`Codex failed: ${session.failure}`);
     if (output.exitCode !== 0) throw new AgentRunError(`Codex exited with code ${output.exitCode}: ${tail(output.stderr)}`);
+    if (!session.ended) throw new AgentRunError(`Codex exited before its turn finished: ${tail(output.stderr)}`);
     if (parser.lastMessage === null) throw new AgentRunError(`Codex finished without a final message: ${tail(output.stderr)}`);
     return parser.lastMessage;
   }

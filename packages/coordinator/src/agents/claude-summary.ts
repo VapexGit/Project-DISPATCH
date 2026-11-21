@@ -36,6 +36,11 @@ export function compactSummary(before: number, after: number): string {
   return `Compacted the conversation from ${tokens(before)} to ${tokens(after)}`;
 }
 
+export function backgroundWorkSummary(agents: number, shells: number): string {
+  const parts = [agents > 0 ? count(agents, "agent") : "", shells > 0 ? count(shells, "background command") : ""];
+  return parts.filter(Boolean).join(" and ");
+}
+
 export function agentDoneSummary(toolUses: number, totalTokens: number, durationMs: number): string {
   return `Done (${count(toolUses, "tool use")} · ${tokens(totalTokens)} · ${elapsed(durationMs)})`;
 }

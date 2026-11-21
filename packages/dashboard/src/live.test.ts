@@ -33,6 +33,7 @@ describe("activityLabel", () => {
     expect(label("writing")).toBe("Writing");
     expect(label("tool", "Bash")).toBe("Running Bash");
     expect(activityLabel({ phase: "retrying", detail: "attempt 2", text: "", block: 1, tokens: null })).toBe("Retrying (attempt 2)");
+    expect(activityLabel({ phase: "waiting", detail: "3 agents", text: "", block: 1, tokens: null })).toBe("Waiting for 3 agents");
   });
 });
 

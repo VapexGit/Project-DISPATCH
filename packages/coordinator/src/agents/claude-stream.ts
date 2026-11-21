@@ -6,7 +6,7 @@ import { type AgentLimits, type LimitWindow, limitWindow } from "../domain/limit
 import type { LivePhase, LiveUpdate } from "../domain/live.js";
 import type { TokenUsage } from "../domain/task.js";
 import type { ImageStore } from "../domain/ports.js";
-import { agentDoneSummary, claudeToolSummary, compactSummary } from "./claude-summary.js";
+import { agentDoneSummary, backgroundWorkSummary, claudeToolSummary, compactSummary } from "./claude-summary.js";
 import {
   type WorkflowAgentListener,
   WorkflowRun,
@@ -436,6 +436,8 @@ export class ClaudeStreamParser {
       this.messageEstimate = 0;
       this.subagentEstimate = 0;
       this.reportUsage(this.finishedTurns);
+      const waitingFor = backgroundWorkSummary(this.backgroundAgentReplies.size, this.backgroundShells.size);
+      if (waitingFor) this.live({ phase: "waiting", detail: waitingFor, fresh: true });
     }
   }
 
