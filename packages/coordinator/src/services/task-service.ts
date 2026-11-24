@@ -186,8 +186,17 @@ export class TaskService {
 
   sameSession(caller: Caller, holder: string): boolean {
     const holderTaskId = taskIdOf(holder);
-    if (!caller.taskId || !holderTaskId) return false;
-    return this.latestStartedTurn(caller.taskId).id === this.latestStartedTurn(holderTaskId).id;
+    return holderTaskId !== null && this.isOwnSession(caller, holderTaskId);
+  }
+
+  isOwnSession(caller: Caller, taskId: string): boolean {
+    return caller.taskId !== null && this.latestStartedTurn(caller.taskId).id === this.latestStartedTurn(taskId).id;
+  }
+
+  latestTurn(id: string): Task {
+    let turn = this.get(id);
+    for (let next = this.tasks.continuationOf(turn.id); next; next = this.tasks.continuationOf(turn.id)) turn = next;
+    return turn;
   }
 
   notify(holder: string, text: string): NoticeDelivery {

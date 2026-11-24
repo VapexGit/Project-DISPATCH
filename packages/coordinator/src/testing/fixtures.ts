@@ -20,6 +20,7 @@ import { LockService } from "../services/lock-service.js";
 import { ProjectService } from "../services/project-service.js";
 import { QuestionService } from "../services/question-service.js";
 import { TaskService } from "../services/task-service.js";
+import { WaitService } from "../services/wait-service.js";
 import { inMemoryDatabase, openDatabase } from "../store/database.js";
 import { FileAttachmentStore } from "../store/file-attachment-store.js";
 import { FileImageStore } from "../store/file-image-store.js";
@@ -149,7 +150,7 @@ export async function createCoordinator(
       coordinatorUrl: "http://coordinator.test",
       maxDepth: 2,
       taskIdleMs: options.taskIdleMs ?? 5_000,
-      isWaitingForUser: (taskId) => questions.isWaiting(taskId),
+      isWaitingForUser: (taskId) => questions.isWaiting(taskId) || waits.isWaiting(taskId),
       releaseLocks: (holder) => lockRepository.deleteHeldBy(holder),
       live,
       limits,
@@ -159,15 +160,16 @@ export async function createCoordinator(
     silentLogger,
   );
   const locks = new LockService(lockRepository, tasks);
+  const waits = new WaitService(tasks, locks, taskEvents);
   const projectDir = options.projectDir === undefined ? testProjectDir : options.projectDir;
   if (projectDir) await projects.open(projectDir);
-  return { database, agents, tasks, locks, questions, approvals, feed: taskEvents, live, limits, projects, capabilities, notes, briefing };
+  return { database, agents, tasks, locks, questions, waits, approvals, feed: taskEvents, live, limits, projects, capabilities, notes, briefing };
 }
 
 export type Coordinator = Awaited<ReturnType<typeof createCoordinator>>;
 
 export function createTestServer(coordinator: Coordinator, dashboardDir: string, imagesDir = dashboardDir, desktop: DesktopControl | null = null) {
-  const { agents, tasks, locks, questions, approvals, feed, live, limits, projects, capabilities, notes, briefing } = coordinator;
+  const { agents, tasks, locks, questions, waits, approvals, feed, live, limits, projects, capabilities, notes, briefing } = coordinator;
   const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
   const claudeAccounts = new ClaudeAccounts(
     {
@@ -183,7 +185,7 @@ export function createTestServer(coordinator: Coordinator, dashboardDir: string,
     api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), attachments: new FileAttachmentStore(join(imagesDir, "attachments")), notes, briefing, limits, claudeAccounts, approvals },
     live,
     localHosts: new Set(["127.0.0.1", "localhost"]),
-    handleMcp: createMcpHandler({ agents, tasks, locks, questions, approvals, briefingFor, desktop }, briefingFor),
+    handleMcp: createMcpHandler({ agents, tasks, locks, questions, waits, approvals, briefingFor, desktop }, briefingFor),
     serveStatic: createStaticHandler(dashboardDir),
     serveImage: createImageHandler([imagesDir]),
     logger: silentLogger,

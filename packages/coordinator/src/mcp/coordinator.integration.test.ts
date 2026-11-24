@@ -84,6 +84,7 @@ describe("coordinator over MCP", () => {
       "notify_user",
       "permission_prompt",
       "release_lock",
+      "wait_for",
     ]);
     expect(client.getInstructions()).toContain("# Dispatch workflow");
     expect(client.getInstructions()).toContain("codex-tools (Connected)");
@@ -195,6 +196,18 @@ describe("coordinator over MCP", () => {
     coordinator.tasks.cancel(doer.id);
     coordinator.tasks.cancel(planner.id);
     await coordinator.tasks.drain();
+  });
+
+  it("waits for a delegated task over MCP and returns its result", async () => {
+    const client = await connect("/mcp/claude");
+    const queued = json(await call(client, "delegate_task", { agent: "codex", prompt: "say hi" })) as { taskId: string };
+
+    expect(json(await call(client, "wait_for", { taskIds: [queued.taskId] }))).toMatchObject({
+      ended: "done",
+      tasks: [{ id: queued.taskId, status: "succeeded", result: "codex says hi" }],
+      locks: [],
+    });
+    await client.close();
   });
 
   it("lists the locks held right now", async () => {

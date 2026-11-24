@@ -22,6 +22,7 @@ import { LockService } from "./services/lock-service.js";
 import { ProjectService } from "./services/project-service.js";
 import { QuestionService } from "./services/question-service.js";
 import { TaskService } from "./services/task-service.js";
+import { WaitService } from "./services/wait-service.js";
 import { openDatabase } from "./store/database.js";
 import { FileAccessStore } from "./store/file-access-store.js";
 import { FileAttachmentStore } from "./store/file-attachment-store.js";
@@ -66,7 +67,7 @@ const tasks = new TaskService(
     coordinatorUrl: `http://${config.host}:${config.port}`,
     maxDepth: config.maxDepth,
     taskIdleMs: config.taskIdleMs,
-    isWaitingForUser: (taskId) => questions.isWaiting(taskId),
+    isWaitingForUser: (taskId) => questions.isWaiting(taskId) || waits.isWaiting(taskId),
     releaseLocks: (holder) => lockRepository.deleteHeldBy(holder),
     live,
     limits,
@@ -76,6 +77,7 @@ const tasks = new TaskService(
   logger,
 );
 const locks = new LockService(lockRepository, tasks);
+const waits = new WaitService(tasks, locks, taskEvents);
 const briefingFor = (caller: Caller): string => briefing(tasks.projectDirFor(caller));
 
 const interrupted = tasks.recoverInterrupted();
@@ -99,7 +101,7 @@ const server = createHttpServer({
   api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, approvals },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
-  handleMcp: createMcpHandler({ agents, tasks, locks, questions, approvals, briefingFor, desktop }, briefingFor),
+  handleMcp: createMcpHandler({ agents, tasks, locks, questions, waits, approvals, briefingFor, desktop }, briefingFor),
   serveStatic: createStaticHandler(config.dashboardDir),
   serveImage: createImageHandler([join(config.codexHome, "generated_images"), config.imagesDir]),
   logger,

@@ -90,6 +90,10 @@ export function failTask(task: Task, error: string, now: Date): Task {
   return { ...task, status: "failed", error, finishedAt: now.toISOString() };
 }
 
+export function hasFinished(task: Task): boolean {
+  return task.status === "succeeded" || task.status === "failed";
+}
+
 const maxTitleLength = 80;
 
 export function sessionTitle(reply: string): string | null {

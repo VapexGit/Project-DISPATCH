@@ -13,6 +13,7 @@ import { type Task, modelSettingSchema, taskStatusSchema } from "../domain/task.
 import type { LockService } from "../services/lock-service.js";
 import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
+import type { WaitService } from "../services/wait-service.js";
 import { registerDesktopTools } from "./desktop-tools.js";
 import { claudePermissionReply, claudePermissionSubject, permissionPromptInput } from "./permission-prompt.js";
 
@@ -21,6 +22,7 @@ export interface ToolServices {
   readonly tasks: TaskService;
   readonly locks: LockService;
   readonly questions: QuestionService;
+  readonly waits: WaitService;
   readonly approvals: Approvals;
   readonly briefingFor: (caller: Caller) => string;
   readonly desktop: DesktopControl | null;
@@ -51,6 +53,11 @@ function summarize(task: Task) {
 }
 
 export function registerTools(server: McpServer, services: ToolServices, caller: Caller): void {
+  const withWaitingQuestions = (task: Task) => {
+    const waitingQuestions = services.questions.agentQuestionsFrom(task.id);
+    return waitingQuestions.length > 0 ? { ...task, waitingQuestions } : task;
+  };
+
   server.registerTool(
     "get_workflow",
     {
@@ -64,7 +71,7 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "delegate_task",
     {
       description:
-        "Queue a task for another agent. Returns a taskId immediately; poll get_task_result for the outcome. The prompt must be self-contained because the other agent starts with no context. model and effort are optional and take the names that agent's CLI accepts (Claude: fable, opus, sonnet, haiku with effort low to max); leave them out for the agent's default.",
+        "Queue a task for another agent. Returns a taskId immediately; wait_for blocks until it finishes, and get_task_result reads the outcome. The prompt must be self-contained because the other agent starts with no context. model and effort are optional and take the names that agent's CLI accepts (Claude: fable, opus, sonnet, haiku with effort low to max); leave them out for the agent's default.",
       inputSchema: {
         agent: z.enum(services.agents.ids()),
         prompt: z.string().min(1),
@@ -111,11 +118,25 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
       description: "Get a delegated task's status, and its result or error once it has finished.",
       inputSchema: { taskId: z.string().min(1) },
     },
-    ({ taskId }) =>
-      respond(() => {
-        const task = services.tasks.get(taskId);
-        const waitingQuestions = services.questions.agentQuestionsFrom(task.id);
-        return waitingQuestions.length > 0 ? { ...task, waitingQuestions } : task;
+    ({ taskId }) => respond(() => withWaitingQuestions(services.tasks.get(taskId))),
+  );
+
+  server.registerTool(
+    "wait_for",
+    {
+      description:
+        "Wait for sessions to finish or locks to be free, instead of polling get_task_result or sleeping. A session (pass any of its turns' taskIds) has finished when its latest turn, follow-ups included, has succeeded or failed. A lock is free when no other session holds it. until any (the default) returns as soon as one of them is done, all once every one is. The wait also ends early when a message reaches you, such as a question from the session you wait on or a reply from the user, and after timeoutSeconds. ended in the result says why: done, message or timeout; call again to keep waiting. tasks holds each session's latest turn with its result or error, and waitingQuestions if it is waiting on an answer; locks holds each lock's holder, or free: true.",
+      inputSchema: {
+        taskIds: z.array(z.string().min(1)).max(20).default([]),
+        locks: z.array(resourceSchema).max(20).default([]),
+        until: z.enum(["any", "all"]).default("any"),
+        timeoutSeconds: z.number().int().min(1).max(3600).default(600),
+      },
+    },
+    ({ taskIds, locks, until, timeoutSeconds }, extra) =>
+      respond(async () => {
+        const outcome = await services.waits.waitFor(caller, { taskIds, locks, until, timeoutMs: timeoutSeconds * 1000 }, extra.signal);
+        return { ...outcome, tasks: outcome.tasks.map(withWaitingQuestions) };
       }),
   );
 
