@@ -9,6 +9,7 @@ import { displayName, shortId, timing, tokenCount } from "../format";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import { contextNotice } from "../limits";
 import { useLive } from "../live";
+import { useSessionModels } from "../session-models";
 import type { Transcriber } from "../transcriber";
 import { type ModelSettings, defaultEffortOf } from "./ModelPicker";
 import { PromptBar } from "./PromptBar";
@@ -111,6 +112,7 @@ export function SessionView(props: SessionViewProps) {
   const { onOpenTask, onReplied, onNewChat, onOpenFile, editor = null } = props;
   const { latest, current, root, turns } = conversation;
   const banner = bannerInfo(turns, latest, models.options[root.agent], version);
+  const replyModels = useSessionModels(models, root.agent, latest);
   const modelLine = [banner.modelLabel, banner.effort && `${banner.effort} effort`].filter(Boolean).join(", ") || "default model";
   const sessionTokens = turns.reduce((sum, turn) => sum + (turn.usage ? turn.usage.input + turn.usage.output : 0), 0);
   const scroll = useStickToBottom<HTMLDivElement>();
@@ -241,7 +243,7 @@ export function SessionView(props: SessionViewProps) {
         fixedAgent
         placeholder={active ? activePlaceholder(root.agent, latest.status, idle) : `Reply to ${root.agent}…`}
         transcriber={transcriber}
-        models={models}
+        models={replyModels}
         limits={limits}
         contextNotice={contextNotice(turns)}
         skills={skills}

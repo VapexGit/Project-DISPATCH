@@ -39,6 +39,7 @@ export class FakeAgent implements AgentAdapter {
       latestVersion: "1.0.0",
       mcpServers: [{ name: `${id}-tools`, status: "Connected" }],
       skills: [],
+      defaultModel: `${id}-model`,
     },
     private readonly report: string | null = null,
   ) {}

@@ -37,3 +37,8 @@ export function buildConversations(tasks: readonly Task[]): Conversations {
 
   return { list, byId: new Map(list.map((conversation) => [conversation.id, conversation])), rootOf };
 }
+
+export function delegatedFrom(conversations: readonly Conversation[], turns: readonly Task[]): Conversation[] {
+  const turnIds = new Set(turns.map((turn) => turn.id));
+  return conversations.filter(({ root }) => root.parentId !== null && turnIds.has(root.parentId));
+}

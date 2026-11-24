@@ -216,7 +216,8 @@ const routes: Readonly<Record<string, Route>> = {
       await Promise.all(
         deps.agents.all().map(async (agent) => {
           const own = runs.filter((task) => task.agent === agent.id);
-          return [agent.id, learnModels(await agent.models(), own, (id) => agent.modelLabel(id))];
+          const reportedDefault = deps.capabilities.current().agents[agent.id]?.defaultModel ?? null;
+          return [agent.id, learnModels(await agent.models(), own, (id) => agent.modelLabel(id), reportedDefault)];
         }),
       ),
     );

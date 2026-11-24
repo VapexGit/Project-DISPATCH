@@ -376,6 +376,7 @@ describe("REST API", () => {
     const { text } = (await get("/api/briefing")) as { text: string };
     expect(text).toContain(`Project folder: ${projectDir}`);
     expect(text).toContain("claude-tools (Connected)");
+    expect(await get("/api/models")).toMatchObject({ claude: { defaultModel: { model: "claude-model", label: "claude model" } } });
   });
 
   it("updates an agent's CLI and rescans, but not while the agent is running a task", async () => {

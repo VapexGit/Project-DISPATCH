@@ -73,6 +73,7 @@ export class CodexAgent implements AgentAdapter {
       latestVersion,
       mcpServers: parseCodexMcpList(lines),
       skills: [...skills.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      defaultModel: null,
     };
   }
 

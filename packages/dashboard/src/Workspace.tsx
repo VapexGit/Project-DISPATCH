@@ -337,7 +337,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
           agentRef={activeTab.ref}
           earlier={earlierRuns(subagentLogEvents, task.id, activeTab.ref)}
           live={eventsByTask.get(task.id) ?? []}
-          latestTurnId={session?.latest.id ?? task.id}
+          latestTurn={session?.latest ?? task}
           agents={agents}
           transcriber={transcriber}
           models={models}
@@ -454,7 +454,6 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
       <AgentsView
         agents={agents}
         conversations={conversations.list}
-        tasks={tasks}
         eventsByTask={subagentEventsByTask}
         activeId={activeTab.kind === "session" ? activeTab.conversationId : null}
         activeSubagentRef={activeTab.kind === "subagent" ? activeTab.ref : null}

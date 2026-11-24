@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { skillDescription } from "./capability-scan.js";
-import { parseClaudeCommands } from "./claude-commands.js";
+import { parseClaudeInitialize } from "./claude-commands.js";
 
 describe("skillDescription", () => {
   it("reads a plain or quoted description from the frontmatter", () => {
@@ -15,9 +15,9 @@ describe("skillDescription", () => {
   });
 });
 
-describe("parseClaudeCommands", () => {
-  const response = (commands: unknown[]) =>
-    JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "initialize", response: { commands, models: [] } } });
+describe("parseClaudeInitialize", () => {
+  const response = (commands: unknown[], models: unknown[] = []) =>
+    JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "initialize", response: { commands, models } } });
 
   it("keeps the commands that work in Dispatch, with their descriptions and argument hints", () => {
     const lines = [
@@ -31,13 +31,24 @@ describe("parseClaudeCommands", () => {
       ]),
     ];
 
-    expect(parseClaudeCommands(lines)).toEqual([
+    expect(parseClaudeInitialize(lines).skills).toEqual([
       { name: "roblox-ui", description: "Duplicate", hint: "" },
       { name: "simplify", description: "Clean up the change", hint: "[<target>]" },
     ]);
   });
 
+  it("reports the model Claude's Default resolves to", () => {
+    const models = [
+      { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)" },
+      { value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable 5.2" },
+    ];
+
+    expect(parseClaudeInitialize([response([], models)]).defaultModel).toBe("claude-opus-5-5");
+    expect(parseClaudeInitialize([response([])]).defaultModel).toBeNull();
+    expect(parseClaudeInitialize([response([], [{ unexpected: true }])])).toEqual({ skills: [], defaultModel: null });
+  });
+
   it("fails when Claude sends no command list", () => {
-    expect(() => parseClaudeCommands(["{}"])).toThrow("Claude did not list its commands");
+    expect(() => parseClaudeInitialize(["{}"])).toThrow("Claude did not list its commands");
   });
 });

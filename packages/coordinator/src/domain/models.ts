@@ -20,14 +20,19 @@ export interface AgentModels {
   readonly labels: Readonly<Record<string, string>>;
 }
 
-export function learnModels(options: readonly ModelOption[], newestFirst: readonly ModelRun[], labelOf: (id: string) => string): AgentModels {
+export function learnModels(
+  options: readonly ModelOption[],
+  newestFirst: readonly ModelRun[],
+  labelOf: (id: string) => string,
+  reportedDefault: string | null,
+): AgentModels {
   const runs = newestFirst.filter((run) => run.ranModel !== null);
   const labelFor = (id: string): string => options.find((option) => option.id === id)?.label ?? labelOf(id);
   const ranAs = (model: string | null) => runs.find((run) => run.model === model)?.ranModel ?? null;
   const defaultEffortFor = (model: string | null) =>
     runs.find((run) => run.model === model && run.effort === null && run.ranEffort !== null)?.ranEffort ?? null;
 
-  const defaultRan = ranAs(null);
+  const resolvedDefault = reportedDefault ?? ranAs(null);
   const defaultEfforts = Object.fromEntries(
     options.flatMap((option) => {
       const effort = defaultEffortFor(option.id);
@@ -36,6 +41,7 @@ export function learnModels(options: readonly ModelOption[], newestFirst: readon
   );
   const labels = Object.fromEntries([
     ...runs.map((run) => [run.ranModel ?? "", labelFor(run.ranModel ?? "")]),
+    ...(resolvedDefault ? [[resolvedDefault, labelFor(resolvedDefault)]] : []),
     ...options.map((option) => [option.id, option.label]),
   ]);
 
@@ -44,7 +50,7 @@ export function learnModels(options: readonly ModelOption[], newestFirst: readon
       const ran = ranAs(option.id);
       return ran && ran !== option.id ? { ...option, label: labelFor(ran) } : option;
     }),
-    defaultModel: defaultRan ? { model: defaultRan, label: labelFor(defaultRan), effort: defaultEffortFor(null) } : null,
+    defaultModel: resolvedDefault ? { model: resolvedDefault, label: labelFor(resolvedDefault), effort: defaultEffortFor(null) } : null,
     defaultEfforts,
     labels,
   };

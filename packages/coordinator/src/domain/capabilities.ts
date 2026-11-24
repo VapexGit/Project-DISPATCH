@@ -20,6 +20,7 @@ export interface AgentCapabilities {
   readonly latestVersion: string | null;
   readonly mcpServers: readonly McpServerInfo[];
   readonly skills: readonly AgentSkill[];
+  readonly defaultModel: string | null;
 }
 
 export interface AgentCapabilityReport extends AgentCapabilities {

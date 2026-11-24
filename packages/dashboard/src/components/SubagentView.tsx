@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { type AgentLimits, type ModelChoice, type Task, type TaskEvent, api } from "../api";
 import type { Attachment } from "../attachments";
 import { useStickToBottom, useTaskEvents } from "../hooks";
+import { useSessionModels } from "../session-models";
 import {
   type SubagentRun,
   continueSubagentPrompt,
@@ -22,7 +23,7 @@ interface SubagentViewProps {
   readonly agentRef: string;
   readonly earlier: readonly SubagentRun[];
   readonly live: readonly TaskEvent[];
-  readonly latestTurnId: string;
+  readonly latestTurn: Task;
   readonly agents: readonly string[];
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
@@ -97,7 +98,8 @@ function EarlierRun({ run, task, live, label }: EarlierRunProps) {
 }
 
 export function SubagentView(props: SubagentViewProps) {
-  const { task, agentRef, earlier, live, latestTurnId, agents, transcriber, models, limits, onOpenTask, onSent } = props;
+  const { task, agentRef, earlier, live, latestTurn, agents, transcriber, models, limits, onOpenTask, onSent } = props;
+  const replyModels = useSessionModels(models, task.agent, latestTurn);
   const events = useTaskEvents(task.id, live);
   const launch = events.find((event) => event.kind === "agent" && event.ref === agentRef);
   const status = subagentStatus(events, agentRef, task.status);
@@ -109,7 +111,7 @@ export function SubagentView(props: SubagentViewProps) {
 
   const send = async (_agent: string, message: string, choice: ModelChoice, images: readonly Attachment[]): Promise<void> => {
     if (!handle) return;
-    await api.followUp(latestTurnId, continueSubagentPrompt(handle, launch?.text ?? "subagent", message), choice, images);
+    await api.followUp(latestTurn.id, continueSubagentPrompt(handle, launch?.text ?? "subagent", message), choice, images);
     setSent(true);
     onSent();
   };
@@ -164,7 +166,7 @@ export function SubagentView(props: SubagentViewProps) {
           fixedAgent
           placeholder={`Message this subagent. ${task.agent} passes it on, and it continues with its own context.`}
           transcriber={transcriber}
-          models={models}
+          models={replyModels}
           limits={limits}
           onSubmit={send}
         />

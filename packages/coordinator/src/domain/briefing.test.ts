@@ -8,6 +8,7 @@ function snapshot(codexSkills: string[]): CapabilitySnapshot {
     latestVersion: null,
     mcpServers: [],
     skills: names.map((name) => ({ name, description: "", hint: "" })),
+    defaultModel: null,
     error: null,
   });
   return { scannedAt: null, scanning: false, agents: { claude: report([]), codex: report(codexSkills) } };

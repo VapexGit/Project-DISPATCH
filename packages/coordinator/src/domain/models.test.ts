@@ -18,7 +18,7 @@ describe("learnModels", () => {
       { model: null, effort: null, ranModel: "claude-opus-5", ranEffort: "xhigh" },
     ];
 
-    expect(learnModels(options, runs, labelOf)).toEqual({
+    expect(learnModels(options, runs, labelOf, null)).toEqual({
       options: [
         { id: "opus", label: "opus 5.5", efforts: ["low", "high", "xhigh"] },
         { id: "sonnet", label: "Sonnet", efforts: ["low", "high"] },
@@ -30,12 +30,23 @@ describe("learnModels", () => {
   });
 
   it("knows nothing about defaults before any run", () => {
-    expect(learnModels(options, [], labelOf)).toMatchObject({ options, defaultModel: null, defaultEfforts: {} });
+    expect(learnModels(options, [], labelOf, null)).toMatchObject({ options, defaultModel: null, defaultEfforts: {} });
+  });
+
+  it("takes the default the CLI reports over the newest run that left the model to Default", () => {
+    const runs: ModelRun[] = [
+      { model: "opus", effort: "high", ranModel: "claude-opus-5-5", ranEffort: "high" },
+      { model: null, effort: null, ranModel: "claude-opus-5", ranEffort: "xhigh" },
+    ];
+
+    expect(learnModels(options, [], labelOf, "claude-opus-5-5").defaultModel).toEqual({ model: "claude-opus-5-5", label: "opus 5.5", effort: null });
+    expect(learnModels(options, runs, labelOf, "claude-opus-5-5").defaultModel?.model).toBe("claude-opus-5-5");
+    expect(learnModels(options, [], labelOf, "claude-opus-5-5").labels).toMatchObject({ "claude-opus-5-5": "opus 5.5" });
   });
 
   it("uses an option's own label when a run reports that id", () => {
     const codex: ModelOption[] = [{ id: "gpt-6.1-sol", label: "GPT-6.1-Sol", efforts: ["low", "high"] }];
     const runs: ModelRun[] = [{ model: null, effort: null, ranModel: "gpt-6.1-sol", ranEffort: "high" }];
-    expect(learnModels(codex, runs, (id) => id).defaultModel).toEqual({ model: "gpt-6.1-sol", label: "GPT-6.1-Sol", effort: "high" });
+    expect(learnModels(codex, runs, (id) => id, null).defaultModel).toEqual({ model: "gpt-6.1-sol", label: "GPT-6.1-Sol", effort: "high" });
   });
 });

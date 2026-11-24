@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Task, TaskEvent } from "../api";
-import type { Conversation } from "../conversations";
+import { type Conversation, delegatedFrom } from "../conversations";
 import { eventLabel, firstLine, isOutput, sessionName, shortTiming } from "../format";
 import { activityLabel, useLive } from "../live";
 import { runningSubagents } from "../subagents";
@@ -13,7 +13,6 @@ const statusOrder: Readonly<Record<Task["status"], number>> = { running: 0, queu
 interface AgentsViewProps {
   readonly agents: readonly string[];
   readonly conversations: readonly Conversation[];
-  readonly tasks: readonly Task[];
   readonly eventsByTask: ReadonlyMap<string, readonly TaskEvent[]>;
   readonly activeId: string | null;
   readonly activeSubagentRef: string | null;
@@ -35,7 +34,7 @@ function CurrentAction({ taskId, action }: { readonly taskId: string; readonly a
 }
 
 export function AgentsView(props: AgentsViewProps) {
-  const { agents, conversations, tasks, eventsByTask, activeId, activeSubagentRef, waitingTasks, now, onOpenTask, onOpenSubagent, onNewTask } =
+  const { agents, conversations, eventsByTask, activeId, activeSubagentRef, waitingTasks, now, onOpenTask, onOpenSubagent, onNewTask } =
     props;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
@@ -88,8 +87,7 @@ export function AgentsView(props: AgentsViewProps) {
                     runningSubagents(eventsByTask.get(turn.id) ?? [], turn.status).map((subagent) => ({ ...subagent, taskId: turn.id })),
                   );
                   const action = current.status === "running" ? currentAction(eventsByTask.get(current.id) ?? []) : undefined;
-                  const turnIds = new Set(turns.map((turn) => turn.id));
-                  const delegated = tasks.filter((task) => task.parentId !== null && turnIds.has(task.parentId));
+                  const delegated = delegatedFrom(conversations, turns);
                   const waiting = turns.some((turn) => waitingTasks.has(turn.id));
                   return (
                     <div key={conversation.id} className={styles.session}>
@@ -127,10 +125,10 @@ export function AgentsView(props: AgentsViewProps) {
                         </button>
                       ))}
                       {delegated.map((child) => (
-                        <button key={child.id} type="button" className={styles.child} data-agent={child.agent} onClick={() => onOpenTask(child.id)}>
-                          <StatusIcon status={child.status} />
+                        <button key={child.id} type="button" className={styles.child} data-agent={child.agent} onClick={() => onOpenTask(child.root.id)}>
+                          <StatusIcon status={child.current.status} />
                           <span className={styles.childKind}>→ {child.agent}</span>
-                          <span className={styles.childText}>{sessionName(child, 60)}</span>
+                          <span className={styles.childText}>{sessionName(child.root, 60)}</span>
                         </button>
                       ))}
                     </div>

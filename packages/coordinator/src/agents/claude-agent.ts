@@ -7,7 +7,7 @@ import { AgentRunError } from "../domain/errors.js";
 import type { LimitReset, LimitResetUse } from "../domain/limit-resets.js";
 import type { AgentAdapter, AgentRunRequest, ClaudeAccountSource, ImageStore, StoredImage } from "../domain/ports.js";
 import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } from "./capability-scan.js";
-import { claudeCommands } from "./claude-commands.js";
+import { claudeInitialize } from "./claude-commands.js";
 import { claimClaudeLimitReset, fetchClaudeLimitResets } from "./claude-limit-resets.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
@@ -65,13 +65,13 @@ export class ClaudeAgent implements AgentAdapter {
   ) {}
 
   async describe(signal: AbortSignal): Promise<AgentCapabilities> {
-    const [version, latestVersion, lines, skills] = await Promise.all([
+    const [version, latestVersion, lines, session] = await Promise.all([
       versionOf(this.command, signal),
       latestVersionOf(npmPackage, signal),
       collectLines(this.command, ["mcp", "list"], signal, this.account.env()),
-      claudeCommands(this.command, this.account.env(), signal).catch(() => skillsIn(".claude", "skills")),
+      claudeInitialize(this.command, this.account.env(), signal).catch(async () => ({ skills: await skillsIn(".claude", "skills"), defaultModel: null })),
     ]);
-    return { version, latestVersion, mcpServers: parseClaudeMcpList(lines), skills };
+    return { version, latestVersion, mcpServers: parseClaudeMcpList(lines), ...session };
   }
 
   async models(): Promise<readonly ModelOption[]> {

@@ -12,9 +12,15 @@ const initializeResponseSchema = z.object({
     subtype: z.literal("success"),
     response: z.object({
       commands: z.array(z.object({ name: z.string(), description: z.string().default(""), argumentHint: z.string().default("") })),
+      models: z.array(z.object({ value: z.string(), resolvedModel: z.string().optional() })).catch([]),
     }),
   }),
 });
+
+export interface ClaudeInitialize {
+  readonly skills: AgentSkill[];
+  readonly defaultModel: string | null;
+}
 
 const terminalOnlyCommands = new Set([
   "advisor",
@@ -59,18 +65,22 @@ function runsInDispatch(name: string): boolean {
   return !name.startsWith("_") && !terminalOnlyCommands.has(name);
 }
 
-export function parseClaudeCommands(lines: readonly string[]): AgentSkill[] {
+export function parseClaudeInitialize(lines: readonly string[]): ClaudeInitialize {
   for (const line of lines) {
     const parsed = initializeResponseSchema.safeParse(parseJsonLine(line));
     if (!parsed.success) continue;
-    const commands = parsed.data.response.response.commands.filter((command) => runsInDispatch(command.name));
-    const unique = new Map(commands.map((command) => [command.name, { name: command.name, description: command.description, hint: command.argumentHint }]));
-    return [...unique.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const { commands, models } = parsed.data.response.response;
+    const usable = commands.filter((command) => runsInDispatch(command.name));
+    const unique = new Map(usable.map((command) => [command.name, { name: command.name, description: command.description, hint: command.argumentHint }]));
+    return {
+      skills: [...unique.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      defaultModel: models.find((model) => model.value === "default")?.resolvedModel ?? null,
+    };
   }
   throw new AgentRunError("Claude did not list its commands");
 }
 
-export async function claudeCommands(command: string, env: Readonly<Record<string, string>>, signal: AbortSignal): Promise<AgentSkill[]> {
+export async function claudeInitialize(command: string, env: Readonly<Record<string, string>>, signal: AbortSignal): Promise<ClaudeInitialize> {
   const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"];
-  return parseClaudeCommands(await collectLines(command, args, signal, env, initializeLine));
+  return parseClaudeInitialize(await collectLines(command, args, signal, env, initializeLine));
 }
