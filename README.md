@@ -61,18 +61,6 @@ npm run typecheck
 npm test
 ```
 
-Each system has its own doc:
-
-| Doc | Covers |
-|---|---|
-| [docs/architecture.md](docs/architecture.md) | How the coordinator, the agents and the shared tools fit together |
-| [docs/coordinator.md](docs/coordinator.md) | The coordinator: config, API, projects, the workflow briefing, full access |
-| [docs/dashboard.md](docs/dashboard.md) | The dashboard UI |
-| [docs/desktop.md](docs/desktop.md) | The Electron app and the installer |
-| [docs/platform.md](docs/platform.md) | Verified facts about the CLIs, subscriptions and MCP servers |
-| [docs/roadmap.md](docs/roadmap.md) | Build phases and their status |
-| [docs/ci.md](docs/ci.md) | The checks that run on every push |
-
 The code rules every contributor follows, human or agent, are in [CLAUDE.md](CLAUDE.md). [AGENTS.md](AGENTS.md) is the same file, for Codex.
 
 ## License

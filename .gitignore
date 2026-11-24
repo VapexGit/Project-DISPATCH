@@ -6,3 +6,4 @@ data/
 *.tsbuildinfo
 .env
 .claude/settings.local.json
+docs/
