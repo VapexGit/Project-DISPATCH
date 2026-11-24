@@ -45,6 +45,8 @@ npm run dist
 
 The installer is written to `packages/desktop/release/Dispatch-Setup-<version>.exe`. It isn't code-signed, so Windows SmartScreen warns the first time: choose More info → Run anyway.
 
+To run Dispatch without installing it, open `packages/desktop/release/win-unpacked/Dispatch.exe`. `npm run dist` writes it next to the installer.
+
 ## Run from source
 
 ```
