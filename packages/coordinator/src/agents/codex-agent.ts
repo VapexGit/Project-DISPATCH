@@ -102,6 +102,8 @@ export class CodexAgent implements AgentAdapter {
     return installLatest(npmPackage, signal);
   }
 
+  async projectMoved(): Promise<void> {}
+
   run(request: AgentRunRequest): Promise<string> {
     if (request.resumeSessionId && isCompactPrompt(request.prompt)) return this.compact(request, request.resumeSessionId);
     return this.runTurns(request);
@@ -156,11 +158,12 @@ export class CodexAgent implements AgentAdapter {
     };
     const parser = new CodexStreamParser(request.cwd, request.onEvent, request.onLive);
     const session = new CodexSession(
-      { resumeThreadId: request.resumeSessionId, cwd: request.cwd, model: request.model, effort: request.effort },
+      { resumeThreadId: request.resumeSessionId, cwd: request.cwd, model: request.model, effort: request.effort, fullAccess: request.fullAccess },
       codexInput(request.prompt, request.images),
       (message) => input?.write(`${JSON.stringify(message)}\n`),
       endInput,
       followRollout,
+      request.approve,
     );
     let delivered = Promise.resolve();
     const deliverAfterRollout = (line: string): void => {

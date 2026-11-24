@@ -89,6 +89,9 @@ export function LimitResets({ agent }: { readonly agent: string }) {
     <section className={details.section}>
       <h3>
         Limit resets
+        <span className={styles.experimental} title="Experimental: this uses parts of the Claude and Codex services that aren't public, so it can change or stop working without notice.">
+          Experimental
+        </span>
         <button type="button" className={details.link} disabled={using !== null} onClick={() => setRevision((current) => current + 1)}>
           Reload
         </button>

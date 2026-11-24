@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { claudeMcpConfig, claudeStopTaskLine, claudeUserLine, parseClaudeUsage } from "./claude-agent.js";
+import { claudeAccessFlags, claudeMcpConfig, claudeStopTaskLine, claudeUserLine, parseClaudeUsage } from "./claude-agent.js";
 
 describe("claudeMcpConfig", () => {
   it("lets the coordinator's tools outlast the tool limit, so ask_user can wait for an answer", () => {
     expect(JSON.parse(claudeMcpConfig("http://127.0.0.1:4100/mcp/claude?task=1"))).toEqual({
       mcpServers: { coordinator: { type: "http", url: "http://127.0.0.1:4100/mcp/claude?task=1", timeout: 86_400_000 } },
     });
+  });
+});
+
+describe("claudeAccessFlags", () => {
+  it("skips permission checks with full access, and otherwise accepts edits and asks Dispatch about the rest", () => {
+    expect(claudeAccessFlags(true)).toEqual(["--dangerously-skip-permissions"]);
+    expect(claudeAccessFlags(false)).toEqual(["--permission-mode", "acceptEdits", "--permission-prompt-tool", "mcp__coordinator__permission_prompt"]);
   });
 });
 

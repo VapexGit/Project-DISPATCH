@@ -27,6 +27,7 @@ export interface CliLook {
   readonly elbow: string;
   readonly caret: string;
   readonly mode: string;
+  readonly askingMode: string;
   readonly hearsMidTurn: boolean;
   readonly skillSigil: string;
   banner(info: BannerInfo): readonly string[];
@@ -94,6 +95,7 @@ const claudeLook: CliLook = {
   elbow: "⎿",
   caret: ">",
   mode: "⏵⏵ bypass permissions on",
+  askingMode: "⏵⏵ accept edits on",
   hearsMidTurn: true,
   skillSigil: "/",
   banner: ({ version, modelLabel, effort, cwd }) =>
@@ -128,6 +130,7 @@ const codexLook: CliLook = {
   elbow: "└",
   caret: "›",
   mode: "full access · no sandbox",
+  askingMode: "asks before commands",
   hearsMidTurn: true,
   skillSigil: "$",
   banner: ({ version, model, effort, cwd }) => [
@@ -156,7 +159,8 @@ function genericLook(agent: string): CliLook {
   return {
     ...claudeLook,
     id: agent,
-    mode: "",
+    mode: "full access on",
+    askingMode: "asks before commands",
     hearsMidTurn: false,
     banner: ({ version, modelLabel, effort, cwd }) =>
       present([`${agent}${version ? ` v${version}` : ""}`, present([modelLabel, effort]).join(" · "), cwd]),

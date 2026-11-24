@@ -1,3 +1,4 @@
+import type { AccessState, Approval, ApprovalSubject } from "./access.js";
 import type { Caller } from "./caller.js";
 import type { AgentCapabilities, ModelOption } from "./capabilities.js";
 import type { AgentEvent, NewTaskEvent, TaskEvent } from "./event.js";
@@ -17,12 +18,17 @@ export interface TaskFilter {
 export interface ProjectRepository {
   save(project: Project): void;
   find(path: string): Project | undefined;
+  withFolderId(folderId: string): Project[];
   recent(limit: number): Project[];
   remove(path: string): void;
 }
 
 export interface ProjectContext {
   currentPath(): string | null;
+}
+
+export interface ProjectMoveListener {
+  projectMoved(from: string, to: string): void | Promise<void>;
 }
 
 export interface BriefingSource {
@@ -81,6 +87,7 @@ export interface ClaudeOAuth {
 export interface ClaudeAccountSource {
   env(): Readonly<Record<string, string>>;
   settingsPath(): string;
+  projectsDir(): string;
   oauth(signal: AbortSignal): Promise<ClaudeOAuth>;
 }
 
@@ -101,6 +108,8 @@ export interface AgentRunRequest {
   readonly coordinatorUrl: string;
   readonly signal: AbortSignal;
   readonly resumeSessionId: string | null;
+  readonly fullAccess: boolean;
+  readonly approve: (subject: ApprovalSubject) => Promise<Approval>;
   readonly model: string | null;
   readonly effort: string | null;
   readonly inbox: Inbox;
@@ -127,6 +136,7 @@ export interface AgentAdapter {
   limitResets(signal: AbortSignal): Promise<readonly LimitReset[]>;
   useLimitReset(id: string, signal: AbortSignal): Promise<LimitResetUse>;
   update(signal: AbortSignal): Promise<void>;
+  projectMoved(from: string, to: string): Promise<void>;
 }
 
 export interface StoredImage {
@@ -137,6 +147,16 @@ export interface StoredImage {
 export interface NotesStore {
   read(): string;
   write(text: string): void;
+}
+
+export interface AccessStore {
+  read(): AccessState;
+  write(state: AccessState): void;
+}
+
+export interface Approvals {
+  fullAccess(): boolean;
+  decide(caller: Caller, subject: ApprovalSubject, signal: AbortSignal): Promise<Approval>;
 }
 
 export interface ImageStore {

@@ -67,6 +67,7 @@ export class SqliteTaskRepository implements TaskRepository {
   private readonly continuationStatement: StatementSync;
   private readonly failRunningStatement: StatementSync;
   private readonly renameStatement: StatementSync;
+  private readonly moveProjectStatement: StatementSync;
 
   constructor(database: DatabaseSync) {
     this.insertStatement = database.prepare(`
@@ -94,6 +95,7 @@ export class SqliteTaskRepository implements TaskRepository {
       UPDATE tasks SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running'
     `);
     this.renameStatement = database.prepare("UPDATE tasks SET title = ? WHERE id = ?");
+    this.moveProjectStatement = database.prepare("UPDATE tasks SET project_dir = ? WHERE project_dir = ?");
   }
 
   insert(task: Task): void {
@@ -141,5 +143,9 @@ export class SqliteTaskRepository implements TaskRepository {
 
   rename(id: string, title: string): void {
     this.renameStatement.run(title, id);
+  }
+
+  projectMoved(from: string, to: string): void {
+    this.moveProjectStatement.run(to, from);
   }
 }

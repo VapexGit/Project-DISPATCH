@@ -21,6 +21,7 @@ This is Dispatch, a local desktop workspace where Claude Code and OpenAI Codex w
 | [docs/dashboard.md](docs/dashboard.md) | The dashboard UI: layout, views, themes, settings, shortcuts |
 | [docs/desktop.md](docs/desktop.md) | The Electron app: how it starts and stops the coordinator |
 | [docs/agent-docs-sync.md](docs/agent-docs-sync.md) | How `CLAUDE.md` and `AGENTS.md` stay identical |
+| [docs/ci.md](docs/ci.md) | The GitHub Actions check that runs on every push |
 
 ## Working alongside the other agent
 

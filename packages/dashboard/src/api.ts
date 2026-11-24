@@ -97,7 +97,12 @@ const statusSchema = z.object({
   limits: z.record(z.string(), agentLimitsSchema),
   claudeAccount: claudeAccountsSchema,
   waitingFor: z.array(z.string()).default([]),
+  fullAccess: z.boolean(),
 });
+
+const accessSchema = z.object({ fullAccess: z.boolean(), alwaysAllowed: z.array(z.string()) });
+
+export type Access = z.infer<typeof accessSchema>;
 
 const agentSkillSchema = z.object({ name: z.string(), description: z.string(), hint: z.string() });
 
@@ -249,6 +254,9 @@ export const api = {
   refreshCapabilities: () => post("/api/capabilities/refresh", capabilitySnapshotSchema),
   updateAgent: (agent: string) => post("/api/agents/update", capabilitySnapshotSchema, { agent }),
   briefing: () => request("/api/briefing", z.object({ text: z.string() })),
+  access: () => request("/api/access", accessSchema),
+  setFullAccess: (fullAccess: boolean) => send("PUT", "/api/access", accessSchema, { fullAccess }),
+  forgetApproval: (entry: string) => post("/api/access/forget", accessSchema, { entry }),
   notes: () => request("/api/notes", z.object({ text: z.string() })),
   saveNotes: (text: string) => send("PUT", "/api/notes", z.object({ text: z.string() }), { text }),
   useClaudeAccount: (account: ClaudeAccountId) => post("/api/claude-account/use", claudeAccountsSchema, { account }),

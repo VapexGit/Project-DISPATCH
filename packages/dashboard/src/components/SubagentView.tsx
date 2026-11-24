@@ -13,7 +13,7 @@ import {
 } from "../subagents";
 import type { Transcriber } from "../transcriber";
 import type { ModelSettings } from "./ModelPicker";
-import { PromptBar } from "./PromptBar";
+import { type AccessSwitch, PromptBar } from "./PromptBar";
 import { StatusIcon } from "./StatusIcon";
 import { Transcript } from "./Transcript";
 import styles from "./EditorViews.module.css";
@@ -27,6 +27,7 @@ interface SubagentViewProps {
   readonly agents: readonly string[];
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
+  readonly access: AccessSwitch;
   readonly limits: Readonly<Record<string, AgentLimits>>;
   readonly onOpenTask: (taskId: string) => void;
   readonly onSent: () => void;
@@ -98,7 +99,7 @@ function EarlierRun({ run, task, live, label }: EarlierRunProps) {
 }
 
 export function SubagentView(props: SubagentViewProps) {
-  const { task, agentRef, earlier, live, latestTurn, agents, transcriber, models, limits, onOpenTask, onSent } = props;
+  const { task, agentRef, earlier, live, latestTurn, agents, transcriber, models, access, limits, onOpenTask, onSent } = props;
   const replyModels = useSessionModels(models, task.agent, latestTurn);
   const events = useTaskEvents(task.id, live);
   const launch = events.find((event) => event.kind === "agent" && event.ref === agentRef);
@@ -167,6 +168,7 @@ export function SubagentView(props: SubagentViewProps) {
           placeholder={`Message this subagent. ${task.agent} passes it on, and it continues with its own context.`}
           transcriber={transcriber}
           models={replyModels}
+          access={access}
           limits={limits}
           onSubmit={send}
         />

@@ -1,14 +1,16 @@
 import { join } from "node:path";
+import { type AccessState, defaultAccess } from "../domain/access.js";
 import { AgentRegistry } from "../domain/agent-registry.js";
 import { buildBriefing } from "../domain/briefing.js";
 import type { AgentCapabilities, ModelOption } from "../domain/capabilities.js";
 import type { DesktopControl } from "../domain/desktop.js";
 import type { LimitReset, LimitResetUse } from "../domain/limit-resets.js";
-import type { AgentAdapter, AgentRunRequest, Logger, NotesStore, SessionTitler } from "../domain/ports.js";
+import type { AccessStore, AgentAdapter, AgentRunRequest, Logger, NotesStore, SessionTitler } from "../domain/ports.js";
 import { createImageHandler } from "../http/images.js";
 import { createHttpServer } from "../http/server.js";
 import { createStaticHandler } from "../http/static.js";
 import { createMcpHandler } from "../mcp/handler.js";
+import { ApprovalService } from "../services/approval-service.js";
 import { ClaudeAccounts } from "../services/claude-accounts.js";
 import { CapabilityService } from "../services/capability-service.js";
 import { EventFeed } from "../services/event-feed.js";
@@ -28,6 +30,7 @@ import { SqliteTaskRepository } from "../store/sqlite-task-repository.js";
 
 export class FakeAgent implements AgentAdapter {
   readonly requests: AgentRunRequest[] = [];
+  readonly projectMoves: [string, string][] = [];
   updates = 0;
   resets: readonly LimitReset[] = [];
 
@@ -78,6 +81,10 @@ export class FakeAgent implements AgentAdapter {
   async update(): Promise<void> {
     this.updates += 1;
   }
+
+  async projectMoved(from: string, to: string): Promise<void> {
+    this.projectMoves.push([from, to]);
+  }
 }
 
 export function untilAborted(request: AgentRunRequest): Promise<string> {
@@ -96,6 +103,18 @@ export class MemoryNotesStore implements NotesStore {
   }
 }
 
+export class MemoryAccessStore implements AccessStore {
+  constructor(private state: AccessState = defaultAccess) {}
+
+  read(): AccessState {
+    return this.state;
+  }
+
+  write(state: AccessState): void {
+    this.state = state;
+  }
+}
+
 export const silentLogger: Logger = { info: () => {}, error: () => {} };
 
 export const testProjectDir = process.cwd();
@@ -108,18 +127,20 @@ export async function createCoordinator(
 ) {
   const database = openDatabase(options.databasePath ?? inMemoryDatabase);
   const agents = new AgentRegistry(agentList);
-  const projects = new ProjectService(new SqliteProjectRepository(database));
+  const taskRepository = new SqliteTaskRepository(database);
+  const projects = new ProjectService(new SqliteProjectRepository(database), [taskRepository, ...agents.all()], silentLogger);
   const capabilities = new CapabilityService(agents, silentLogger);
   const notes = new MemoryNotesStore();
   const briefing = (projectDir: string | null): string =>
     buildBriefing({ projectDir, agents: agents.ids(), capabilities: capabilities.current(), notes: notes.read() });
   const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
   const questions = new QuestionService(taskEvents);
+  const approvals = new ApprovalService(new MemoryAccessStore(), questions);
   const live = new LiveFeed();
   const limits = new LimitTracker();
   const lockRepository = new SqliteLockRepository(database);
   const tasks = new TaskService(
-    new SqliteTaskRepository(database),
+    taskRepository,
     taskEvents,
     agents,
     projects,
@@ -133,19 +154,20 @@ export async function createCoordinator(
       live,
       limits,
       titler: options.titler ?? untitled,
+      approvals,
     },
     silentLogger,
   );
   const locks = new LockService(lockRepository, tasks);
   const projectDir = options.projectDir === undefined ? testProjectDir : options.projectDir;
   if (projectDir) await projects.open(projectDir);
-  return { database, agents, tasks, locks, questions, feed: taskEvents, live, limits, projects, capabilities, notes, briefing };
+  return { database, agents, tasks, locks, questions, approvals, feed: taskEvents, live, limits, projects, capabilities, notes, briefing };
 }
 
 export type Coordinator = Awaited<ReturnType<typeof createCoordinator>>;
 
 export function createTestServer(coordinator: Coordinator, dashboardDir: string, imagesDir = dashboardDir, desktop: DesktopControl | null = null) {
-  const { agents, tasks, locks, questions, feed, live, limits, projects, capabilities, notes, briefing } = coordinator;
+  const { agents, tasks, locks, questions, approvals, feed, live, limits, projects, capabilities, notes, briefing } = coordinator;
   const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
   const claudeAccounts = new ClaudeAccounts(
     {
@@ -158,10 +180,10 @@ export function createTestServer(coordinator: Coordinator, dashboardDir: string,
     async (env) => `usage for ${env["CLAUDE_CONFIG_DIR"] ?? "main"}`,
   );
   return createHttpServer({
-    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), attachments: new FileAttachmentStore(join(imagesDir, "attachments")), notes, briefing, limits, claudeAccounts },
+    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), attachments: new FileAttachmentStore(join(imagesDir, "attachments")), notes, briefing, limits, claudeAccounts, approvals },
     live,
     localHosts: new Set(["127.0.0.1", "localhost"]),
-    handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),
+    handleMcp: createMcpHandler({ agents, tasks, locks, questions, approvals, briefingFor, desktop }, briefingFor),
     serveStatic: createStaticHandler(dashboardDir),
     serveImage: createImageHandler([imagesDir]),
     logger: silentLogger,

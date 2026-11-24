@@ -14,6 +14,16 @@ import { ModelPicker, type ModelSettings } from "./ModelPicker";
 import { UsageDrawer } from "./UsageDrawer";
 import styles from "./PromptBar.module.css";
 
+export interface AccessSwitch {
+  readonly full: boolean;
+  readonly onToggle: () => void;
+}
+
+const fullAccessHint =
+  "Full access is on: agents run commands, edit any file and use the mouse and keyboard without asking. Click to have them ask you first. Turns that start after you switch follow the change.";
+const askingHint =
+  "Full access is off: agents read and edit the project's files, and ask you before they run a command or another tool. Click to turn full access back on.";
+
 interface PromptBarProps {
   readonly agents: readonly string[];
   readonly defaultAgent: string;
@@ -23,6 +33,7 @@ interface PromptBarProps {
   readonly focusToken?: number;
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
+  readonly access: AccessSwitch;
   readonly limits: Readonly<Record<string, AgentLimits>>;
   readonly contextNotice?: string | null;
   readonly skills?: Readonly<Record<string, readonly AgentSkill[]>>;
@@ -49,7 +60,7 @@ function dictationHint(state: DictationState): string | null {
 }
 
 export function PromptBar(props: PromptBarProps) {
-  const { agents, defaultAgent, draftKey, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, limits, contextNotice } = props;
+  const { agents, defaultAgent, draftKey, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, access, limits, contextNotice } = props;
   const { skills = noSkills, refill = null, editor = null, onNewChat, onStop, onSubmit } = props;
   const [agent, setAgent] = useState(defaultAgent);
   const choice = models.choices[agent] ?? defaultModelChoice;
@@ -443,7 +454,18 @@ export function PromptBar(props: PromptBarProps) {
           choice={choice}
           onChange={(next) => models.onChange(agent, next)}
         />
-        {look.mode && <span className={styles.mode}>{look.mode}</span>}
+        <button
+          type="button"
+          className={styles.mode}
+          data-full={access.full}
+          aria-pressed={access.full}
+          aria-label="Full access"
+          title={access.full ? fullAccessHint : askingHint}
+          onClick={access.onToggle}
+        >
+          <span className={styles.switch} aria-hidden="true" />
+          {access.full ? look.mode : look.askingMode}
+        </button>
         <span className={styles.grow} />
         {contextNotice && <span className={styles.limit}>{contextNotice}</span>}
         {weekly && <span className={styles.limit} data-tone="warning">{weekly}</span>}

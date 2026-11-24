@@ -2,12 +2,17 @@ import { existsSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { InvalidRequestError, NotFoundError } from "../domain/errors.js";
-import type { Clock, ProjectContext, ProjectRepository } from "../domain/ports.js";
+import type { Clock, Logger, ProjectContext, ProjectMoveListener, ProjectRepository } from "../domain/ports.js";
 import { type Project, isValidFolderName } from "../domain/project.js";
+import { folderIdFrom, folderIdOf, renamedFolder } from "./folder-id.js";
 import { ProjectFiles } from "./project-files.js";
 
 function isAlreadyExists(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "EEXIST";
+}
+
+function later(first: string, second: string | undefined): string {
+  return second !== undefined && second > first ? second : first;
 }
 
 export class ProjectService implements ProjectContext {
@@ -15,6 +20,8 @@ export class ProjectService implements ProjectContext {
 
   constructor(
     private readonly projects: ProjectRepository,
+    private readonly moveListeners: readonly ProjectMoveListener[],
+    private readonly logger: Logger,
     private readonly now: Clock = () => new Date(),
   ) {}
 
@@ -35,12 +42,14 @@ export class ProjectService implements ProjectContext {
 
   async open(path: string): Promise<Project> {
     const full = resolve(path);
-    const info = await stat(full).catch(() => {
+    const info = await stat(full, { bigint: true }).catch(() => {
       throw new NotFoundError(`${full} does not exist`);
     });
     if (!info.isDirectory()) throw new InvalidRequestError(`${full} is not a folder`);
 
-    const project: Project = { path: full, name: basename(full) || full, lastOpenedAt: this.now().toISOString() };
+    const folderId = folderIdFrom(info);
+    if (folderId) await this.adoptMovedProjects(full, folderId);
+    const project: Project = { path: full, name: basename(full) || full, folderId, lastOpenedAt: this.now().toISOString() };
     this.projects.save(project);
     this.current = full;
     return project;
@@ -61,7 +70,8 @@ export class ProjectService implements ProjectContext {
     if (this.current === path) this.current = null;
   }
 
-  recent(limit: number): Project[] {
+  async recent(limit: number): Promise<Project[]> {
+    await Promise.all(this.projects.recent(limit).map((project) => this.follow(project)));
     return this.projects.recent(limit).filter((project) => existsSync(project.path));
   }
 
@@ -72,5 +82,40 @@ export class ProjectService implements ProjectContext {
   files(path: string | null): ProjectFiles {
     if (!path) throw new InvalidRequestError("Open a project first");
     return new ProjectFiles(path);
+  }
+
+  private async follow(project: Project): Promise<void> {
+    if (existsSync(project.path)) return this.recordFolderId(project.path);
+    if (project.folderId === null) return;
+    const renamed = await renamedFolder(project.path, project.folderId);
+    if (renamed) await this.move(project.path, renamed);
+  }
+
+  private async recordFolderId(path: string): Promise<void> {
+    const folderId = await folderIdOf(path);
+    const stored = this.projects.find(path);
+    if (stored && stored.folderId !== folderId) this.projects.save({ ...stored, folderId });
+  }
+
+  private async adoptMovedProjects(path: string, folderId: string): Promise<void> {
+    const moved = this.projects.withFolderId(folderId).filter((project) => project.path !== path && !existsSync(project.path));
+    for (const project of moved) await this.move(project.path, path);
+  }
+
+  private async move(from: string, to: string): Promise<void> {
+    const moved = this.projects.find(from);
+    if (!moved) return;
+    const existing = this.projects.find(to);
+    this.projects.remove(from);
+    this.projects.save({ path: to, name: basename(to) || to, folderId: moved.folderId, lastOpenedAt: later(moved.lastOpenedAt, existing?.lastOpenedAt) });
+    if (this.current === from) this.current = to;
+    this.logger.info("project folder moved", { from, to });
+
+    const results = await Promise.allSettled(this.moveListeners.map(async (listener) => listener.projectMoved(from, to)));
+    for (const result of results) {
+      if (result.status === "rejected") {
+        this.logger.error("could not move project data", { from, to, error: result.reason instanceof Error ? result.reason.message : String(result.reason) });
+      }
+    }
   }
 }

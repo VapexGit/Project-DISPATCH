@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Approval, ApprovalSubject } from "../domain/access.js";
 import { CodexSession, type CodexThreadRequest, codexInput } from "./codex-session.js";
 
 interface Sent {
@@ -8,11 +9,12 @@ interface Sent {
   readonly error?: unknown;
 }
 
-const fresh: CodexThreadRequest = { resumeThreadId: null, cwd: "C:\\game", model: "gpt-6-luna", effort: "low" };
+const fresh: CodexThreadRequest = { resumeThreadId: null, cwd: "C:\\game", model: "gpt-6-luna", effort: "low", fullAccess: true };
 
-function session(thread = fresh) {
+function session(thread = fresh, answer: Approval = { allowed: true }) {
   const sent: Sent[] = [];
   const threads: string[] = [];
+  const asked: ApprovalSubject[] = [];
   let finished = 0;
   const codex = new CodexSession(
     thread,
@@ -20,15 +22,19 @@ function session(thread = fresh) {
     (message) => sent.push(message as Sent),
     () => finished++,
     (threadId) => threads.push(threadId),
+    async (subject) => {
+      asked.push(subject);
+      return answer;
+    },
   );
-  const push = (line: unknown): void => codex.push(JSON.stringify(line));
+  const push =(line: unknown): void => codex.push(JSON.stringify(line));
   const turnStarts = () => sent.filter((message) => message.method === "turn/start");
   const open = (): void => {
     codex.start();
     push({ id: 1, result: { userAgent: "dispatch" } });
     push({ id: 2, result: { thread: { id: "t1" } } });
   };
-  return { codex, sent, threads, push, open, turnStarts, finished: () => finished };
+  return { codex, sent, threads, asked, push, open, turnStarts, finished: () => finished };
 }
 
 const turn = (id: string, status = "inProgress", error: unknown = null) => ({ id, status, error, items: [] });
@@ -66,7 +72,7 @@ describe("CodexSession", () => {
   });
 
   it("resumes the session's thread", () => {
-    const { sent, open } = session({ resumeThreadId: "t1", cwd: "C:\\game", model: null, effort: null });
+    const { sent, open } = session({ resumeThreadId: "t1", cwd: "C:\\game", model: null, effort: null, fullAccess: true });
     open();
 
     expect(sent[2]).toEqual({
@@ -144,5 +150,57 @@ describe("CodexSession", () => {
     push({ id: "r1", method: "item/tool/requestUserInput", params: {} });
 
     expect(sent.at(-1)).toEqual({ id: "r1", error: { code: -32601, message: "Dispatch doesn't answer item/tool/requestUserInput" } });
+  });
+
+  const askingThread: CodexThreadRequest = { ...fresh, fullAccess: false };
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("opens a sandboxed thread that asks before commands while full access is off", () => {
+    const { sent, open } = session(askingThread);
+    open();
+    expect(sent[2]).toEqual({ id: 2, method: "thread/start", params: { cwd: "C:\\game", approvalPolicy: "untrusted", sandbox: "workspace-write" } });
+  });
+
+  it("asks the user about a command, unwrapped from its shell, and answers Codex", async () => {
+    const { sent, asked, push, open } = session(askingThread);
+    open();
+    const command = String.raw`"C:\Program Files\PowerShell\pwsh.exe" -Command "node -e \"run()\""`;
+    push({ id: 7, method: "item/commandExecution/requestApproval", params: { itemId: "c1", command, cwd: "C:\\game" } });
+    await settled();
+
+    expect(asked).toEqual([{ kind: "command", command: 'node -e "run()"' }]);
+    expect(sent.at(-1)).toEqual({ id: 7, result: { decision: "accept" } });
+  });
+
+  it("declines a denied command and passes on what the user said, so the turn carries on", async () => {
+    const { sent, push, open } = session(askingThread, { allowed: false, said: "use pnpm" });
+    open();
+    push({ id: 3, result: { turn: turn("u1") } });
+    push({ id: 7, method: "item/commandExecution/requestApproval", params: { itemId: "c1", command: "npm test" } });
+    await settled();
+
+    expect(sent.at(-2)).toEqual({ id: 7, result: { decision: "decline" } });
+    expect(sent.at(-1)).toMatchObject({
+      method: "turn/start",
+      params: { threadId: "t1", input: [{ type: "text", text: "The user said no to this. Carry on without it. They said: use pnpm" }] },
+    });
+  });
+
+  it("accepts edits inside the project without asking, and asks about edits outside it", async () => {
+    const { sent, asked, push, open } = session(askingThread);
+    open();
+    const started = (id: string, paths: string[]) => ({
+      method: "item/started",
+      params: { item: { type: "fileChange", id, status: "inProgress", changes: paths.map((path) => ({ path, kind: { type: "update" }, diff: "" })) } },
+    });
+    push(started("f1", ["C:\\game\\src\\a.ts"]));
+    push({ id: 8, method: "item/fileChange/requestApproval", params: { itemId: "f1" } });
+    push(started("f2", ["C:\\game\\b.ts", "C:\\Windows\\hosts"]));
+    push({ id: 9, method: "item/fileChange/requestApproval", params: { itemId: "f2" } });
+    await settled();
+
+    expect(sent).toContainEqual({ id: 8, result: { decision: "accept" } });
+    expect(asked).toEqual([{ kind: "edit", paths: ["C:\\game\\b.ts", "C:\\Windows\\hosts"] }]);
+    expect(sent).toContainEqual({ id: 9, result: { decision: "accept" } });
   });
 });

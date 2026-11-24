@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { type Settings, type ThemeId, themeLabels } from "../settings";
 import { AgentNotes } from "./AgentNotes";
+import { AlwaysAllowed } from "./AlwaysAllowed";
 import { Drawer } from "./Drawer";
 import styles from "./SettingsPanel.module.css";
 
@@ -116,6 +117,10 @@ export function SettingsPanel({ settings, onChange, onReset, onClose }: Settings
 
       <Section title="Agent notes">
         <AgentNotes />
+      </Section>
+
+      <Section title="Always allowed">
+        <AlwaysAllowed />
       </Section>
 
       <button type="button" className={styles.reset} onClick={onReset}>

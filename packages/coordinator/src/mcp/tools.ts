@@ -1,9 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { type Approval, allowed } from "../domain/access.js";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { DesktopControl } from "../domain/desktop.js";
 import type { Caller } from "../domain/caller.js";
+import type { Approvals } from "../domain/ports.js";
 import { DomainError } from "../domain/errors.js";
 import { resourceSchema } from "../domain/lock.js";
 import { answersSchema, questionsSchema } from "../domain/question.js";
@@ -12,12 +14,14 @@ import type { LockService } from "../services/lock-service.js";
 import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
 import { registerDesktopTools } from "./desktop-tools.js";
+import { claudePermissionReply, claudePermissionSubject, permissionPromptInput } from "./permission-prompt.js";
 
 export interface ToolServices {
   readonly agents: AgentRegistry;
   readonly tasks: TaskService;
   readonly locks: LockService;
   readonly questions: QuestionService;
+  readonly approvals: Approvals;
   readonly briefingFor: (caller: Caller) => string;
   readonly desktop: DesktopControl | null;
 }
@@ -203,6 +207,20 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
       inputSchema: { message: z.string().trim().min(1).max(500) },
     },
     ({ message }) => respond(() => services.questions.alert(caller, message)),
+  );
+
+  server.registerTool(
+    "permission_prompt",
+    {
+      description: "Dispatch's own permission check. Claude Code calls it before a tool runs while the user has full access off. Never call it yourself.",
+      inputSchema: permissionPromptInput,
+    },
+    async ({ tool_name, input }, extra) => {
+      const subject = claudePermissionSubject(tool_name, input);
+      const denied: Approval = { allowed: false, said: null };
+      const approval = subject ? await services.approvals.decide(caller, subject, extra.signal).catch(() => denied) : allowed;
+      return { content: [{ type: "text", text: JSON.stringify(claudePermissionReply(approval, input)) }] };
+    },
   );
 
   if (services.desktop) registerDesktopTools(server, services.desktop);

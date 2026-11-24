@@ -1,4 +1,6 @@
+import { isAbsolute, relative } from "node:path";
 import { z } from "zod";
+import { type Approval, type ApprovalSubject, denialMessage } from "../domain/access.js";
 import { parseJsonLine } from "./process.js";
 
 export type CodexInput = { type: "text"; text: string; text_elements: [] } | { type: "localImage"; path: string };
@@ -12,26 +14,45 @@ export interface CodexThreadRequest {
   readonly cwd: string;
   readonly model: string | null;
   readonly effort: string | null;
+  readonly fullAccess: boolean;
 }
 
 const initializeId = 1;
 const openId = 2;
 const unhandledRequestCode = -32601;
 const fullAccess = { approvalPolicy: "never", sandbox: "danger-full-access" };
+const askFirst = { approvalPolicy: "untrusted", sandbox: "workspace-write" };
+const commandApproval = "item/commandExecution/requestApproval";
+const fileChangeApproval = "item/fileChange/requestApproval";
+const shellWrapper = /^"?[^"]*?\b(?:pwsh|powershell)(?:\.exe)?"?\s+(?:-\S+\s+)*?-Command\s+"([\s\S]*)"$/i;
+const commandParamsSchema = z.object({ command: z.string().nullish() });
+const fileChangeParamsSchema = z.object({ itemId: z.string() });
+const fileChangeItemSchema = z.object({ type: z.literal("fileChange"), id: z.string(), changes: z.array(z.object({ path: z.string() })) });
 
 const turnSchema = z.object({ id: z.string(), status: z.string(), error: z.object({ message: z.string() }).nullish() });
 
 type Turn = z.infer<typeof turnSchema>;
 
 const lineSchema = z.union([
-  z.object({ id: z.union([z.string(), z.number()]), method: z.string() }),
+  z.object({ id: z.union([z.string(), z.number()]), method: z.string(), params: z.unknown() }),
   z.object({ id: z.number(), error: z.object({ message: z.string() }) }),
   z.object({ id: z.number(), result: z.unknown() }),
   z.object({ method: z.literal("turn/completed"), params: z.object({ turn: turnSchema }) }),
+  z.object({ method: z.literal("item/started"), params: z.object({ item: fileChangeItemSchema }) }),
 ]);
 
 const threadResultSchema = z.object({ thread: z.object({ id: z.string() }) });
 const turnResultSchema = z.object({ turn: turnSchema });
+
+export function unwrapShell(command: string): string {
+  const inner = shellWrapper.exec(command)?.[1];
+  return inner === undefined ? command : inner.replaceAll('\\"', '"');
+}
+
+function isInside(folder: string, path: string): boolean {
+  const inside = relative(folder, path);
+  return !inside.startsWith("..") && !isAbsolute(inside);
+}
 
 export class CodexSession {
   private nextId = openId + 1;
@@ -40,6 +61,7 @@ export class CodexSession {
   private unansweredTurns = 0;
   private readonly openTurns = new Set<string>();
   private readonly endedTurns = new Set<string>();
+  private readonly fileChanges = new Map<string, readonly string[]>();
   private failureText: string | null = null;
   private endedValue = false;
 
@@ -49,6 +71,7 @@ export class CodexSession {
     private readonly send: (message: unknown) => void,
     private readonly finish: () => void,
     private readonly onThread: (threadId: string) => void,
+    private readonly approve: (subject: ApprovalSubject) => Promise<Approval>,
   ) {}
 
   get failure(): string | null {
@@ -72,10 +95,11 @@ export class CodexSession {
     const parsed = lineSchema.safeParse(parseJsonLine(line));
     if (!parsed.success) return;
     const message = parsed.data;
-    if ("method" in message && "id" in message) this.refuse(message.id, message.method);
+    if ("method" in message && "id" in message) this.request(message.id, message.method, message.params);
     else if ("error" in message) this.fail(message.error.message);
     else if ("result" in message) this.answered(message.id, message.result);
-    else if ("params" in message) this.turnEnded(message.params.turn);
+    else if ("turn" in message.params) this.turnEnded(message.params.turn);
+    else this.fileChanges.set(message.params.item.id, message.params.item.changes.map((change) => change.path));
   }
 
   private answered(id: number, result: unknown): void {
@@ -97,8 +121,9 @@ export class CodexSession {
   private open(): void {
     this.send({ method: "initialized" });
     const { resumeThreadId, cwd } = this.thread;
-    if (resumeThreadId) this.send({ id: openId, method: "thread/resume", params: { threadId: resumeThreadId, cwd, excludeTurns: true, ...fullAccess } });
-    else this.send({ id: openId, method: "thread/start", params: { cwd, ...fullAccess } });
+    const access = this.thread.fullAccess ? fullAccess : askFirst;
+    if (resumeThreadId) this.send({ id: openId, method: "thread/resume", params: { threadId: resumeThreadId, cwd, excludeTurns: true, ...access } });
+    else this.send({ id: openId, method: "thread/start", params: { cwd, ...access } });
   }
 
   private opened(threadId: string): void {
@@ -130,6 +155,35 @@ export class CodexSession {
 
   private settle(): void {
     if (this.unansweredTurns === 0 && this.openTurns.size === 0 && this.endedTurns.size > 0) this.end();
+  }
+
+  private request(id: string | number, method: string, params: unknown): void {
+    if (method === commandApproval) {
+      const command = commandParamsSchema.safeParse(params).data?.command ?? "";
+      this.decide(id, { kind: "command", command: unwrapShell(command) });
+    } else if (method === fileChangeApproval) {
+      this.decideEdit(id, fileChangeParamsSchema.safeParse(params).data?.itemId ?? "");
+    } else {
+      this.refuse(id, method);
+    }
+  }
+
+  private decideEdit(id: string | number, itemId: string): void {
+    const paths = this.fileChanges.get(itemId) ?? [];
+    this.fileChanges.delete(itemId);
+    if (paths.length > 0 && paths.every((path) => isInside(this.thread.cwd, path))) this.send({ id, result: { decision: "accept" } });
+    else this.decide(id, { kind: "edit", paths });
+  }
+
+  private decide(id: string | number, subject: ApprovalSubject): void {
+    const denied: Approval = { allowed: false, said: null };
+    void this.approve(subject)
+      .catch(() => denied)
+      .then((approval) => {
+        if (this.endedValue) return;
+        this.send({ id, result: { decision: approval.allowed ? "accept" : "decline" } });
+        if (!approval.allowed && approval.said) this.message(codexInput(denialMessage(approval.said), []));
+      });
   }
 
   private refuse(id: string | number, method: string): void {

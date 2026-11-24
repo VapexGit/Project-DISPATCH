@@ -5,7 +5,7 @@ import { firstLine, isOutput, timing } from "../format";
 import type { Transcriber } from "../transcriber";
 import { EventLine } from "./EventLine";
 import type { ModelSettings } from "./ModelPicker";
-import { PromptBar } from "./PromptBar";
+import { type AccessSwitch, PromptBar } from "./PromptBar";
 import { StatusIcon } from "./StatusIcon";
 import styles from "./EditorViews.module.css";
 
@@ -22,6 +22,7 @@ interface OverviewViewProps {
   readonly focusToken: number;
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
+  readonly access: AccessSwitch;
   readonly limits: Readonly<Record<string, AgentLimits>>;
   readonly skills: Readonly<Record<string, readonly AgentSkill[]>>;
   readonly onOpenTask: (taskId: string) => void;
@@ -29,7 +30,7 @@ interface OverviewViewProps {
 }
 
 export function OverviewView(props: OverviewViewProps) {
-  const { agents, tasks, events, tasksById, layout, now, promptAgent, focusToken, transcriber, models, limits, skills, onOpenTask, onSubmit } = props;
+  const { agents, tasks, events, tasksById, layout, now, promptAgent, focusToken, transcriber, models, access, limits, skills, onOpenTask, onSubmit } = props;
 
   return (
     <div className={styles.view}>
@@ -96,6 +97,7 @@ export function OverviewView(props: OverviewViewProps) {
         focusToken={focusToken}
         transcriber={transcriber}
         models={models}
+        access={access}
         limits={limits}
         skills={skills}
       />

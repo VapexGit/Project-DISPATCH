@@ -12,7 +12,7 @@ import { useLive } from "../live";
 import { useSessionModels } from "../session-models";
 import type { Transcriber } from "../transcriber";
 import { type ModelSettings, defaultEffortOf } from "./ModelPicker";
-import { PromptBar } from "./PromptBar";
+import { type AccessSwitch, PromptBar } from "./PromptBar";
 import { StatusIcon } from "./StatusIcon";
 import { Transcript } from "./Transcript";
 import styles from "./EditorViews.module.css";
@@ -27,6 +27,7 @@ interface SessionViewProps {
   readonly now: number;
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
+  readonly access: AccessSwitch;
   readonly limits: Readonly<Record<string, AgentLimits>>;
   readonly skills: Readonly<Record<string, readonly AgentSkill[]>>;
   readonly onOpenTask: (taskId: string) => void;
@@ -108,7 +109,7 @@ function activePlaceholder(agent: string, status: Task["status"], idle: boolean)
 }
 
 export function SessionView(props: SessionViewProps) {
-  const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, limits, skills } = props;
+  const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, access, limits, skills } = props;
   const { onOpenTask, onReplied, onNewChat, onOpenFile, editor = null } = props;
   const { latest, current, root, turns } = conversation;
   const banner = bannerInfo(turns, latest, models.options[root.agent], version);
@@ -244,6 +245,7 @@ export function SessionView(props: SessionViewProps) {
         placeholder={active ? activePlaceholder(root.agent, latest.status, idle) : `Reply to ${root.agent}…`}
         transcriber={transcriber}
         models={replyModels}
+        access={access}
         limits={limits}
         contextNotice={contextNotice(turns)}
         skills={skills}

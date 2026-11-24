@@ -12,7 +12,7 @@ import { type FileChange, ExplorerView } from "./components/ExplorerView";
 import type { ModelSettings } from "./components/ModelPicker";
 import { OverviewView } from "./components/OverviewView";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
-import { PromptBar } from "./components/PromptBar";
+import { type AccessSwitch, PromptBar } from "./components/PromptBar";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SessionView } from "./components/SessionView";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -124,6 +124,25 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
       onChange: (agent, choice) => update("modelChoices", { ...settings.modelChoices, [agent]: choice }),
     }),
     [modelOptions, settings.modelChoices, update],
+  );
+
+  const [pendingAccess, setPendingAccess] = useState<boolean | null>(null);
+  const fullAccess = pendingAccess ?? status?.fullAccess ?? true;
+  const access = useMemo<AccessSwitch>(
+    () => ({
+      full: fullAccess,
+      onToggle: () => {
+        setPendingAccess(!fullAccess);
+        api
+          .setFullAccess(!fullAccess)
+          .then(
+            () => refresh(),
+            () => {},
+          )
+          .finally(() => setPendingAccess(null));
+      },
+    }),
+    [fullAccess, refresh],
   );
 
   const agents = status?.agents ?? ["claude", "codex"];
@@ -341,6 +360,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
           agents={agents}
           transcriber={transcriber}
           models={models}
+          access={access}
           limits={limits}
           onOpenTask={openTask}
           onSent={() => void refresh()}
@@ -363,6 +383,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
           now={now}
           transcriber={transcriber}
           models={models}
+          access={access}
           limits={limits}
           skills={skills}
           onOpenTask={openTask}
@@ -384,6 +405,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
         focusToken={focusToken}
         transcriber={transcriber}
         models={models}
+        access={access}
         limits={limits}
         skills={skills}
         onOpenTask={openTask}
@@ -405,6 +427,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
             placeholder="Ask about this file…"
             transcriber={transcriber}
             models={models}
+            access={access}
             limits={limits}
             skills={skills}
             editor={editorContext}
@@ -426,6 +449,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
         now={now}
         transcriber={transcriber}
         models={models}
+        access={access}
         limits={limits}
         skills={skills}
         editor={editorContext}

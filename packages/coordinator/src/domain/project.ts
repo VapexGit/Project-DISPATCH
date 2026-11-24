@@ -3,6 +3,7 @@ import { z } from "zod";
 export const projectSchema = z.object({
   path: z.string(),
   name: z.string(),
+  folderId: z.string().nullable(),
   lastOpenedAt: z.string(),
 });
 

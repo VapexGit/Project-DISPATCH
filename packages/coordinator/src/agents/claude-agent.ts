@@ -10,6 +10,7 @@ import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } fro
 import { claudeInitialize } from "./claude-commands.js";
 import { claimClaudeLimitReset, fetchClaudeLimitResets } from "./claude-limit-resets.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
+import { moveClaudeProject } from "./claude-projects.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
 import { workflowAgentLine } from "./claude-workflow.js";
 import { parseJsonLine, runProcess, tail } from "./process.js";
@@ -24,6 +25,12 @@ const usageOutputSchema = z.object({ is_error: z.boolean(), result: z.string() }
 
 export function claudeMcpConfig(coordinatorUrl: string): string {
   return JSON.stringify({ mcpServers: { coordinator: { type: "http", url: coordinatorUrl, timeout: questionWaitMs } } });
+}
+
+export function claudeAccessFlags(fullAccess: boolean): string[] {
+  return fullAccess
+    ? ["--dangerously-skip-permissions"]
+    : ["--permission-mode", "acceptEdits", "--permission-prompt-tool", "mcp__coordinator__permission_prompt"];
 }
 
 export function claudeStopTaskLine(subagentId: string): string {
@@ -100,6 +107,10 @@ export class ClaudeAgent implements AgentAdapter {
     return installLatest(npmPackage, signal);
   }
 
+  projectMoved(from: string, to: string): Promise<void> {
+    return moveClaudeProject(this.account.projectsDir(), from, to);
+  }
+
   private async installedVersion(signal: AbortSignal): Promise<string> {
     const version = await versionOf(this.command, signal);
     if (!version) throw new AgentRunError("Couldn't read the installed Claude Code version");
@@ -158,7 +169,7 @@ export class ClaudeAgent implements AgentAdapter {
           "stream-json",
           "--verbose",
           "--include-partial-messages",
-          "--dangerously-skip-permissions",
+          ...claudeAccessFlags(request.fullAccess),
           "--chrome",
           "--disallowedTools",
           "AskUserQuestion",

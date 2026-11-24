@@ -47,6 +47,7 @@ const schema = `
   CREATE TABLE IF NOT EXISTS projects (
     path TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    folder_id TEXT,
     last_opened_at TEXT NOT NULL
   );
 `;
@@ -54,6 +55,7 @@ const schema = `
 const addedColumns: Readonly<Record<string, readonly string[]>> = {
   tasks: ["project_dir", "continues_id", "session_id", "model", "effort", "ran_model", "ran_effort", "usage", "images", "title"],
   task_events: ["title", "ref", "parent"],
+  projects: ["folder_id"],
 };
 
 const indexesOnAddedColumns = `

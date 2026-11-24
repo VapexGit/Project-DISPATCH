@@ -71,6 +71,10 @@ export class ClaudeAccounts implements ClaudeAccountSource {
     return join(this.dirOf(this.state.active), "settings.json");
   }
 
+  projectsDir(): string {
+    return join(this.paths.mainDir, "projects");
+  }
+
   async oauth(signal: AbortSignal): Promise<ClaudeOAuth> {
     const id = this.state.active;
     const organizationUuid = (await readGlobalConfig(this.globalConfigOf(id))).oauthAccount?.organizationUuid;

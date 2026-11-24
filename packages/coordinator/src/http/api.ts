@@ -17,6 +17,7 @@ import type { EventFeed } from "../services/event-feed.js";
 import type { LimitTracker } from "../services/limit-tracker.js";
 import type { LockService } from "../services/lock-service.js";
 import type { ProjectService } from "../services/project-service.js";
+import type { ApprovalService } from "../services/approval-service.js";
 import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
 import { sendJson } from "./respond.js";
@@ -35,6 +36,7 @@ export interface ApiDependencies {
   readonly briefing: (projectDir: string | null) => string;
   readonly limits: LimitTracker;
   readonly claudeAccounts: ClaudeAccounts;
+  readonly approvals: ApprovalService;
 }
 
 const saveFileBody = z.object({
@@ -59,6 +61,8 @@ const accountBody = z.object({ account: claudeAccountIdSchema });
 const renameAccountBody = z.object({ account: claudeAccountIdSchema, name: claudeAccountNameSchema });
 const imageOnlyPrompt = "[Image]";
 const notesBody = z.object({ text: z.string().max(20_000) });
+const fullAccessBody = z.object({ fullAccess: z.boolean() });
+const forgetBody = z.object({ entry: z.string().min(1) });
 const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]), files: promptFilesSchema.default([]), editor: editorContextSchema.default(null) };
 const projectHeader = "x-dispatch-project";
 
@@ -129,6 +133,7 @@ const routes: Readonly<Record<string, Route>> = {
       limits: deps.limits.all(),
       claudeAccount: await deps.claudeAccounts.snapshot(),
       waitingFor: deps.questions.waitingTaskIds().filter((taskId) => deps.tasks.get(taskId).projectDir === projectDir),
+      fullAccess: deps.approvals.fullAccess(),
     };
   },
   "POST /claude-account/use": async (request, _url, deps) =>
@@ -181,6 +186,9 @@ const routes: Readonly<Record<string, Route>> = {
     return deps.capabilities.update(agent);
   },
   "GET /briefing": (request, _url, deps) => ({ text: deps.briefing(projectOf(request, deps)) }),
+  "GET /access": (_request, _url, deps) => deps.approvals.state(),
+  "PUT /access": async (request, _url, deps) => deps.approvals.setFullAccess(parse(fullAccessBody, await readJson(request)).fullAccess),
+  "POST /access/forget": async (request, _url, deps) => deps.approvals.forget(parse(forgetBody, await readJson(request)).entry),
   "GET /notes": (_request, _url, deps) => ({ text: deps.notes.read() }),
   "PUT /notes": async (request, _url, deps) => {
     const { text } = parse(notesBody, await readJson(request));

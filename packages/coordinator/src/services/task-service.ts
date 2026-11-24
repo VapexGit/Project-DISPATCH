@@ -5,6 +5,7 @@ import { planDelegation } from "../domain/delegation.js";
 import { AgentRunError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
 import { type AgentEvent, type TaskEvent, toNewTaskEvent } from "../domain/event.js";
 import type {
+  Approvals,
   BriefingSource,
   Clock,
   LimitSink,
@@ -43,6 +44,7 @@ export interface TaskServiceOptions {
   readonly live: LiveSink;
   readonly limits: LimitSink;
   readonly titler: SessionTitler;
+  readonly approvals: Approvals;
 }
 
 const cancelledMessage = "Cancelled by the user";
@@ -415,6 +417,8 @@ export class TaskService {
         coordinatorUrl: `${this.options.coordinatorUrl}/mcp/${task.agent}?task=${task.id}`,
         signal: controller.signal,
         resumeSessionId,
+        fullAccess: this.options.approvals.fullAccess(),
+        approve: (subject) => this.options.approvals.decide({ agent: task.agent, taskId: task.id }, subject, controller.signal),
         model: task.model,
         effort: task.effort,
         inbox,

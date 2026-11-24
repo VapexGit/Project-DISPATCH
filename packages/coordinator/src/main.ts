@@ -12,6 +12,7 @@ import { createHttpServer } from "./http/server.js";
 import { createStaticHandler } from "./http/static.js";
 import { createLogger } from "./logger.js";
 import { createMcpHandler } from "./mcp/handler.js";
+import { ApprovalService } from "./services/approval-service.js";
 import { ClaudeAccounts } from "./services/claude-accounts.js";
 import { CapabilityService } from "./services/capability-service.js";
 import { EventFeed } from "./services/event-feed.js";
@@ -22,6 +23,7 @@ import { ProjectService } from "./services/project-service.js";
 import { QuestionService } from "./services/question-service.js";
 import { TaskService } from "./services/task-service.js";
 import { openDatabase } from "./store/database.js";
+import { FileAccessStore } from "./store/file-access-store.js";
 import { FileAttachmentStore } from "./store/file-attachment-store.js";
 import { FileImageStore } from "./store/file-image-store.js";
 import { FileNotesStore } from "./store/file-notes-store.js";
@@ -41,7 +43,8 @@ const agents = new AgentRegistry([
   new ClaudeAgent(images, claudeAccounts, config.toolTimeoutMs),
   new CodexAgent(config.codexHome, images),
 ]);
-const projects = new ProjectService(new SqliteProjectRepository(database));
+const taskRepository = new SqliteTaskRepository(database);
+const projects = new ProjectService(new SqliteProjectRepository(database), [taskRepository, ...agents.all()], logger);
 const capabilities = new CapabilityService(agents, logger);
 const notes = new FileNotesStore(config.notesFile);
 const briefing = (projectDir: string | null): string =>
@@ -51,9 +54,10 @@ const taskEvents = new EventFeed(new SqliteTaskEventRepository(database));
 const live = new LiveFeed();
 const desktop = config.desktopTools && process.platform === "win32" ? new WindowsDesktop() : null;
 const questions = new QuestionService(taskEvents);
+const approvals = new ApprovalService(new FileAccessStore(config.accessFile), questions);
 const lockRepository = new SqliteLockRepository(database);
 const tasks = new TaskService(
-  new SqliteTaskRepository(database),
+  taskRepository,
   taskEvents,
   agents,
   projects,
@@ -67,6 +71,7 @@ const tasks = new TaskService(
     live,
     limits,
     titler: new ClaudeTitler(claudeAccounts),
+    approvals,
   },
   logger,
 );
@@ -91,10 +96,10 @@ setInterval(sweepUploads, uploadSweepMs).unref();
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
-  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts },
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, approvals },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
-  handleMcp: createMcpHandler({ agents, tasks, locks, questions, briefingFor, desktop }, briefingFor),
+  handleMcp: createMcpHandler({ agents, tasks, locks, questions, approvals, briefingFor, desktop }, briefingFor),
   serveStatic: createStaticHandler(config.dashboardDir),
   serveImage: createImageHandler([join(config.codexHome, "generated_images"), config.imagesDir]),
   logger,

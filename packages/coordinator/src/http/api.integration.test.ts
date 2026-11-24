@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -346,6 +346,27 @@ describe("REST API", () => {
     expect(await get("/api/status")).toMatchObject({ project: { path: otherProjectDir } });
     await inWindow(otherProjectDir, "/api/projects/close", { method: "POST" });
     expect(await get("/api/status")).toMatchObject({ project: null });
+
+    await post("/api/projects/open", { path: projectDir });
+  });
+
+  it("keeps a project's sessions when its folder is renamed", async () => {
+    const before = join(root, "Old Name");
+    const after = join(root, "New Name");
+    mkdirSync(before);
+    await post("/api/projects/open", { path: before });
+    await post("/api/tasks", { agent: "claude", prompt: "remember me" });
+    await coordinator.tasks.drain();
+
+    renameSync(before, after);
+    const recent = (await get("/api/projects")) as { name: string; path: string }[];
+
+    expect(recent.map((project) => project.name)).not.toContain("Old Name");
+    expect(recent[0]).toMatchObject({ name: "New Name", path: after });
+    expect(await get("/api/status")).toMatchObject({ project: { path: after } });
+    expect(await get("/api/tasks")).toEqual([expect.objectContaining({ prompt: "remember me", projectDir: after })]);
+    const claude = coordinator.agents.get("claude") as FakeAgent;
+    expect(claude.projectMoves).toEqual([[before, after]]);
 
     await post("/api/projects/open", { path: projectDir });
   });

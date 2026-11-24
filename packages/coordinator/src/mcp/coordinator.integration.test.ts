@@ -82,6 +82,7 @@ describe("coordinator over MCP", () => {
       "list_tasks",
       "message_session",
       "notify_user",
+      "permission_prompt",
       "release_lock",
     ]);
     expect(client.getInstructions()).toContain("# Dispatch workflow");
@@ -276,6 +277,31 @@ describe("coordinator over MCP", () => {
     });
     expect((await answer([["Dark"], ["Shop"]])).status).toBe(404);
     expect(await waitingFor()).toEqual([]);
+    await client.close();
+    coordinator.tasks.cancel(task.id);
+  });
+
+  it("answers Claude Code's permission prompt from the user's choice while full access is off", async () => {
+    const task = await runningClaudeTask("run the tests");
+    const client = await connect(`/mcp/claude?task=${task.id}`);
+    const prompt = (input: Record<string, unknown>) => call(client, "permission_prompt", { tool_name: "Bash", input, tool_use_id: "t1" });
+
+    expect(json(await prompt({ command: "npm test" }))).toEqual({ behavior: "allow", updatedInput: { command: "npm test" } });
+
+    const setAccess = await fetch(`${baseUrl}/api/access`, { method: "PUT", body: JSON.stringify({ fullAccess: false }) });
+    expect(await setAccess.json()).toEqual({ fullAccess: false, alwaysAllowed: [] });
+    expect(await (await fetch(`${baseUrl}/api/status`)).json()).toMatchObject({ fullAccess: false });
+
+    const asking = prompt({ command: "npm test" });
+    await vi.waitFor(() => expect(coordinator.tasks.eventsFor(task.id).some((event) => event.kind === "question")).toBe(true));
+    const question = coordinator.tasks.eventsFor(task.id).find((event) => event.kind === "question");
+    expect(question?.text).toContain("Allow claude to run `npm test`?");
+    await fetch(`${baseUrl}/api/questions/${question?.ref}/answer`, { method: "POST", body: JSON.stringify({ answers: [["Use pnpm"]] }) });
+    expect(json(await asking)).toEqual({ behavior: "deny", message: "The user said no to this. Carry on without it. They said: Use pnpm" });
+
+    expect(json(await call(client, "permission_prompt", { tool_name: "mcp__coordinator__list_locks", input: {} }))).toMatchObject({ behavior: "allow" });
+
+    await fetch(`${baseUrl}/api/access`, { method: "PUT", body: JSON.stringify({ fullAccess: true }) });
     await client.close();
     coordinator.tasks.cancel(task.id);
   });

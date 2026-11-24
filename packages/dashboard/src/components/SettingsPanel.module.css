@@ -171,3 +171,34 @@
   composes: reset;
   margin-top: 10px;
 }
+
+.allowed {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.allowed li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.allowed code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-dim);
+}
+
+.forget {
+  composes: reset;
+  margin-top: 0;
+  padding: 4px 10px;
+}
