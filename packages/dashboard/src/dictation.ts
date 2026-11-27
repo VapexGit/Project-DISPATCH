@@ -164,6 +164,7 @@ export function useDictation(
 
   const start = useCallback(async () => {
     setError(null);
+    transcriber.preload();
     try {
       const segmenter = new SpeechSegmenter();
       let active: Session | null = null;
@@ -193,7 +194,7 @@ export function useDictation(
     } catch (cause) {
       setError(`Microphone unavailable: ${messageOf(cause)}`);
     }
-  }, [commit, preview, onLevel]);
+  }, [transcriber, commit, preview, onLevel]);
 
   const stop = useCallback(async () => {
     const active = session.current;

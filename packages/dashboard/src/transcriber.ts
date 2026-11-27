@@ -23,10 +23,22 @@ interface PendingTranscription {
   readonly reject: (error: Error) => void;
 }
 
+const unloadAfterIdleMs = 15 * 60 * 1000;
+
+function createTranscriberWorker(): Worker {
+  return new Worker(new URL("./transcriber.worker.ts", import.meta.url), { type: "module" });
+}
+
 export class Transcriber {
   private worker: Worker | null = null;
   private nextId = 0;
   private readonly pending = new Map<number, PendingTranscription>();
+  private unloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly createWorker: () => Worker = createTranscriberWorker,
+    private readonly idleMs = unloadAfterIdleMs,
+  ) {}
 
   transcribe(audio: Float32Array<ArrayBuffer>, options: TranscribeOptions): Promise<string | null> {
     const id = this.nextId++;
@@ -38,9 +50,11 @@ export class Transcriber {
 
   preload(): void {
     this.start();
+    if (this.pending.size === 0) this.unloadWhenIdle();
   }
 
   dispose(): void {
+    this.cancelUnload();
     this.worker?.terminate();
     this.worker = null;
     for (const request of this.pending.values()) request.reject(new Error("Speech recognition stopped."));
@@ -48,8 +62,9 @@ export class Transcriber {
   }
 
   private start(): Worker {
+    this.cancelUnload();
     if (this.worker) return this.worker;
-    const worker = new Worker(new URL("./transcriber.worker.ts", import.meta.url), { type: "module" });
+    const worker = this.createWorker();
     worker.onmessage = (event: MessageEvent<TranscriberReply>) => this.receive(event.data);
     this.worker = worker;
     return worker;
@@ -69,5 +84,16 @@ export class Transcriber {
     if (reply.type === "result") request?.resolve(reply.text);
     else if (reply.type === "cancelled") request?.resolve(null);
     else request?.reject(new Error(reply.message));
+    if (this.pending.size === 0) this.unloadWhenIdle();
+  }
+
+  private unloadWhenIdle(): void {
+    this.cancelUnload();
+    this.unloadTimer = setTimeout(() => this.dispose(), this.idleMs);
+  }
+
+  private cancelUnload(): void {
+    if (this.unloadTimer !== null) clearTimeout(this.unloadTimer);
+    this.unloadTimer = null;
   }
 }

@@ -22,7 +22,6 @@ export function App({ startup }: { readonly startup: StartupTarget | null }) {
 
   useEffect(() => {
     if (!projectOpen) return;
-    transcriber.preload();
     return () => transcriber.dispose();
   }, [transcriber, projectOpen]);
 
