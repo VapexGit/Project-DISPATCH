@@ -2,7 +2,7 @@
 
 Dispatch is a Windows desktop workspace where Claude Code and OpenAI Codex work on the same project side by side. They share MCP tools, lock what they're editing, ask each other questions and hand each other tasks. It was built for Roblox games, but any folder works.
 
-Both agents run through their official CLIs on your own subscriptions, with no API keys. The models run in the cloud. Dispatch, its coordinator and the MCP tools run on your machine.
+Both agents run through their official CLIs on your own subscriptions, so no API keys are needed. Claude can run on an Anthropic API key instead if you prefer. The models run in the cloud. Dispatch, its coordinator and the MCP tools run on your machine.
 
 ## What it does
 
@@ -31,6 +31,8 @@ The coordinator only listens on `127.0.0.1` and refuses requests from other webs
 ## Subscriptions
 
 Dispatch drives the official CLIs on your own logins, so its use counts against your plans' limits. Anthropic's rules for using a Claude subscription from other apps have changed several times. Check the current terms before you rely on it.
+
+To run Claude on an Anthropic API key instead, click "⇄ Claude" in the status bar and save the key on the API key card, then click Use this account. Claude tasks then bill the key per token, with no plan limits, and connectors from your claude.ai account are off. Dispatch keeps the key in plain text in its data folder (`%APPDATA%\Dispatch\claude-api-key.txt`), the same way Claude Code keeps its own sign-in.
 
 The free limit resets feature is **experimental**. For Claude it uses endpoints that aren't public, and for Codex it uses parts of the app server that Codex labels experimental. Either can change or stop working at any time.
 

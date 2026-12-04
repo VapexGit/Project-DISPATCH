@@ -100,6 +100,28 @@
   text-decoration: underline;
 }
 
+.keyForm {
+  display: flex;
+  gap: 6px;
+  padding: 0 6px;
+}
+
+.keyInput {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink);
+  outline: none;
+}
+
+.keyInput:focus {
+  border-color: var(--lane);
+}
+
 .note {
   margin: 0;
   padding: 0 6px;

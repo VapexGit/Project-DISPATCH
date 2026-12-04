@@ -509,8 +509,9 @@ describe("Claude accounts", () => {
     expect(await switched.json()).toEqual({
       active: "second",
       accounts: [
-        { id: "main", name: "Main", email: "me@example.com" },
-        { id: "second", name: "Second", email: null },
+        { id: "main", name: "Main", email: "me@example.com", keyHint: null },
+        { id: "second", name: "Second", email: null, keyHint: null },
+        { id: "api", name: "API key", email: null, keyHint: null },
       ],
     });
     const second = join(imagesDir, "claude-second");
@@ -526,7 +527,7 @@ describe("Claude accounts", () => {
   it("names each account and keeps the names after a restart", async () => {
     const renamed = await post("/api/claude-account/rename", { account: "second", name: "  Work  " });
 
-    expect(await renamed.json()).toMatchObject({ accounts: [{ id: "main", name: "Main" }, { id: "second", name: "Work" }] });
+    expect(await renamed.json()).toMatchObject({ accounts: [{ id: "main", name: "Main" }, { id: "second", name: "Work" }, { id: "api", name: "API key" }] });
     expect(JSON.parse(readFileSync(join(imagesDir, "claude-account.json"), "utf8"))).toMatchObject({ names: { second: "Work" } });
     expect((await post("/api/claude-account/rename", { account: "main", name: " " })).status).toBe(400);
   });
@@ -541,6 +542,29 @@ describe("Claude accounts", () => {
 
     expect(await get("/api/claude-account/usage?account=main")).toEqual({ report: "usage for main" });
     expect(await get("/api/claude-account/usage?account=second")).toEqual({ report: `usage for ${join(imagesDir, "claude-second")}` });
+  });
+
+  it("keeps an API key as a third account, never sends the key back, and forgets it on remove", async () => {
+    const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz-WXYZ";
+    const keyFile = join(imagesDir, "claude-api-key.txt");
+    expect((await post("/api/claude-account/use", { account: "api" })).status).toBe(400);
+    expect((await post("/api/claude-account/api-key", { key: "my-openai-key" })).status).toBe(400);
+
+    const saved = await post("/api/claude-account/api-key", { key: `  ${key}
+` });
+
+    const snapshot = await saved.text();
+    expect(snapshot).not.toContain(key);
+    expect(JSON.parse(snapshot)).toMatchObject({ active: "main", accounts: [{ id: "main" }, { id: "second" }, { id: "api", email: null, keyHint: "…WXYZ" }] });
+    expect(readFileSync(keyFile, "utf8")).toBe(key);
+    expect(await (await post("/api/claude-account/use", { account: "api" })).json()).toMatchObject({ active: "api" });
+    expect((await post("/api/claude-account/sign-in", { account: "api" })).status).toBe(400);
+    expect((await fetch(`${baseUrl}/api/claude-account/usage?account=api`)).status).toBe(400);
+
+    const removed = await post("/api/claude-account/api-key/remove");
+
+    expect(await removed.json()).toMatchObject({ active: "main", accounts: [{ id: "main" }, { id: "second" }, { id: "api", keyHint: null }] });
+    expect(existsSync(keyFile)).toBe(false);
   });
 
   it("rejects an unknown account", async () => {

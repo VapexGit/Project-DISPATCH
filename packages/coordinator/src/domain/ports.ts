@@ -86,6 +86,7 @@ export interface ClaudeOAuth {
 
 export interface ClaudeAccountSource {
   env(): Readonly<Record<string, string>>;
+  usesApiKey(): boolean;
   settingsPath(): string;
   projectsDir(): string;
   oauth(signal: AbortSignal): Promise<ClaudeOAuth>;

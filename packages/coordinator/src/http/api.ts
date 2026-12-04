@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
-import { claudeAccountIdSchema, claudeAccountNameSchema } from "../domain/claude-account.js";
+import { claudeAccountIdSchema, claudeAccountNameSchema, claudeApiKeySchema, claudeSubscriptionIdSchema } from "../domain/claude-account.js";
 import { type EditorContext, editorContextSchema, withEditorContext } from "../domain/editor-context.js";
 import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
 import { useLimitResetBody } from "../domain/limit-resets.js";
@@ -58,6 +58,8 @@ const taskPath = /^\/tasks\/([^/]+)(\/events|\/cancel)?$/;
 const afterSchema = z.coerce.number().int().min(0);
 const pathBody = z.object({ path: z.string().min(1) });
 const accountBody = z.object({ account: claudeAccountIdSchema });
+const subscriptionBody = z.object({ account: claudeSubscriptionIdSchema });
+const apiKeyBody = z.object({ key: claudeApiKeySchema });
 const renameAccountBody = z.object({ account: claudeAccountIdSchema, name: claudeAccountNameSchema });
 const imageOnlyPrompt = "[Image]";
 const notesBody = z.object({ text: z.string().max(20_000) });
@@ -139,15 +141,17 @@ const routes: Readonly<Record<string, Route>> = {
   "POST /claude-account/use": async (request, _url, deps) =>
     deps.claudeAccounts.use(parse(accountBody, await readJson(request)).account),
   "POST /claude-account/sign-in": async (request, _url, deps) => {
-    await deps.claudeAccounts.signIn(parse(accountBody, await readJson(request)).account);
+    await deps.claudeAccounts.signIn(parse(subscriptionBody, await readJson(request)).account);
     return deps.claudeAccounts.snapshot();
   },
   "POST /claude-account/rename": async (request, _url, deps) => {
     const { account, name } = parse(renameAccountBody, await readJson(request));
     return deps.claudeAccounts.rename(account, name);
   },
+  "POST /claude-account/api-key": async (request, _url, deps) => deps.claudeAccounts.saveApiKey(parse(apiKeyBody, await readJson(request)).key),
+  "POST /claude-account/api-key/remove": async (_request, _url, deps) => deps.claudeAccounts.removeApiKey(),
   "GET /claude-account/usage": async (_request, url, deps) => ({
-    report: await deps.claudeAccounts.usage(parse(claudeAccountIdSchema, url.searchParams.get("account")), AbortSignal.timeout(usageTimeoutMs)),
+    report: await deps.claudeAccounts.usage(parse(claudeSubscriptionIdSchema, url.searchParams.get("account")), AbortSignal.timeout(usageTimeoutMs)),
   }),
   "GET /usage": async (_request, url, deps) => {
     const agent = deps.agents.get(parse(z.string().min(1), url.searchParams.get("agent")));

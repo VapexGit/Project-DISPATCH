@@ -80,13 +80,13 @@ const limitResetSchema = z.object({
 
 export type LimitReset = z.infer<typeof limitResetSchema>;
 
-const claudeAccountIdSchema = z.enum(["main", "second"]);
+const claudeAccountIdSchema = z.enum(["main", "second", "api"]);
 
 export type ClaudeAccountId = z.infer<typeof claudeAccountIdSchema>;
 
 const claudeAccountsSchema = z.object({
   active: claudeAccountIdSchema,
-  accounts: z.array(z.object({ id: claudeAccountIdSchema, name: z.string(), email: z.string().nullable() })),
+  accounts: z.array(z.object({ id: claudeAccountIdSchema, name: z.string(), email: z.string().nullable(), keyHint: z.string().nullable() })),
 });
 
 export type ClaudeAccounts = z.infer<typeof claudeAccountsSchema>;
@@ -262,5 +262,7 @@ export const api = {
   useClaudeAccount: (account: ClaudeAccountId) => post("/api/claude-account/use", claudeAccountsSchema, { account }),
   signInClaudeAccount: (account: ClaudeAccountId) => post("/api/claude-account/sign-in", claudeAccountsSchema, { account }),
   renameClaudeAccount: (account: ClaudeAccountId, name: string) => post("/api/claude-account/rename", claudeAccountsSchema, { account, name }),
+  saveClaudeApiKey: (key: string) => post("/api/claude-account/api-key", claudeAccountsSchema, { key }),
+  removeClaudeApiKey: () => post("/api/claude-account/api-key/remove", claudeAccountsSchema),
   claudeAccountUsage: (account: ClaudeAccountId) => request(`/api/claude-account/usage?account=${query(account)}`, z.object({ report: z.string() })),
 };

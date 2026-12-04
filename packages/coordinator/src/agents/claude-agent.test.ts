@@ -1,5 +1,7 @@
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { claudeAccessFlags, claudeMcpConfig, claudeStopTaskLine, claudeUserLine, parseClaudeUsage } from "./claude-agent.js";
+import { FileImageStore } from "../store/file-image-store.js";
+import { ClaudeAgent, claudeAccessFlags, claudeMcpConfig, claudeStopTaskLine, claudeUserLine, parseClaudeUsage } from "./claude-agent.js";
 
 describe("claudeMcpConfig", () => {
   it("lets the coordinator's tools outlast the tool limit, so ask_user can wait for an answer", () => {
@@ -52,5 +54,20 @@ describe("claudeUserLine", () => {
       { type: "image", source: { type: "base64", media_type: "image/png", data: "cG5n" } },
       { type: "text", text: "what is this?" },
     ]);
+  });
+});
+
+describe("ClaudeAgent.usageReport", () => {
+  it("doesn't run /usage on an API key, where it is a paid prompt", async () => {
+    const account = {
+      env: () => ({ ANTHROPIC_API_KEY: "sk-ant-api03-key" }),
+      usesApiKey: () => true,
+      settingsPath: () => "",
+      projectsDir: () => "",
+      oauth: () => Promise.reject(new Error("no subscription")),
+    };
+    const agent = new ClaudeAgent(new FileImageStore(tmpdir()), account, 60_000, "claude-that-must-not-run");
+
+    expect(await agent.usageReport(AbortSignal.timeout(5000))).toContain("API key");
   });
 });

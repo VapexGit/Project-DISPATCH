@@ -22,6 +22,7 @@ const mcpListLine =/^(.+?): .+ - [^\w]*\s*(.+)$/;
 const questionWaitMs = 86_400_000;
 const contextUsageLine = `${JSON.stringify({ type: "control_request", request_id: "context-usage", request: { subtype: "get_context_usage" } })}\n`;
 const usageOutputSchema = z.object({ is_error: z.boolean(), result: z.string() });
+const apiKeyUsageNote = "Claude is running on an API key. It is billed per token in the Claude Console and has no plan limits.";
 
 export function claudeMcpConfig(coordinatorUrl: string): string {
   return JSON.stringify({ mcpServers: { coordinator: { type: "http", url: coordinatorUrl, timeout: questionWaitMs } } });
@@ -89,7 +90,8 @@ export class ClaudeAgent implements AgentAdapter {
     return claudeModelLabel(id);
   }
 
-  usageReport(signal: AbortSignal): Promise<string> {
+  async usageReport(signal: AbortSignal): Promise<string> {
+    if (this.account.usesApiKey()) return apiKeyUsageNote;
     return claudeUsageReport(this.command, this.account.env(), signal);
   }
 

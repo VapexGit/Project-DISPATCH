@@ -4,7 +4,7 @@ These are the core rules for every agent working in this repository. `CLAUDE.md`
 
 ## The project
 
-This is Dispatch, a local desktop workspace where Claude Code and OpenAI Codex work on the same Roblox projects, share MCP tools and delegate tasks to each other. Both run on the user's existing subscriptions, with no API keys. The models run in the cloud; the coordinator, the app and the MCP tools run on this machine.
+This is Dispatch, a local desktop workspace where Claude Code and OpenAI Codex work on the same Roblox projects, share MCP tools and delegate tasks to each other. Both run on the user's existing subscriptions, with no API keys needed; Claude can optionally run on an Anthropic API key. The models run in the cloud; the coordinator, the app and the MCP tools run on this machine.
 
 ## Docs
 

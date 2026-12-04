@@ -66,6 +66,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
       mainGlobalConfig: parsed.CLAUDE_CONFIG_DIR ? join(resolve(parsed.CLAUDE_CONFIG_DIR), ".claude.json") : join(homedir(), ".claude.json"),
       secondDir: resolve(parsed.CLAUDE_SECOND_CONFIG_DIR),
       stateFile: join(dirname(resolve(parsed.COORDINATOR_DB)), "claude-account.json"),
+      apiKeyFile: join(dirname(resolve(parsed.COORDINATOR_DB)), "claude-api-key.txt"),
     },
   };
 }

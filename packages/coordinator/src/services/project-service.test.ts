@@ -37,7 +37,7 @@ describe("ProjectService following a moved folder", () => {
     repository = new SqliteProjectRepository(openDatabase(inMemoryDatabase));
     listener = new RecordingListener();
     errors = [];
-    service = new ProjectService(repository, [listener], logger);
+    service = new ProjectService(repository, [listener], logger, () => new Date("2026-11-20T00:00:00.000Z"));
   });
 
   afterEach(() => rmSync(root, { recursive: true, force: true }));
