@@ -54,6 +54,7 @@ export function buildBriefing({ projectDir, agents, capabilities, notes }: Brief
     "## Working with the other agent",
     "- `delegate_task(agent, prompt)` hands a task to another agent and returns a taskId immediately. Poll `get_task_result(taskId)` for the outcome, and keep working on something else while you wait.",
     "- When you have nothing else to do, call `wait_for(taskIds, locks)` instead of polling or running `sleep`. It returns as soon as one of the sessions finishes or one of the locks is free (`until: \"all\"` waits for every one), when a message or question reaches you, or after `timeoutSeconds`. `ended` says which; call it again to keep waiting.",
+    "- `wait_for` only sees Dispatch sessions and locks. Subagents and background commands your own CLI starts, such as Claude Code's Agent tool or a backgrounded shell command, report back to you on their own: end your turn and Dispatch wakes you with their results. Don't poll their output files or loop on `sleep`.",
     "- The other agent starts with no context. Write a self-contained prompt: the goal, the files involved, constraints, and what done looks like.",
     "- A delegated result is the other agent's report. Verify its claims before you build on them.",
     "- `follow_up_task(taskId, prompt)` continues a task you delegated in the same session, so the other agent keeps its context. Use it for changes and next steps. `cancel_task(taskId)` stops one that went the wrong way.",

@@ -127,8 +127,10 @@ describe("WaitService", () => {
     const task = await running("claude", "own work");
     const signal = new AbortController().signal;
 
-    expect(() => waits.waitFor(user, targets({}), signal)).toThrow(/at least one/);
-    expect(() => waits.waitFor({ agent: "claude", taskId: task.id }, targets({ taskIds: [task.id] }), signal)).toThrow(/your own session/);
+    expect(() => waits.waitFor(user, targets({}), signal)).toThrow(/at least one.*report back to you on their own/);
+    expect(() => waits.waitFor({ agent: "claude", taskId: task.id }, targets({ taskIds: [task.id] }), signal)).toThrow(
+      /your own session.*report back to you on their own/,
+    );
     coordinator.tasks.cancel(task.id);
     await coordinator.tasks.drain();
   });

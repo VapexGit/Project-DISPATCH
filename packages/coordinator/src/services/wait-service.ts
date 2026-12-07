@@ -27,6 +27,9 @@ export interface WaitOutcome {
 
 type Snapshot = Omit<WaitOutcome, "ended">;
 
+const ownWorkHint =
+  "wait_for only sees Dispatch sessions from delegate_task, and locks. Subagents and background commands your own CLI started report back to you on their own: end your turn and Dispatch wakes you with their results. Don't poll their output files or run sleep.";
+
 export class WaitService {
   private readonly waiting = new Map<string, number>();
 
@@ -42,9 +45,11 @@ export class WaitService {
   }
 
   waitFor(caller: Caller, targets: WaitTargets, signal: AbortSignal): Promise<WaitOutcome> {
-    if (targets.taskIds.length === 0 && targets.locks.length === 0) throw new InvalidRequestError("Pass at least one taskId or lock to wait for");
+    if (targets.taskIds.length === 0 && targets.locks.length === 0) {
+      throw new InvalidRequestError(`Pass at least one taskId or lock to wait for. ${ownWorkHint}`);
+    }
     for (const id of targets.taskIds) {
-      if (this.tasks.isOwnSession(caller, id)) throw new InvalidRequestError(`Task ${id} is your own session`);
+      if (this.tasks.isOwnSession(caller, id)) throw new InvalidRequestError(`Task ${id} is your own session. ${ownWorkHint}`);
     }
 
     const projectDir = this.tasks.projectDirFor(caller);
