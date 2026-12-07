@@ -47,7 +47,18 @@ describe("LockService", () => {
     const { service } = createService();
     service.acquire(claude, "file:CLAUDE.md", 60);
     expect(service.acquire(inProjectB, "file:CLAUDE.md", 60).resource).toBe(`file:${join(projectB, "claude.md").replaceAll("\\", "/").toLowerCase()}`);
-    expect(service.active()).toHaveLength(2);
+    expect(service.active(claude, true)).toHaveLength(2);
+  });
+
+  it("lists file locks from the caller's project and the shared resources", () => {
+    const { service } = createService();
+    service.acquire(claude, "file:CLAUDE.md", 60);
+    service.acquire(inProjectB, "file:CLAUDE.md", 60);
+    service.acquire(codex, "desktop:main", 60);
+    const inA = service.active(claude, false).map((lock) => lock.resource);
+    expect(inA).toEqual(expect.arrayContaining([`file:${join(projectA, "claude.md").replaceAll("\\", "/").toLowerCase()}`, "desktop:main"]));
+    expect(inA).toHaveLength(2);
+    expect(service.active(inProjectB, false)).toHaveLength(2);
   });
 
   it("treats an absolute path and the project-relative path as one lock", () => {
@@ -63,7 +74,7 @@ describe("LockService", () => {
     service.acquire(claude, "browser:main", 30);
     service.acquire(codex, "desktop:main", 90);
     advance(60);
-    expect(service.active().map((lock) => lock.resource)).toEqual(["desktop:main"]);
+    expect(service.active(claude, false).map((lock) => lock.resource)).toEqual(["desktop:main"]);
   });
 
   it("renews a lock for the same holder", () => {

@@ -24,4 +24,10 @@ describe("parseDiff", () => {
       { kind: "add", oldLine: null, newLine: 2, text: "there" },
     ]);
   });
+
+  it("points at the first changed line of the new file", () => {
+    expect(parseDiff("@@ -3,3 +3,2 @@\n a\n-b\n c").firstChange).toBe(4);
+    expect(parseDiff("@@ -10,1 +12,2 @@\n c\n+d").firstChange).toBe(13);
+    expect(parseDiff("").firstChange).toBe(1);
+  });
 });

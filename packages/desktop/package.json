@@ -3,7 +3,7 @@
   "productName": "Dispatch",
   "description": "Claude Code and Codex working the same project side by side",
   "author": "VapexGit",
-  "version": "1.2.17",
+  "version": "1.2.18",
   "private": true,
   "type": "module",
   "main": "dist/main.js",

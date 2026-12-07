@@ -46,7 +46,7 @@ describe("TaskService", () => {
     coordinator.tasks.delegate(claude, "codex", "edit the rules");
     await coordinator.tasks.drain();
 
-    expect(coordinator.locks.active().map((lock) => lock.holder)).toEqual(["claude"]);
+    expect(coordinator.locks.active(claude, true).map((lock) => lock.holder)).toEqual(["claude"]);
   });
 
   it("resumes the agent session for follow-up turns", async () => {
@@ -597,6 +597,20 @@ describe("TaskService", () => {
     expect(coordinator.tasks.get(queued.id)).toMatchObject({ status: "succeeded", result: "B" });
   });
 
+  it("withdraws pending Codex approvals when the run succeeds", async () => {
+    const codex = new FakeAgent("codex", async (request) => {
+      void request.approve({ kind: "command", command: "node --version" }).catch(() => undefined);
+      return "done";
+    });
+    const coordinator = await createCoordinator([new FakeAgent("claude"), codex]);
+    coordinator.approvals.setFullAccess(false);
+    const task = coordinator.tasks.delegate(claude, "codex", "work");
+    await coordinator.tasks.drain();
+
+    expect(coordinator.questions.waitingTaskIds()).not.toContain(task.id);
+    expect(coordinator.tasks.get(task.id)).toMatchObject({ status: "succeeded", result: "done" });
+  });
+
   it("names a new session from its first prompt and leaves follow-ups unnamed", async () => {
     const prompts: string[] = [];
     const titler = {
@@ -649,7 +663,7 @@ describe("TaskService", () => {
 
     const second = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")], { databasePath, projectDir: null });
     expect(second.tasks.recoverInterrupted()).toBe(1);
-    expect(second.locks.active()).toEqual([]);
+    expect(second.locks.active(claude, true)).toEqual([]);
     second.tasks.resumeQueued();
     await second.tasks.drain();
 

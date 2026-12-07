@@ -9,6 +9,8 @@
   --fast: 120ms;
   --medium: 200ms;
   --slow: 320ms;
+  --radius-sm: 4px;
+  --radius-md: 8px;
   font-size: calc(17.6px * var(--scale));
 }
 
@@ -160,6 +162,26 @@ button:disabled {
   from {
     opacity: 0;
     transform: scale(0.8);
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-out {
+  to {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.94);
   }
 }
 

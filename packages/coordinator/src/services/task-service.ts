@@ -465,6 +465,7 @@ export class TaskService {
     } finally {
       ended = true;
       stall.stop();
+      controller.abort();
       inbox.close();
       this.options.releaseLocks(holderOf({ agent: task.agent, taskId: task.id }));
       this.options.live.clear(task.id);

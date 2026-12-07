@@ -15,6 +15,10 @@ export interface Conversations {
   readonly rootOf: ReadonlyMap<string, string>;
 }
 
+function droppedReply(turn: Task): boolean {
+  return turn.continuesId !== null && turn.status === "failed" && turn.startedAt === null;
+}
+
 export function buildConversations(tasks: readonly Task[]): Conversations {
   const byTaskId = new Map(tasks.map((task) => [task.id, task]));
   const nextOf = new Map<string, Task>();
@@ -31,8 +35,9 @@ export function buildConversations(tasks: readonly Task[]): Conversations {
       rootOf.set(turn.id, root.id);
     }
     const latest = turns.at(-1) ?? root;
-    const current = turns.find((turn) => turn.status === "running") ?? latest;
-    list.push({ id: root.id, agent: root.agent, turns, root, latest, current });
+    const shown = turns.filter((turn) => !droppedReply(turn));
+    const current = shown.find((turn) => turn.status === "running") ?? shown.at(-1) ?? root;
+    list.push({ id: root.id, agent: root.agent, turns: shown, root, latest, current });
   }
 
   return { list, byId: new Map(list.map((conversation) => [conversation.id, conversation])), rootOf };

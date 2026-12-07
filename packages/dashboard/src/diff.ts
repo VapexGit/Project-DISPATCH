@@ -11,6 +11,7 @@ export interface ParsedDiff {
   readonly rows: readonly DiffRow[];
   readonly added: number;
   readonly removed: number;
+  readonly firstChange: number;
 }
 
 const hunkHeader = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
@@ -21,6 +22,7 @@ export function parseDiff(text: string): ParsedDiff {
   let newLine = 1;
   let added = 0;
   let removed = 0;
+  let firstChange: number | null = null;
 
   for (const line of text.split(/\r?\n/)) {
     const header = hunkHeader.exec(line);
@@ -34,6 +36,7 @@ export function parseDiff(text: string): ParsedDiff {
     if (line.startsWith("\\")) continue;
     const sign = line.charAt(0);
     const content = line.slice(1);
+    if (firstChange === null && (sign === "+" || sign === "-")) firstChange = newLine;
     if (sign === "+") {
       rows.push({ kind: "add", oldLine: null, newLine: newLine++, text: content });
       added++;
@@ -45,5 +48,5 @@ export function parseDiff(text: string): ParsedDiff {
     }
   }
 
-  return { rows, added, removed };
+  return { rows, added, removed, firstChange: firstChange ?? 1 };
 }

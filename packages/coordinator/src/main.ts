@@ -101,6 +101,7 @@ const server = createHttpServer({
   api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, approvals },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
+  devOrigin: config.devOrigin,
   handleMcp: createMcpHandler({ agents, tasks, locks, questions, waits, approvals, briefingFor, desktop }, briefingFor),
   serveStatic: createStaticHandler(config.dashboardDir),
   serveImage: createImageHandler([join(config.codexHome, "generated_images"), config.imagesDir]),

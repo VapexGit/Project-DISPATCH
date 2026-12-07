@@ -162,6 +162,7 @@ const fileContentSchema = z.object({
   hash: z.string().nullable(),
   binary: z.boolean(),
   truncated: z.boolean(),
+  lockedBy: z.string().nullable(),
 });
 
 export type FileContent = z.infer<typeof fileContentSchema>;

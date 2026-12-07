@@ -91,6 +91,17 @@ describe("desktop tools", () => {
     expect(desktop.keyboardCalls).toEqual([{ keys: "ctrl+s" }]);
   });
 
+  it("hides desktop tools from Codex when full access is off", async () => {
+    coordinator.approvals.setFullAccess(false);
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map(({ name }) => name)).not.toContain("mouse");
+      expect((await call("keyboard", { keys: "enter" })).isError).toBe(true);
+    } finally {
+      coordinator.approvals.setFullAccess(true);
+    }
+  });
+
   it("refuses text and keys together", async () => {
     const result = await call("keyboard", { text: "hi", keys: "enter" });
     expect(result.isError).toBe(true);

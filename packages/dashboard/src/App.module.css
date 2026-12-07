@@ -14,6 +14,7 @@
 .sidebar {
   flex: none;
   min-width: 0;
+  max-width: 35vw;
   background: var(--panel);
 }
 

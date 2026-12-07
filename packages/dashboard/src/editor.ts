@@ -30,7 +30,7 @@ export function languageFor(path: string): Extension {
   return languages[extension]?.() ?? [];
 }
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.modifier], color: "var(--claude)" },
   { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "var(--ok)" },
   { tag: [tags.comment, tags.lineComment, tags.blockComment], color: "var(--ink-faint)", fontStyle: "italic" },

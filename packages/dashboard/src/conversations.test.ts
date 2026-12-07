@@ -51,3 +51,21 @@ describe("delegatedFrom", () => {
     expect(delegatedFrom(list, [main])).toEqual([]);
   });
 });
+
+describe("buildConversations", () => {
+  it("hides a queued reply that was cancelled before it ran, but still replies after it", () => {
+    const first = task("first", { status: "succeeded", startedAt: "2026-11-23T09:00:01.000Z", result: "done" });
+    const dropped = task("dropped", { continuesId: "first", status: "failed", error: "Cancelled by the user" });
+    const conversation = buildConversations([first, dropped]).byId.get("first");
+
+    expect(conversation?.turns.map((turn) => turn.id)).toEqual(["first"]);
+    expect(conversation?.current.id).toBe("first");
+    expect(conversation?.latest.id).toBe("dropped");
+  });
+
+  it("keeps a reply that was stopped while it ran", () => {
+    const first = task("first", { startedAt: "2026-11-23T09:00:01.000Z" });
+    const stopped = task("stopped", { continuesId: "first", status: "failed", startedAt: "2026-11-23T09:01:00.000Z" });
+    expect(buildConversations([first, stopped]).byId.get("first")?.turns).toHaveLength(2);
+  });
+});

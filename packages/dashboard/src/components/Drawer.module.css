@@ -8,6 +8,11 @@
   animation: fade var(--medium) var(--ease-soft) both;
 }
 
+.scrim[data-closing="true"] {
+  animation: fade-out var(--medium) var(--ease-soft) both;
+  pointer-events: none;
+}
+
 .drawer {
   position: fixed;
   top: 0;
@@ -21,6 +26,11 @@
   border-left: 3px solid var(--lane, var(--ink));
   box-shadow: -30px 0 80px -20px rgb(0 0 0 / 0.6);
   animation: slide-in var(--slow) var(--ease-out) both;
+}
+
+.drawer[data-closing="true"] {
+  animation: slide-out var(--medium) var(--ease-soft) both;
+  pointer-events: none;
 }
 
 .head {
@@ -56,6 +66,7 @@
 .close {
   padding: 6px 12px;
   border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
   background: none;
   font-family: var(--mono);
   font-size: 0.66rem;

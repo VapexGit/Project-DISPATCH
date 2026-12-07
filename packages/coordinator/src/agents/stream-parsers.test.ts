@@ -228,7 +228,8 @@ describe("ClaudeStreamParser", () => {
     push(result);
     expect(parser.done).toBe(false);
 
-    parser.expectResult();
+    parser.messageSent();
+    push({ type: "user", isReplay: true, message: { role: "user", content: "and then?" } });
     push(result);
     expect(parser.done).toBe(false);
 
@@ -237,6 +238,53 @@ describe("ClaudeStreamParser", () => {
     push(result);
     expect(parser.done).toBe(true);
     expect(events.at(-1)).toEqual({ kind: "error", text: "Agent stopped", ref: "b1" });
+  });
+
+  it("keeps listening when a message sent during the final reply is answered in a turn of its own", () => {
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
+    const init = { type: "system", subtype: "init", session_id: "s1" };
+    const replay = (content: string) => ({ type: "user", isReplay: true, message: { role: "user", content } });
+
+    parser.messageSent();
+    push(init);
+    push(replay("first"));
+    parser.messageSent();
+    push(result);
+    expect(parser.done).toBe(false);
+
+    push(init);
+    push(replay("second"));
+    push(result);
+    expect(parser.done).toBe(true);
+  });
+
+  it("is done after one result when a message sent during a tool call joins the same turn", () => {
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    parser.messageSent();
+    push({ type: "system", subtype: "init", session_id: "s1" });
+    push({ type: "user", isReplay: true, message: { role: "user", content: "first" } });
+    parser.messageSent();
+    push({ type: "user", isReplay: true, message: { role: "user", content: "also this" } });
+    push({ type: "result", subtype: "success", is_error: false, result: "ok" });
+    expect(parser.done).toBe(true);
+  });
+
+  it("counts a slash command sent mid-reply as taken when its turn starts, since Claude Code doesn't echo it", () => {
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
+    parser.messageSent();
+    push({ type: "system", subtype: "init", session_id: "s1" });
+    push({ type: "user", isReplay: true, message: { role: "user", content: "first" } });
+    parser.messageSent();
+    push(result);
+    expect(parser.done).toBe(false);
+    push({ type: "system", subtype: "init", session_id: "s1" });
+    push(result);
+    expect(parser.done).toBe(true);
   });
 
   it("shows the main thread as waiting once it has answered and background work still runs", () => {

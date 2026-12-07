@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskEvent } from "./api";
-import { appendEvents, mergeEvents } from "./hooks";
+import { TaskHistoryCache, appendEvents, mergeEvents } from "./hooks";
 
 function event(id: number): TaskEvent {
   return { id, taskId: "task", at: "2026-10-30T00:00:00Z", kind: "message", title: null, text: `event ${id}`, ref: null, parent: null };
@@ -29,5 +29,20 @@ describe("appendEvents", () => {
   it("returns the same list when a reconnect replays known events", () => {
     const current = [event(1), event(2)];
     expect(appendEvents(current, [event(1), event(2)])).toBe(current);
+  });
+});
+
+describe("TaskHistoryCache", () => {
+  it("keeps the most recently used histories and drops the oldest", () => {
+    const cache = new TaskHistoryCache();
+    const history = new Map();
+    for (let index = 0; index < 41; index++) cache.set(`task-${index}`, history);
+    cache.set("task-1", history);
+    cache.set("task-41", history);
+
+    expect(cache.get("task-0").size).toBe(0);
+    expect(cache.get("task-1")).toBe(history);
+    expect(cache.get("task-2")).not.toBe(history);
+    expect(cache.get("task-41")).toBe(history);
   });
 });

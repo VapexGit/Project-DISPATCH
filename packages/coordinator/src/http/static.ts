@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
-import { sendJson } from "./respond.js";
+import { decodePath, sendJson } from "./respond.js";
 
 const contentTypes: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -30,7 +30,7 @@ export function createStaticHandler(directory: string): StaticHandler {
   const indexPath = join(root, "index.html");
 
   return async (pathname, response) => {
-    const requested = normalize(join(root, decodeURIComponent(pathname)));
+    const requested = normalize(join(root, decodePath(pathname)));
     const candidate = requested.startsWith(root + sep) && (await isFile(requested)) ? requested : indexPath;
 
     if (!(await isFile(candidate))) {

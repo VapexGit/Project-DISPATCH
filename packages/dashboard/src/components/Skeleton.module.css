@@ -1,0 +1,41 @@
+.skeleton {
+  display: grid;
+  gap: 7px;
+  padding: 4px 0;
+  animation: fade-in var(--medium) var(--ease-soft) backwards;
+}
+
+.bar {
+  height: 0.6em;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+      90deg,
+      transparent 30%,
+      color-mix(in srgb, var(--ink) 9%, transparent) 50%,
+      transparent 70%
+    )
+    0 0 / 300% 100%,
+    color-mix(in srgb, var(--ink) 6%, transparent);
+  animation: sweep 1.6s linear infinite;
+}
+
+.bar:nth-child(3n + 1) {
+  width: 72%;
+}
+
+.bar:nth-child(3n + 2) {
+  width: 54%;
+}
+
+.bar:nth-child(3n) {
+  width: 64%;
+}
+
+@keyframes sweep {
+  from {
+    background-position: 100% 0, 0 0;
+  }
+  to {
+    background-position: 0 0, 0 0;
+  }
+}

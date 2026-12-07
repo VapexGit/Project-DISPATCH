@@ -1,5 +1,5 @@
 import { indentWithTab } from "@codemirror/commands";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { EditorView, basicSetup } from "codemirror";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -7,11 +7,17 @@ import { ApiError, type FileContent, api } from "../api";
 import { editorTheme, languageFor } from "../editor";
 import { type SelectedLines, sameSelection, selectionOf } from "../editor-selection";
 import { ago } from "../format";
+import { changedRange } from "../text-change";
 import type { FileChange } from "./ExplorerView";
 import styles from "./EditorViews.module.css";
 
-interface FileEditorProps {
-  readonly path: string;
+export interface RevealRequest {
+  readonly line: number;
+  readonly nonce: number;
+}
+
+interface TabMode {
+  readonly kind: "tab";
   readonly change: FileChange | undefined;
   readonly now: number;
   readonly chatOpen: boolean;
@@ -20,14 +26,29 @@ interface FileEditorProps {
   readonly onToggleChat: () => void;
 }
 
+interface InlineMode {
+  readonly kind: "inline";
+  readonly onOpenInTab: (() => void) | null;
+  readonly onClose: () => void;
+}
+
+interface FileEditorProps {
+  readonly path: string;
+  readonly reveal: RevealRequest | undefined;
+  readonly mode: TabMode | InlineMode;
+}
+
 type Notice =
   | { readonly kind: "saved" }
   | { readonly kind: "changedOnDisk"; readonly agent: string | null }
   | { readonly kind: "conflict" }
   | { readonly kind: "locked"; readonly message: string }
-  | { readonly kind: "error"; readonly message: string };
+  | { readonly kind: "error"; readonly message: string; readonly retry: "load" | "save" };
 
-export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelectionChange, onToggleChat }: FileEditorProps) {
+export function FileEditor({ path, reveal, mode }: FileEditorProps) {
+  const onDirtyChange = mode.kind === "tab" ? mode.onDirtyChange : undefined;
+  const onSelectionChange = mode.kind === "tab" ? mode.onSelectionChange : undefined;
+  const change = mode.kind === "tab" ? mode.change : undefined;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const saved = useRef("");
@@ -38,14 +59,27 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
   const [dirty, setDirty] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
   const saveRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
   const reported = useRef<SelectedLines | null>(null);
+  const loaded = useRef(false);
+  const pendingReveal = useRef<number | null>(null);
+
+  const applyReveal = useCallback(() => {
+    const editor = view.current;
+    const line = pendingReveal.current;
+    if (!editor || line === null || !loaded.current) return;
+    pendingReveal.current = null;
+    const target = editor.state.doc.line(Math.min(Math.max(line, 1), editor.state.doc.lines));
+    editor.dispatch({ selection: { anchor: target.from }, effects: EditorView.scrollIntoView(target.from, { y: "center" }) });
+    editor.focus();
+  }, []);
 
   const reportSelection = useCallback(
     (selection: SelectedLines | null) => {
       if (sameSelection(selection, reported.current)) return;
       reported.current = selection;
-      onSelectionChange(path, selection);
+      onSelectionChange?.(path, selection);
     },
     [onSelectionChange, path],
   );
@@ -55,7 +89,7 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
       if (dirtyRef.current === next) return;
       dirtyRef.current = next;
       setDirty(next);
-      onDirtyChange(path, next);
+      onDirtyChange?.(path, next);
     },
     [onDirtyChange, path],
   );
@@ -65,7 +99,8 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
       saved.current = content;
       hash.current = contentHash;
       const editor = view.current;
-      if (editor) editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: content } });
+      const change = editor ? changedRange(editor.state.doc.toString(), content) : null;
+      if (editor && change) editor.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) });
       markDirty(false);
     },
     [markDirty],
@@ -85,18 +120,21 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
         } else if (next.hash !== hash.current) {
           setNotice({ kind: "conflict" });
         }
+        loaded.current = true;
+        applyReveal();
       } catch (cause) {
-        setNotice({ kind: "error", message: cause instanceof Error ? cause.message : String(cause) });
+        setNotice({ kind: "error", message: cause instanceof Error ? cause.message : String(cause), retry: "load" });
       }
     },
-    [path, replaceDocument],
+    [path, replaceDocument, applyReveal],
   );
 
   const save = useCallback(
     async (force = false) => {
       const editor = view.current;
-      if (!editor || !dirtyRef.current) return;
+      if (!editor || !dirtyRef.current || savingNow.current) return;
       const content = editor.state.doc.toString();
+      savingNow.current = true;
       setSaving(true);
       try {
         const result = await api.saveFile(path, content, hash.current, force);
@@ -107,8 +145,9 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 409) setNotice({ kind: "conflict" });
         else if (cause instanceof ApiError && cause.status === 423) setNotice({ kind: "locked", message: cause.message });
-        else setNotice({ kind: "error", message: cause instanceof Error ? cause.message : String(cause) });
+        else setNotice({ kind: "error", message: cause instanceof Error ? cause.message : String(cause), retry: "save" });
       } finally {
+        savingNow.current = false;
         setSaving(false);
       }
     },
@@ -157,6 +196,14 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
     void load(null);
   }, [load]);
 
+  const revealLine = reveal?.line;
+  const revealNonce = reveal?.nonce;
+  useEffect(() => {
+    if (revealLine === undefined || revealNonce === undefined) return;
+    pendingReveal.current = revealLine;
+    applyReveal();
+  }, [revealLine, revealNonce, applyReveal]);
+
   const changedAt = change?.at;
   const changedBy = change?.agent ?? null;
   const seenChange = useRef(changedAt);
@@ -182,8 +229,21 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
   const segments = path.split("/");
   const readOnly = file !== null && (file.binary || file.truncated);
 
+  const closeInline = (): void => {
+    if (mode.kind !== "inline") return;
+    if (dirty && !window.confirm(`Discard unsaved changes to ${segments.at(-1)}?`)) return;
+    mode.onClose();
+  };
+
   return (
-    <div className={styles.view} {...(change ? { "data-agent": change.agent } : {})}>
+    <div
+      className={styles.view}
+      data-inline={mode.kind === "inline"}
+      onFocus={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) void load(null);
+      }}
+      {...(change ? { "data-agent": change.agent } : {})}
+    >
       <header className={styles.toolbar}>
         <span className={styles.breadcrumbs}>
           {segments.map((segment, index) => (
@@ -193,6 +253,11 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
           ))}
         </span>
         {dirty && <span className={styles.dirtyDot} title="Unsaved changes" />}
+        {file?.lockedBy && (
+          <span className={styles.chip} title="An agent holds this file's lock. Saving asks you to confirm.">
+            Locked by {file.lockedBy.split(":")[0]}
+          </span>
+        )}
         <span className={styles.grow} />
         {file && (
           <span className={styles.meta}>
@@ -204,14 +269,28 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
             {saving ? "Saving…" : "Save · Ctrl+S"}
           </button>
         )}
-        <button type="button" className={styles.action} aria-pressed={chatOpen} onClick={onToggleChat} title="Chat about this file beside the editor">
-          {chatOpen ? "Hide chat" : "Chat"}
-        </button>
+        {mode.kind === "tab" ? (
+          <button type="button" className={styles.action} aria-pressed={mode.chatOpen} onClick={mode.onToggleChat} title="Chat about this file beside the editor">
+            {mode.chatOpen ? "Hide chat" : "Chat"}
+          </button>
+        ) : (
+          <>
+            {mode.onOpenInTab && (
+              <button type="button" className={styles.action} onClick={mode.onOpenInTab}>
+                Open in tab
+              </button>
+            )}
+            <button type="button" className={styles.action} onClick={closeInline}>
+              Done
+            </button>
+          </>
+        )}
       </header>
 
-      {change && !notice && (
+      {mode.kind === "tab" && mode.change && !notice && (
         <div className={styles.banner} data-tone="agent">
-          {change.agent} {change.mark === "A" ? "created" : change.mark === "D" ? "deleted" : "changed"} this file {ago(change.at, now)}
+          {mode.change.agent} {mode.change.mark === "A" ? "created" : mode.change.mark === "D" ? "deleted" : "changed"} this file{" "}
+          {ago(mode.change.at, mode.now)}
         </div>
       )}
       {notice?.kind === "saved" && <div className={styles.banner} data-tone="ok">Saved</div>}
@@ -239,7 +318,14 @@ export function FileEditor({ path, change, now, chatOpen, onDirtyChange, onSelec
           </button>
         </div>
       )}
-      {notice?.kind === "error" && <div className={styles.banner} data-tone="error">{notice.message}</div>}
+      {notice?.kind === "error" && (
+        <div className={styles.banner} data-tone="error">
+          {notice.message}
+          <button type="button" className={styles.inlineAction} onClick={notice.retry === "load" ? reloadFromDisk : () => void save()}>
+            Retry
+          </button>
+        </div>
+      )}
       {file?.binary && <div className={styles.empty}>This is a binary file.</div>}
       {file?.truncated && <div className={styles.banner}>Showing the first 1 MB, read-only.</div>}
 

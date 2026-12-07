@@ -68,7 +68,7 @@ export function buildBriefing({ projectDir, agents, capabilities, notes }: Brief
     "## Shared resources",
     "- Call `acquire_lock(resource, ttlSeconds)` before you write anything the other agent might touch, and `release_lock(resource)` when you finish. Locks you still hold are released when your turn ends.",
     "- Resources: `file:<project-relative or absolute path>`, `studio:<studio_id>:<instance path>`, `browser:<profile>` and `desktop:main`. File locks belong to one project, so the same file name in another project is a different lock.",
-    "- `list_locks()` shows every lock held right now and who holds it.",
+    "- `list_locks()` shows the locks held right now in this project, plus the shared studio, browser and desktop locks, and who holds each. `list_tasks` also lists only this project's sessions. Pass `allProjects: true` to either one to see every project.",
     "- If a lock is held, work on something else, wait for it with `wait_for(locks)`, coordinate through a delegated task, or take it over. Never write to a locked resource.",
     "- To take over a lock, call `release_lock(resource, reason)` and then `acquire_lock`. Any agent can release any lock. `reason` says what you are about to do, and the session that held the lock gets it as a message.",
     "- Never revert or rewrite the other agent's work without saying so.",

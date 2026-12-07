@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type FileEntry, api } from "../api";
+import { Skeleton } from "./Skeleton";
 import styles from "./Sidebar.module.css";
 
 export interface FileChange {
@@ -56,7 +57,13 @@ export function ExplorerView({ projectName, changes, revision, activePath, onOpe
 
   const renderDir = (path: string, depth: number) => {
     const listing = listings.get(path);
-    if (!listing) return <div className={styles.note} style={{ paddingLeft: depth * 12 + 22 }}>Loading…</div>;
+    if (!listing) {
+      return (
+        <div className={styles.note} style={{ paddingLeft: depth * 12 + 22 }}>
+          <Skeleton label="Loading folder" lines={2} />
+        </div>
+      );
+    }
     if (listing === "error") return <div className={styles.note} style={{ paddingLeft: depth * 12 + 22 }}>Could not read this folder</div>;
     if (listing.length === 0) return <div className={styles.note} style={{ paddingLeft: depth * 12 + 22 }}>Empty</div>;
 

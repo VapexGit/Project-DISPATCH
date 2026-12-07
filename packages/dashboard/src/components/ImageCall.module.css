@@ -14,7 +14,7 @@
   width: 240px;
   aspect-ratio: 1;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   overflow: hidden;
 }
 
@@ -84,12 +84,21 @@
   animation: fade 0.15s ease both;
 }
 
+.lightbox[data-closing="true"] {
+  animation: fade-out var(--medium) var(--ease-soft) both;
+  pointer-events: none;
+}
+
 .lightbox img {
   max-width: 100%;
   max-height: calc(100% - 64px);
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   animation: pop var(--medium) var(--ease-out) backwards;
+}
+
+.lightbox[data-closing="true"] img {
+  animation: pop-out var(--medium) var(--ease-soft) both;
 }
 
 .caption {

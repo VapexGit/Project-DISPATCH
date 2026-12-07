@@ -143,14 +143,18 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
   server.registerTool(
     "list_tasks",
     {
-      description: "List recent tasks, newest first.",
+      description: "List recent tasks in your project, newest first. Pass allProjects: true to list tasks from every project.",
       inputSchema: {
         status: taskStatusSchema.optional(),
         limit: z.number().int().min(1).max(100).default(20),
+        allProjects: z.boolean().default(false),
       },
     },
-    ({ status, limit }) =>
-      respond(() => services.tasks.list(status ? { status, limit } : { limit }).map(summarize)),
+    ({ status, limit, allProjects }) =>
+      respond(() => {
+        const projectDir = allProjects ? null : services.tasks.projectDirFor(caller);
+        return services.tasks.list({ limit, ...(status ? { status } : {}), ...(projectDir ? { projectDir } : {}) }).map(summarize);
+      }),
   );
 
   server.registerTool(
@@ -167,9 +171,10 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     "list_locks",
     {
       description:
-        "List every lock held right now, with its holder (agent:taskId, or just the agent for a session Dispatch doesn't run) and when it expires. file: locks show the full path, so you can tell which project each belongs to.",
+        "List the locks held right now in your project, with each holder (agent:taskId, or just the agent for a session Dispatch doesn't run) and when it expires. studio:, browser: and desktop: locks are shared by every project, so they are always listed. Pass allProjects: true to also list file locks in other projects.",
+      inputSchema: { allProjects: z.boolean().default(false) },
     },
-    () => respond(() => services.locks.active()),
+    ({ allProjects }) => respond(() => services.locks.active(caller, allProjects)),
   );
 
   server.registerTool(
@@ -202,10 +207,10 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     },
     ({ questions, taskId }, extra) =>
       respond(() => {
-        const target = taskId ?? services.tasks.delegatorOf(caller);
-        const askedOf = services.tasks.get(target).agent;
-        return services.questions.askAgent(caller, askedOf, questions, extra.signal, (message) => {
-          services.tasks.deliver(caller, target, message);
+        const targetId = taskId ?? services.tasks.delegatorOf(caller);
+        const target = services.tasks.get(targetId);
+        return services.questions.askAgent(caller, { agent: target.agent, taskId: target.id }, questions, extra.signal, (message) => {
+          services.tasks.deliver(caller, targetId, message);
         });
       }),
   );
@@ -217,7 +222,7 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
         "Answer a question another session asked you with ask_agent. answers holds one list per question, in order: the option labels you pick (one unless the question lets you tick several) or your own words. The asking session gets the answers straight away.",
       inputSchema: { questionId: z.string().min(1), answers: answersSchema },
     },
-    ({ questionId, answers }) => respond(() => services.questions.answerAsAgent(caller, questionId, answers)),
+    ({ questionId, answers }) => respond(() => services.questions.answerAsAgent(caller, questionId, answers, (target) => services.tasks.isOwnSession(caller, target))),
   );
 
   server.registerTool(

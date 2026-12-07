@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import styles from "./EditorViews.module.css";
+import { Skeleton } from "./Skeleton";
 
 export function BriefingView() {
   const [text, setText] = useState<string | null>(null);
@@ -29,7 +30,7 @@ export function BriefingView() {
       {error && <div className={styles.banner} data-tone="error">{error}</div>}
       <div className={styles.scroll}>
         <div className={styles.column}>
-          <pre className={styles.briefing}>{text ?? "Loading…"}</pre>
+          {text === null ? !error && <Skeleton label="Loading briefing" lines={9} /> : <pre className={styles.briefing}>{text}</pre>}
         </div>
       </div>
     </div>

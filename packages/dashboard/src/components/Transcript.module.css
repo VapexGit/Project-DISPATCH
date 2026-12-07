@@ -95,7 +95,7 @@
   right: 0;
   padding: 1px 8px;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--panel);
   font: inherit;
   font-size: 0.6rem;
@@ -123,7 +123,7 @@
   padding: 8px 12px;
   border: 1px solid var(--lane);
   border-left-width: 3px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--lane) 9%, transparent);
   color: var(--ink);
   animation: rise var(--medium) var(--ease-out) backwards;
@@ -185,7 +185,7 @@
   flex: none;
   padding: 0 6px;
   border: 1px solid color-mix(in srgb, var(--fail) 45%, transparent);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: none;
   font: inherit;
   font-size: 0.9em;
@@ -330,4 +330,14 @@
 
 .turnUsage {
   color: var(--ink-faint);
+}
+
+.settled {
+  display: contents;
+}
+
+.settled .entry,
+.settled .thought,
+.settled .alert {
+  animation: none;
 }

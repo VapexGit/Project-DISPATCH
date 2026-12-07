@@ -188,14 +188,19 @@ describe("coordinator over MCP", () => {
     expect(status.waitingFor).not.toContain(doer.id);
 
     const questionId = polled.waitingQuestions[0]?.questionId ?? "";
-    const answered = await fetch(`${baseUrl}/api/questions/${questionId}/answer`, { method: "POST", body: JSON.stringify({ answers: [["20"]] }) });
+    const otherClaude = await connect("/mcp/claude");
+    const rejected = await call(otherClaude, "answer_question", { questionId, answers: [["10"]] });
+    await otherClaude.close();
+    const answered = await fetch(`${baseUrl}/api/questions/${questionId}/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: [["20"]] }) });
     expect(answered.status).toBe(200);
-    expect(json(await asking)).toEqual([{ question: "How many slots?", answer: ["20"] }]);
+    const outcome = await asking;
     await doerClient.close();
     await plannerClient.close();
     coordinator.tasks.cancel(doer.id);
     coordinator.tasks.cancel(planner.id);
     await coordinator.tasks.drain();
+    expect(rejected.isError).toBe(true);
+    expect(json(outcome)).toEqual([{ question: "How many slots?", answer: ["20"] }]);
   });
 
   it("waits for a delegated task over MCP and returns its result", async () => {
@@ -272,7 +277,7 @@ describe("coordinator over MCP", () => {
     await vi.waitFor(() => expect(coordinator.tasks.eventsFor(task.id).some((event) => event.kind === "question")).toBe(true));
     const question = coordinator.tasks.eventsFor(task.id).find((event) => event.kind === "question");
     const answer = (answers: string[][]) =>
-      fetch(`${baseUrl}/api/questions/${question?.ref}/answer`, { method: "POST", body: JSON.stringify({ answers }) });
+      fetch(`${baseUrl}/api/questions/${question?.ref}/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers }) });
 
     const waitingFor = async (): Promise<unknown> => ((await (await fetch(`${baseUrl}/api/status`)).json()) as { waitingFor: unknown }).waitingFor;
     expect(await waitingFor()).toEqual([task.id]);
@@ -301,7 +306,7 @@ describe("coordinator over MCP", () => {
 
     expect(json(await prompt({ command: "npm test" }))).toEqual({ behavior: "allow", updatedInput: { command: "npm test" } });
 
-    const setAccess = await fetch(`${baseUrl}/api/access`, { method: "PUT", body: JSON.stringify({ fullAccess: false }) });
+    const setAccess = await fetch(`${baseUrl}/api/access`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ fullAccess: false }) });
     expect(await setAccess.json()).toEqual({ fullAccess: false, alwaysAllowed: [] });
     expect(await (await fetch(`${baseUrl}/api/status`)).json()).toMatchObject({ fullAccess: false });
 
@@ -309,12 +314,12 @@ describe("coordinator over MCP", () => {
     await vi.waitFor(() => expect(coordinator.tasks.eventsFor(task.id).some((event) => event.kind === "question")).toBe(true));
     const question = coordinator.tasks.eventsFor(task.id).find((event) => event.kind === "question");
     expect(question?.text).toContain("Allow claude to run `npm test`?");
-    await fetch(`${baseUrl}/api/questions/${question?.ref}/answer`, { method: "POST", body: JSON.stringify({ answers: [["Use pnpm"]] }) });
+    await fetch(`${baseUrl}/api/questions/${question?.ref}/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: [["Use pnpm"]] }) });
     expect(json(await asking)).toEqual({ behavior: "deny", message: "The user said no to this. Carry on without it. They said: Use pnpm" });
 
     expect(json(await call(client, "permission_prompt", { tool_name: "mcp__coordinator__list_locks", input: {} }))).toMatchObject({ behavior: "allow" });
 
-    await fetch(`${baseUrl}/api/access`, { method: "PUT", body: JSON.stringify({ fullAccess: true }) });
+    await fetch(`${baseUrl}/api/access`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ fullAccess: true }) });
     await client.close();
     coordinator.tasks.cancel(task.id);
   });

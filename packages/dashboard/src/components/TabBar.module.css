@@ -33,6 +33,16 @@
   color: var(--ink);
 }
 
+.tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.tab[data-closing="true"] {
+  overflow: hidden;
+  pointer-events: none;
+  animation: collapse var(--medium) var(--ease-soft) forwards;
+}
+
 .tab[aria-selected="true"] {
   background: var(--bg);
   border-top-color: var(--lane, var(--ink));
@@ -69,6 +79,7 @@
   width: 20px;
   height: 20px;
   border: 0;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--ink-faint);
   font-size: 1rem;
@@ -78,8 +89,13 @@
 }
 
 .tab:hover .close,
+.tab:focus-within .close,
 .tab[aria-selected="true"] .close {
   opacity: 1;
+}
+
+.close:focus-visible {
+  outline-offset: -2px;
 }
 
 .close:hover {
@@ -97,4 +113,16 @@
   font-size: 0.62rem;
   font-weight: 700;
   animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes collapse {
+  from {
+    max-width: var(--tab-width);
+  }
+  to {
+    max-width: 0;
+    padding-inline: 0;
+    border-right-width: 0;
+    opacity: 0;
+  }
 }

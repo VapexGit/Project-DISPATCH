@@ -23,6 +23,12 @@ export function normalizeResource(resource: string, projectDir: string | null): 
   return `file:${full.replaceAll("\\", "/").toLowerCase()}`;
 }
 
+export function concernsProject(lock: Lock, projectDir: string): boolean {
+  if (!lock.resource.startsWith("file:")) return true;
+  const root = normalizeResource("file:.", projectDir);
+  return lock.resource === root || lock.resource.startsWith(root.endsWith("/") ? root : `${root}/`);
+}
+
 export function isActive(lock: Lock, now: Date): boolean {
   return Date.parse(lock.expiresAt) > now.getTime();
 }

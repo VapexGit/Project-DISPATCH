@@ -171,6 +171,7 @@ export class ClaudeAgent implements AgentAdapter {
           "stream-json",
           "--verbose",
           "--include-partial-messages",
+          "--replay-user-messages",
           ...claudeAccessFlags(request.fullAccess),
           "--chrome",
           "--disallowedTools",
@@ -182,10 +183,11 @@ export class ClaudeAgent implements AgentAdapter {
           cwd: request.cwd,
           stdin: (stream) => {
             input = stream;
+            parser.messageSent();
             stream.write(userLine(request.prompt, request.images));
             stream.write(contextUsageLine);
             request.inbox.listen((text, images) => {
-              parser.expectResult();
+              parser.messageSent();
               input?.write(userLine(text, images));
             });
             request.inbox.listenForStops((subagentId) => input?.write(claudeStopTaskLine(subagentId)));

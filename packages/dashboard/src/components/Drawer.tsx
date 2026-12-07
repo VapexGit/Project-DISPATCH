@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useClosing } from "../closing";
 import { useEscape } from "../hooks";
 import styles from "./Drawer.module.css";
 
@@ -11,18 +12,26 @@ interface DrawerProps {
 }
 
 export function Drawer({ title, eyebrow, agent, onClose, children }: DrawerProps) {
-  useEscape(onClose);
+  const { closing, close, onAnimationEnd } = useClosing(onClose);
+  useEscape(close);
 
   return (
     <>
-      <button type="button" className={styles.scrim} aria-label="Close" onClick={onClose} />
-      <aside className={styles.drawer} data-agent={agent} role="dialog" aria-modal="true">
+      <button type="button" className={styles.scrim} data-closing={closing} aria-label="Close" onClick={close} />
+      <aside
+        className={styles.drawer}
+        data-agent={agent}
+        data-closing={closing}
+        role="dialog"
+        aria-modal="true"
+        onAnimationEnd={onAnimationEnd}
+      >
         <header className={styles.head}>
           <div>
             {eyebrow && <span className={styles.eyebrow}>{eyebrow}</span>}
             <h2 className={styles.title}>{title}</h2>
           </div>
-          <button type="button" className={styles.close} onClick={onClose}>
+          <button type="button" className={styles.close} onClick={close}>
             Close
           </button>
         </header>

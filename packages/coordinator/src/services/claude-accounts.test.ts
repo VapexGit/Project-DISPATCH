@@ -28,6 +28,18 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("ClaudeAccounts with an API key", () => {
+  it("starts on the main account if the saved selection is corrupt", async () => {
+    writeFileSync(paths.stateFile, '{"active":');
+    expect((await accounts().snapshot()).active).toBe("main");
+  });
+
+  it("shows no email if Claude's global config is incomplete", async () => {
+    writeFileSync(paths.mainGlobalConfig, '{"oauthAccount":');
+    await expect(accounts().snapshot()).resolves.toMatchObject({
+      accounts: expect.arrayContaining([{ id: "main", name: expect.any(String), email: null, keyHint: null }]),
+    });
+  });
+
   it("gives Claude the key only while the API key account is in use, and keeps it after a restart", async () => {
     const first = accounts();
     await first.saveApiKey(key);

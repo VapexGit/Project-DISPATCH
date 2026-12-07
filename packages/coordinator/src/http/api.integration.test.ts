@@ -4,7 +4,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AgentRunError } from "../domain/errors.js";
 import { type Coordinator, FakeAgent, createCoordinator, createTestServer, untilAborted } from "../testing/fixtures.js";
+import { isLocalRequest } from "./server.js";
 
 let server: Server;
 let baseUrl: string;
@@ -130,6 +132,63 @@ describe("REST API", () => {
     expect(await get(`/api/tasks/${task.id}`)).toMatchObject({ status: "failed", error: "Cancelled by the user" });
   });
 
+  it("rejects requests from a different localhost port", async () => {
+    const otherOrigin = new URL(baseUrl);
+    otherOrigin.port = otherOrigin.port === "5173" ? "5174" : "5173";
+    const response = await fetch(`${baseUrl}/api/tasks`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: otherOrigin.origin },
+      body: "{}",
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it("accepts requests from the coordinator origin", async () => {
+    const response = await fetch(`${baseUrl}/api/status`, { headers: { origin: baseUrl } });
+    expect(response.status).toBe(200);
+  });
+
+  it("allows a configured Vite proxy origin with its forwarded host", () => {
+    const allowedHosts = new Set(["localhost", "127.0.0.1"]);
+    const devOrigin = "http://localhost:3000";
+    expect(isLocalRequest("localhost:3000", devOrigin, 4100, allowedHosts)).toBe(false);
+    expect(isLocalRequest("localhost:3000", devOrigin, 4100, allowedHosts, devOrigin)).toBe(true);
+    expect(isLocalRequest("localhost:3001", "http://localhost:3001", 4100, allowedHosts, devOrigin)).toBe(false);
+  });
+
+  it("requires JSON media types on JSON routes", async () => {
+    const response = await fetch(`${baseUrl}/api/tasks`, {
+      method: "POST",
+      headers: { "content-type": "text/plain; charset=utf-8" },
+      body: "{}",
+    });
+    expect(response.status).toBe(415);
+  });
+
+  it.each(["/%E0", "/api/tasks/%E0"])("rejects malformed URL encodings in %s", async (path) => {
+    expect((await fetch(`${baseUrl}${path}`)).status).toBe(400);
+  });
+
+  it.each(["/api/tasks/%E0/follow-up", "/api/tasks/missing/subagents/%E0/stop", "/api/questions/%E0/answer"])(
+    "rejects malformed URL encodings in POST %s",
+    async (path) => {
+      expect((await post(path, { prompt: "continue", answers: [["yes"]] })).status).toBe(400);
+    },
+  );
+
+  it("reports upstream agent failures as bad gateway", async () => {
+    const agent = coordinator.agents.get("claude");
+    const usageReport = agent.usageReport;
+    agent.usageReport = async () => { throw new AgentRunError("Agent unavailable"); };
+    try {
+      const response = await fetch(`${baseUrl}/api/usage?agent=claude`);
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ error: "Agent unavailable" });
+    } finally {
+      agent.usageReport = usageReport;
+    }
+  });
+
   it("rejects invalid requests", async () => {
     expect((await post("/api/tasks", { agent: "gemini", prompt: "x" })).status).toBe(400);
     expect((await post("/api/tasks", { agent: "claude", prompt: "   " })).status).toBe(400);
@@ -173,7 +232,9 @@ describe("REST API", () => {
 
     expect((await put({ path: "notes.txt", content: "stale", baseHash: original.hash })).status).toBe(409);
 
+    expect(await get("/api/file?path=notes.txt")).toMatchObject({ lockedBy: null });
     coordinator.locks.acquire({ agent: "codex", taskId: null }, "file:notes.txt", 60);
+    expect(await get("/api/file?path=notes.txt")).toMatchObject({ lockedBy: "codex" });
     const locked = await put({ path: "notes.txt", content: "mine", baseHash: hash });
     expect(locked.status).toBe(423);
     expect(((await locked.json()) as { error: string }).error).toMatch(/codex has locked notes.txt/);

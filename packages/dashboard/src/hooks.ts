@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { type CapabilitySnapshot, type CoordinatorStatus, type Task, type TaskEvent, api, taskEventSchema } from "./api";
 import { LiveStore, liveMessageSchema } from "./live";
 import { type Settings, defaultSettings, settingsSchema } from "./settings";
@@ -197,22 +197,56 @@ export function mergeEvents(known: ReadonlyMap<number, TaskEvent>, incoming: rea
   return next;
 }
 
+type TaskHistory = ReadonlyMap<number, TaskEvent>;
+
+const noHistory: TaskHistory = new Map();
+const historyLimit = 40;
+
+export class TaskHistoryCache {
+  private readonly histories = new Map<string, TaskHistory>();
+
+  get(taskId: string): TaskHistory {
+    return this.histories.get(taskId) ?? noHistory;
+  }
+
+  set(taskId: string, history: TaskHistory): void {
+    this.histories.delete(taskId);
+    this.histories.set(taskId, history);
+    const oldest = this.histories.keys().next().value;
+    if (this.histories.size > historyLimit && oldest !== undefined) this.histories.delete(oldest);
+  }
+}
+
+export const TaskHistoryContext = createContext<TaskHistoryCache | null>(null);
+
 export function useTaskEvents(taskId: string, live: readonly TaskEvent[]): TaskEvent[] {
-  const [known, setKnown] = useState<ReadonlyMap<number, TaskEvent>>(new Map());
+  const cache = useContext(TaskHistoryContext);
+  const [state, setState] = useState(() => ({ taskId, known: cache?.get(taskId) ?? noHistory }));
+  const known = state.taskId === taskId ? state.known : (cache?.get(taskId) ?? noHistory);
+
+  const merge = useCallback(
+    (incoming: readonly TaskEvent[]) =>
+      setState((current) => {
+        const base = current.taskId === taskId ? current.known : (cache?.get(taskId) ?? noHistory);
+        const next = mergeEvents(base, incoming);
+        cache?.set(taskId, next);
+        return next === current.known && current.taskId === taskId ? current : { taskId, known: next };
+      }),
+    [taskId, cache],
+  );
 
   useEffect(() => {
     let active = true;
-    setKnown(new Map());
     api.taskEvents(taskId).then(
-      (events) => active && setKnown((current) => mergeEvents(current, events)),
+      (events) => active && merge(events),
       () => {},
     );
     return () => {
       active = false;
     };
-  }, [taskId]);
+  }, [taskId, merge]);
 
-  useEffect(() => setKnown((current) => mergeEvents(current, live)), [live]);
+  useEffect(() => merge(live), [live, merge]);
 
   return useMemo(() => [...known.values()].sort((a, b) => a.id - b.id), [known]);
 }

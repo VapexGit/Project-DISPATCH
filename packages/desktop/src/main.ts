@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoordinatorProcess } from "./coordinator-process.js";
 import { type LaunchTarget, launchTarget, windowUrl } from "./launch-target.js";
+import { canOpenExternal, staysOnCoordinator } from "./navigation.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(app.getAppPath(), "..", "..");
@@ -55,13 +56,16 @@ function createWindow(target: LaunchTarget | null, first: boolean): void {
     webPreferences: { preload: join(here, "preload.cjs"), contextIsolation: true, sandbox: true },
   });
   created.once("ready-to-show", () => created.show());
+  const coordinatorUrl = new URL(coordinator.url);
   created.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    if (canOpenExternal(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
-  created.webContents.on("will-navigate", (event, url) => {
-    if (url.startsWith("file:")) event.preventDefault();
-  });
+  const guardNavigation = (event: { url: string; preventDefault(): void }): void => {
+    if (!staysOnCoordinator(event.url, coordinatorUrl)) event.preventDefault();
+  };
+  created.webContents.on("will-frame-navigate", guardNavigation);
+  created.webContents.on("will-redirect", guardNavigation);
   created.webContents.on("before-input-event", (event, input) => {
     const zoomInKey = input.key === "=" || input.key === "+";
     if (input.type !== "keyDown" || !input.control || input.alt || !zoomInKey) return;

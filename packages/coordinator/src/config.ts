@@ -10,6 +10,7 @@ const environmentSchema = z.object({
   COORDINATOR_PROJECT_DIR: z.string().min(1).optional(),
   COORDINATOR_HOST: z.string().default("127.0.0.1"),
   COORDINATOR_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
+  COORDINATOR_DEV_ORIGIN: z.url({ protocol: /^https?$/ }).refine((url) => URL.parse(url)?.origin === url, "Expected an HTTP origin without a path").optional(),
   COORDINATOR_DB: z.string().default("data/coordinator.db"),
   COORDINATOR_DASHBOARD_DIR: z.string().default(bundledDashboard),
   COORDINATOR_MAX_DEPTH: z.coerce.number().int().positive().default(2),
@@ -26,6 +27,7 @@ export interface Config {
   readonly initialProjectDir: string | null;
   readonly host: string;
   readonly port: number;
+  readonly devOrigin: string | undefined;
   readonly databasePath: string;
   readonly imagesDir: string;
   readonly attachmentsDir: string;
@@ -49,6 +51,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     initialProjectDir: parsed.COORDINATOR_PROJECT_DIR ? resolve(parsed.COORDINATOR_PROJECT_DIR) : null,
     host: parsed.COORDINATOR_HOST,
     port: parsed.COORDINATOR_PORT,
+    devOrigin: parsed.COORDINATOR_DEV_ORIGIN,
     databasePath: resolve(parsed.COORDINATOR_DB),
     imagesDir: join(dirname(resolve(parsed.COORDINATOR_DB)), "images"),
     attachmentsDir: join(dirname(resolve(parsed.COORDINATOR_DB)), "attachments"),

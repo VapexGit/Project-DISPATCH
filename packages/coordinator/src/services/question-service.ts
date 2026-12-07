@@ -7,7 +7,7 @@ import { type AnsweredQuestion, type Answers, type Question, agentQuestionMessag
 
 interface WaitingQuestion {
   readonly taskId: string;
-  readonly askedOf: string | null;
+  readonly target: { readonly agent: string; readonly taskId: string } | null;
   readonly questions: readonly Question[];
   readonly resolve: (answers: AnsweredQuestion[]) => void;
 }
@@ -35,7 +35,7 @@ export class QuestionService {
 
   askAgent(
     caller: Caller,
-    askedOf: string,
+    target: NonNullable<WaitingQuestion["target"]>,
     questions: readonly Question[],
     signal: AbortSignal,
     send: (message: string) => void,
@@ -43,17 +43,18 @@ export class QuestionService {
     if (!caller.taskId) throw new InvalidRequestError("ask_agent only works in sessions Dispatch runs. Use message_session instead.");
     const id = randomUUID();
     send(agentQuestionMessage(caller.agent, caller.taskId, id, questions));
-    return this.wait(id, caller.taskId, askedOf, questions, signal);
+    return this.wait(id, caller.taskId, target, questions, signal);
   }
 
   private wait(
     id: string,
     taskId: string,
-    askedOf: string | null,
+    target: WaitingQuestion["target"],
     questions: readonly Question[],
     signal: AbortSignal,
   ): Promise<AnsweredQuestion[]> {
-    this.record(taskId, { kind: "question", text: JSON.stringify(questions), ref: id, ...(askedOf ? { title: askedOf } : {}) });
+    if (signal.aborted) throw new InvalidRequestError("The question was withdrawn before it was answered");
+    this.record(taskId, { kind: "question", text: JSON.stringify(questions), ref: id, ...(target ? { title: target.agent } : {}) });
 
     return new Promise((resolve, reject) => {
       const withdraw = (): void => {
@@ -64,7 +65,7 @@ export class QuestionService {
       signal.addEventListener("abort", withdraw, { once: true });
       this.waiting.set(id, {
         taskId,
-        askedOf,
+        target,
         questions,
         resolve: (answers) => {
           signal.removeEventListener("abort", withdraw);
@@ -85,12 +86,12 @@ export class QuestionService {
   }
 
   waitingTaskIds(): string[] {
-    return [...this.waiting.values()].filter((question) => question.askedOf === null).map((question) => question.taskId);
+    return [...this.waiting.values()].filter((question) => question.target === null).map((question) => question.taskId);
   }
 
   agentQuestionsFrom(taskId: string): AgentQuestion[] {
-    return [...this.waiting.entries()].flatMap(([questionId, { taskId: asker, askedOf, questions }]) =>
-      asker === taskId && askedOf ? [{ questionId, askedOf, questions }] : [],
+    return [...this.waiting.entries()].flatMap(([questionId, { taskId: asker, target, questions }]) =>
+      asker === taskId && target ? [{ questionId, askedOf: target.agent, questions }] : [],
     );
   }
 
@@ -98,9 +99,10 @@ export class QuestionService {
     return this.settle(this.waitingFor(id), id, answers, null);
   }
 
-  answerAsAgent(caller: Caller, id: string, answers: Answers): AnsweredQuestion[] {
+  answerAsAgent(caller: Caller, id: string, answers: Answers, isOwnSession: (taskId: string) => boolean): AnsweredQuestion[] {
     const waiting = this.waitingFor(id);
-    if (!waiting.askedOf) throw new InvalidRequestError("That question is for the user, so only the user can answer it");
+    if (!waiting.target) throw new InvalidRequestError("That question is for the user, so only the user can answer it");
+    if (!isOwnSession(waiting.target.taskId)) throw new InvalidRequestError("That question is for another session");
     return this.settle(waiting, id, answers, caller.agent);
   }
 

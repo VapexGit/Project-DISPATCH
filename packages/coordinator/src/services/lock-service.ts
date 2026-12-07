@@ -1,6 +1,6 @@
 import { type Caller, holderOf } from "../domain/caller.js";
 import { InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
-import { type Lock, isActive, lockReleasedNotice, normalizeResource } from "../domain/lock.js";
+import { type Lock, concernsProject, isActive, lockReleasedNotice, normalizeResource } from "../domain/lock.js";
 import type { Clock, LockRepository, NoticeDelivery, SessionNotifier } from "../domain/ports.js";
 
 export class LockService {
@@ -25,8 +25,10 @@ export class LockService {
     return lock;
   }
 
-  active(): Lock[] {
-    return this.locks.activeAt(this.now().toISOString());
+  active(caller: Caller, allProjects: boolean): Lock[] {
+    const locks = this.locks.activeAt(this.now().toISOString());
+    const projectDir = this.sessions.projectDirFor(caller);
+    return allProjects || !projectDir ? locks : locks.filter((lock) => concernsProject(lock, projectDir));
   }
 
   heldByOther(caller: Caller, resource: string, projectDir: string | null): Lock | undefined {

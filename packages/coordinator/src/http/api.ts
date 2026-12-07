@@ -4,7 +4,7 @@ import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { claudeAccountIdSchema, claudeAccountNameSchema, claudeApiKeySchema, claudeSubscriptionIdSchema } from "../domain/claude-account.js";
 import { type EditorContext, editorContextSchema, withEditorContext } from "../domain/editor-context.js";
-import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError } from "../domain/errors.js";
+import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError, UnsupportedMediaTypeError } from "../domain/errors.js";
 import { useLimitResetBody } from "../domain/limit-resets.js";
 import { describeLimits } from "../domain/limits.js";
 import { learnModels } from "../domain/models.js";
@@ -20,7 +20,7 @@ import type { ProjectService } from "../services/project-service.js";
 import type { ApprovalService } from "../services/approval-service.js";
 import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
-import { sendJson } from "./respond.js";
+import { decodePath, sendJson } from "./respond.js";
 
 export interface ApiDependencies {
   readonly agents: AgentRegistry;
@@ -82,6 +82,8 @@ function projectOf(request: IncomingMessage, deps: ApiDependencies): string | nu
 }
 
 async function readJson(request: IncomingMessage, maxBytes = maxBodyBytes): Promise<unknown> {
+  const mediaType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
+  if (mediaType !== "application/json") throw new UnsupportedMediaTypeError("Content-Type must be application/json");
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
@@ -200,8 +202,12 @@ const routes: Readonly<Record<string, Route>> = {
     return { text };
   },
   "GET /files": (request, url, deps) => deps.projects.files(projectOf(request, deps)).list(url.searchParams.get("path") ?? ""),
-  "GET /file": (request, url, deps) =>
-    deps.projects.files(projectOf(request, deps)).read(parse(z.string().min(1), url.searchParams.get("path"))),
+  "GET /file": async (request, url, deps) => {
+    const path = parse(z.string().min(1), url.searchParams.get("path"));
+    const projectDir = projectOf(request, deps);
+    const file = await deps.projects.files(projectDir).read(path);
+    return { ...file, lockedBy: deps.locks.heldByOther(userCaller, `file:${path}`, projectDir)?.holder ?? null };
+  },
   "PUT /file": async (request, _url, deps) => {
     const body = parse(saveFileBody, await readJson(request));
     const projectDir = projectOf(request, deps);
@@ -252,7 +258,7 @@ const routes: Readonly<Record<string, Route>> = {
 function taskRoute(request: IncomingMessage, path: string, deps: ApiDependencies): unknown {
   const [, encodedId, action] = taskPath.exec(path) ?? [];
   if (!encodedId) return undefined;
-  const taskId = decodeURIComponent(encodedId);
+  const taskId = decodePath(encodedId);
   if (request.method === "GET" && !action) return deps.tasks.get(taskId);
   if (request.method === "GET" && action === "/events") return deps.tasks.eventsFor(taskId);
   if (request.method === "POST" && action === "/cancel") return deps.tasks.cancel(taskId);
@@ -266,21 +272,22 @@ async function followUpRoute(request: IncomingMessage, path: string, deps: ApiDe
     z.object({ ...promptFields, model: modelSettingSchema.optional(), effort: modelSettingSchema.optional() }),
     await readJson(request, maxPromptBodyBytes),
   );
-  return deps.tasks.followUp(decodeURIComponent(taskId), promptWithFiles(body, deps), { model: body.model, effort: body.effort }, saveImages(body.images, deps));
+  return deps.tasks.followUp(decodePath(taskId), promptWithFiles(body, deps), { model: body.model, effort: body.effort }, saveImages(body.images, deps));
 }
 
 function stopSubagentRoute(request: IncomingMessage, path: string, deps: ApiDependencies): unknown {
   const [, taskId, ref] = /^\/tasks\/([^/]+)\/subagents\/([^/]+)\/stop$/.exec(path) ?? [];
   if (request.method !== "POST" || !taskId || !ref) return undefined;
-  deps.tasks.stopSubagent(decodeURIComponent(taskId), decodeURIComponent(ref));
-  return deps.tasks.get(decodeURIComponent(taskId));
+  const id = decodePath(taskId);
+  deps.tasks.stopSubagent(id, decodePath(ref));
+  return deps.tasks.get(id);
 }
 
 async function answerRoute(request: IncomingMessage, path: string, deps: ApiDependencies): Promise<unknown> {
   const questionId = /^\/questions\/([^/]+)\/answer$/.exec(path)?.[1];
   if (request.method !== "POST" || !questionId) return undefined;
   const body = parse(z.object({ answers: answersSchema }), await readJson(request));
-  return deps.questions.answer(decodeURIComponent(questionId), body.answers);
+  return deps.questions.answer(decodePath(questionId), body.answers);
 }
 
 export async function handleApi(

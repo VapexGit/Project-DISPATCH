@@ -43,9 +43,17 @@ const tokenRefreshMarginMs = 5 * 60_000;
 const sharedFolders = ["projects", "file-history", "todos", "skills", "agents", "commands", "plugins"];
 const accountIds: readonly ClaudeAccountId[] = ["main", "second", "api"];
 
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+}
+
 function readState(stateFile: string): State {
   const text = existsSync(stateFile) ? readFileSync(stateFile, "utf8") : "{}";
-  return stateSchema.safeParse(JSON.parse(text)).data ?? { active: "main", names: {} };
+  return stateSchema.safeParse(parseJson(text)).data ?? { active: "main", names: {} };
 }
 
 function readApiKey(path: string): string | null {
@@ -55,12 +63,12 @@ function readApiKey(path: string): string | null {
 
 async function readToken(path: string): Promise<z.infer<typeof credentialsSchema>["claudeAiOauth"] | null> {
   const text = await readFile(path, "utf8").catch(() => "{}");
-  return credentialsSchema.safeParse(JSON.parse(text)).data?.claudeAiOauth ?? null;
+  return credentialsSchema.safeParse(parseJson(text)).data?.claudeAiOauth ?? null;
 }
 
 async function readGlobalConfig(path: string): Promise<z.infer<typeof globalConfigSchema>> {
   const text = await readFile(path, "utf8").catch(() => "{}");
-  return globalConfigSchema.safeParse(JSON.parse(text)).data ?? {};
+  return globalConfigSchema.safeParse(parseJson(text)).data ?? {};
 }
 
 export class ClaudeAccounts implements ClaudeAccountSource {

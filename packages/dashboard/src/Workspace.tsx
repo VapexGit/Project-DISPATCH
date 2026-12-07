@@ -9,6 +9,7 @@ import { BriefingView } from "./components/BriefingView";
 import { ChatIntro, ChatPanel } from "./components/ChatPanel";
 import { ClaudeAccountsDrawer } from "./components/ClaudeAccountsDrawer";
 import { type FileChange, ExplorerView } from "./components/ExplorerView";
+import type { RevealRequest } from "./components/FileEditor";
 import type { ModelSettings } from "./components/ModelPicker";
 import { OverviewView } from "./components/OverviewView";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
@@ -16,15 +17,17 @@ import { type AccessSwitch, PromptBar } from "./components/PromptBar";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SessionView } from "./components/SessionView";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { Skeleton } from "./components/Skeleton";
 import { SubagentView } from "./components/SubagentView";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar, type TabInfo } from "./components/TabBar";
 import { ToolsView } from "./components/ToolsView";
 import { buildConversations } from "./conversations";
 import type { EditorContext, SelectedLines } from "./editor-selection";
+import { OpenFileContext } from "./file-actions";
 import { fileMark } from "./file-changes";
 import { basename, firstLine, sessionName, shortId } from "./format";
-import { mergeEvents, useCapabilities, type useCoordinator, useNow, type useSettings } from "./hooks";
+import { TaskHistoryCache, TaskHistoryContext, mergeEvents, useCapabilities, type useCoordinator, useNow, type useSettings } from "./hooks";
 import { useBackgroundAlerts, useQuestionAlerts } from "./alerts";
 import { waitingQuestions } from "./questions";
 import { type ThemeId, themeLabels } from "./settings";
@@ -225,6 +228,15 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
   useBackgroundAlerts(events, tasksById, openTask);
   const openSubagent = useCallback((taskId: string, ref: string) => open({ kind: "subagent", taskId, ref }), [open]);
   const openFile = useCallback((path: string) => open({ kind: "file", path }), [open]);
+  const [taskHistory] = useState(() => new TaskHistoryCache());
+  const [reveal, setReveal] = useState<(RevealRequest & { readonly path: string }) | null>(null);
+  const openFileAt = useCallback(
+    (path: string, line: number) => {
+      open({ kind: "file", path });
+      setReveal((current) => ({ path, line, nonce: (current?.nonce ?? 0) + 1 }));
+    },
+    [open],
+  );
 
   const dispatchTask = useCallback(
     async (agent: string, prompt: string, choice: ModelChoice, images: readonly Attachment[]) => {
@@ -491,106 +503,114 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
   };
 
   return (
-    <div className={styles.app}>
-      <div className={styles.body}>
-        <ActivityBar
-          view={view}
-          sidebarOpen={settings.sidebarOpen}
-          panelOpen={settings.panelOpen}
-          running={running}
-          outdated={outdated.length}
-          onSwitchProject={() => setSwitcherOpen(true)}
-          onView={showView}
-          onOverview={() => open(overviewTab)}
-          onAgentDetails={() => open(agentDetailsTab)}
-          onTogglePanel={() => update("panelOpen", !settings.panelOpen)}
-          onOpenSettings={() => setSettingsOpen(true)}
-        />
+    <OpenFileContext.Provider value={openFileAt}>
+      <TaskHistoryContext.Provider value={taskHistory}>
+        <div className={styles.app}>
+          <div className={styles.body}>
+            <ActivityBar
+              view={view}
+              sidebarOpen={settings.sidebarOpen}
+              panelOpen={settings.panelOpen}
+              running={running}
+              outdated={outdated.length}
+              onSwitchProject={() => setSwitcherOpen(true)}
+              onView={showView}
+              onOverview={() => open(overviewTab)}
+              onAgentDetails={() => open(agentDetailsTab)}
+              onTogglePanel={() => update("panelOpen", !settings.panelOpen)}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
 
-        {settings.sidebarOpen && (
-          <>
-            <aside className={styles.sidebar} style={{ width: settings.sidebarWidth }}>
-              {renderSidebar()}
-            </aside>
-            <ResizeHandle axis="x" value={settings.sidebarWidth} min={200} max={640} onChange={(width) => update("sidebarWidth", width)} />
-          </>
-        )}
-
-        <div className={styles.main}>
-          <TabBar tabs={tabInfos} activeKey={keyOf(activeTab)} onActivate={setActiveKey} onClose={close} />
-          <div className={styles.work}>
-            <div className={styles.content}>
-              {tabs.map((tab) =>
-                tab.kind === "file" ? (
-                  <div key={keyOf(tab)} className={styles.pane} hidden={keyOf(tab) !== keyOf(activeTab)}>
-                    <Suspense fallback={<div className={styles.missing}>Loading editor…</div>}>
-                      <FileEditor
-                        path={tab.path}
-                        change={fileChanges.get(tab.path)}
-                        now={now}
-                        chatOpen={settings.chatOpen}
-                        onDirtyChange={onDirtyChange}
-                        onSelectionChange={onSelectionChange}
-                        onToggleChat={toggleChat}
-                      />
-                    </Suspense>
-                  </div>
-                ) : null,
-              )}
-              {activeTab.kind !== "file" && renderContent()}
-            </div>
-            {activeFile && settings.chatOpen && (
+            {settings.sidebarOpen && (
               <>
-                <ResizeHandle axis="x" invert value={settings.chatWidth} min={280} max={900} onChange={(width) => update("chatWidth", width)} />
-                <ChatPanel width={settings.chatWidth} inSession={chatId !== null} onNewChat={() => setChatId(null)} onClose={toggleChat}>
-                  {renderChat()}
-                </ChatPanel>
+                <aside className={styles.sidebar} style={{ width: settings.sidebarWidth }}>
+                  {renderSidebar()}
+                </aside>
+                <ResizeHandle axis="x" value={settings.sidebarWidth} min={200} max={640} onChange={(width) => update("sidebarWidth", width)} />
               </>
             )}
+
+            <div className={styles.main}>
+              <TabBar tabs={tabInfos} activeKey={keyOf(activeTab)} onActivate={setActiveKey} onClose={close} />
+              <div className={styles.work}>
+                <div className={styles.content}>
+                  {tabs.map((tab) =>
+                    tab.kind === "file" ? (
+                      <div key={keyOf(tab)} className={styles.pane} hidden={keyOf(tab) !== keyOf(activeTab)}>
+                        <Suspense fallback={<div className={styles.missing}><Skeleton label="Loading editor" lines={6} /></div>}>
+                          <FileEditor
+                            path={tab.path}
+                            reveal={reveal?.path === tab.path ? reveal : undefined}
+                            mode={{
+                              kind: "tab",
+                              change: fileChanges.get(tab.path),
+                              now,
+                              chatOpen: settings.chatOpen,
+                              onDirtyChange,
+                              onSelectionChange,
+                              onToggleChat: toggleChat,
+                            }}
+                          />
+                        </Suspense>
+                      </div>
+                    ) : null,
+                  )}
+                  {activeTab.kind !== "file" && renderContent()}
+                </div>
+                {activeFile && settings.chatOpen && (
+                  <>
+                    <ResizeHandle axis="x" invert value={settings.chatWidth} min={280} max={900} onChange={(width) => update("chatWidth", width)} />
+                    <ChatPanel width={settings.chatWidth} inSession={chatId !== null} onNewChat={() => setChatId(null)} onClose={toggleChat}>
+                      {renderChat()}
+                    </ChatPanel>
+                  </>
+                )}
+              </div>
+              {settings.panelOpen && (
+                <>
+                  <ResizeHandle axis="y" invert value={settings.panelHeight} min={120} max={640} onChange={(height) => update("panelHeight", height)} />
+                  <section className={styles.panel} style={{ height: settings.panelHeight }}>
+                    <ActivityFeed agents={agents} events={events} tasksById={tasksById} onSelect={openTask} onClose={closePanel} />
+                  </section>
+                </>
+              )}
+            </div>
           </div>
-          {settings.panelOpen && (
-            <>
-              <ResizeHandle axis="y" invert value={settings.panelHeight} min={120} max={640} onChange={(height) => update("panelHeight", height)} />
-              <section className={styles.panel} style={{ height: settings.panelHeight }}>
-                <ActivityFeed agents={agents} events={events} tasksById={tasksById} onSelect={openTask} onClose={closePanel} />
-              </section>
-            </>
+
+          <StatusBar
+            online={online}
+            project={project}
+            agents={agents}
+            tasks={tasks}
+            waiting={waitingFor?.length ?? 0}
+            onOpenWaiting={() => waitingFor?.[0] && openTask(waitingFor[0])}
+            outdated={outdated}
+            onOpenAgentDetails={() => open(agentDetailsTab)}
+            theme={settings.theme}
+            onSwitchProject={() => setSwitcherOpen(true)}
+            onCycleTheme={cycleTheme}
+            onOpenSettings={() => setSettingsOpen(true)}
+            claudeAccount={status?.claudeAccount ?? null}
+            onOpenClaudeAccounts={() => setClaudeAccountsOpen(true)}
+          />
+
+          {settingsOpen && <SettingsPanel settings={settings} onChange={update} onReset={reset} onClose={() => setSettingsOpen(false)} />}
+          {claudeAccountsOpen && status && (
+            <ClaudeAccountsDrawer accounts={status.claudeAccount} onChanged={() => void refresh()} onClose={() => setClaudeAccountsOpen(false)} />
+          )}
+          {switcherOpen && (
+            <ProjectSwitcher
+              project={project}
+              running={running}
+              now={now}
+              canLeave={canLeaveProject}
+              onSwitched={onProjectSwitched}
+              onCloseProject={closeProject}
+              onClose={() => setSwitcherOpen(false)}
+            />
           )}
         </div>
-      </div>
-
-      <StatusBar
-        online={online}
-        project={project}
-        agents={agents}
-        tasks={tasks}
-        waiting={waitingFor?.length ?? 0}
-        onOpenWaiting={() => waitingFor?.[0] && openTask(waitingFor[0])}
-        outdated={outdated}
-        onOpenAgentDetails={() => open(agentDetailsTab)}
-        theme={settings.theme}
-        onSwitchProject={() => setSwitcherOpen(true)}
-        onCycleTheme={cycleTheme}
-        onOpenSettings={() => setSettingsOpen(true)}
-        claudeAccount={status?.claudeAccount ?? null}
-        onOpenClaudeAccounts={() => setClaudeAccountsOpen(true)}
-      />
-
-      {settingsOpen && <SettingsPanel settings={settings} onChange={update} onReset={reset} onClose={() => setSettingsOpen(false)} />}
-      {claudeAccountsOpen && status && (
-        <ClaudeAccountsDrawer accounts={status.claudeAccount} onChanged={() => void refresh()} onClose={() => setClaudeAccountsOpen(false)} />
-      )}
-      {switcherOpen && (
-        <ProjectSwitcher
-          project={project}
-          running={running}
-          now={now}
-          canLeave={canLeaveProject}
-          onSwitched={onProjectSwitched}
-          onCloseProject={closeProject}
-          onClose={() => setSwitcherOpen(false)}
-        />
-      )}
-    </div>
+      </TaskHistoryContext.Provider>
+    </OpenFileContext.Provider>
   );
 }

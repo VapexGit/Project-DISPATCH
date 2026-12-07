@@ -151,8 +151,8 @@ export function SessionView(props: SessionViewProps) {
   };
 
   const copyResult = (): void => {
-    if (!latest.result) return;
-    void navigator.clipboard.writeText(latest.result).then(() => {
+    if (!current.result) return;
+    void navigator.clipboard.writeText(current.result).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     });
@@ -189,7 +189,7 @@ export function SessionView(props: SessionViewProps) {
             {files.length} {files.length === 1 ? "file" : "files"} changed
           </button>
         )}
-        {latest.result && (
+        {current.result && (
           <button type="button" className={styles.action} onClick={copyResult}>
             {copied ? "Copied" : "Copy result"}
           </button>

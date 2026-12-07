@@ -1,6 +1,8 @@
 import { createContext, memo, useContext, useMemo, useState } from "react";
 import type { Task, TaskEvent, TokenUsage } from "../api";
 import { type CallLine, type CliLook, lookFor } from "../cli";
+import { isProjectPath } from "../file-actions";
+import { fileMark } from "../file-changes";
 import { clock, duration, foldArgs } from "../format";
 import { CopyButton } from "./CopyButton";
 import { DiffView } from "./DiffView";
@@ -133,8 +135,9 @@ function OutputView({ event, call }: { readonly event: TaskEvent; readonly call?
   const look = useContext(LookContext);
   if (event.kind === "picture") return <Picture event={event} />;
   if (event.kind !== "diff") return <Output event={event} />;
-  if (!call) return <DiffView event={event} />;
-  return <DiffView event={event} describe={(added, removed) => look.diffSummary(call, added, removed)} />;
+  if (!call) return <DiffView event={event} path={null} />;
+  const path = call.kind === "file" && fileMark(call) !== "D" && isProjectPath(call.text) ? call.text : null;
+  return <DiffView event={event} path={path} describe={(added, removed) => look.diffSummary(call, added, removed)} />;
 }
 
 function ImageNodeView({ node, running }: { readonly node: TranscriptNode; readonly running: boolean }) {
@@ -281,6 +284,7 @@ export function Transcript({ taskId, agent, prompt, events, running, startedAt, 
   const lastMessage = useMemo(() => events.findLast((event) => event.kind === "message" && !event.parent)?.text, [events]);
   const look = lookFor(agent);
   const took = startedAt && finishedAt ? duration(Date.parse(startedAt), Date.parse(finishedAt)) : null;
+  const [settledId] = useState(() => events.reduce((latest, event) => Math.max(latest, event.id), 0));
 
   return (
     <LookContext.Provider value={look}>
@@ -289,9 +293,16 @@ export function Transcript({ taskId, agent, prompt, events, running, startedAt, 
           <span className={styles.caret}>{look.caret}</span>
           <pre>{prompt}</pre>
         </div>
-        {nodes.map((node, index) => (
-          <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} running={running} />
-        ))}
+        {nodes.map((node, index) => {
+          const view = <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} running={running} />;
+          return node.event.id <= settledId ? (
+            <div key={node.event.id} className={styles.settled}>
+              {view}
+            </div>
+          ) : (
+            view
+          );
+        })}
         {running && (
           <LiveTail
             taskId={taskId}

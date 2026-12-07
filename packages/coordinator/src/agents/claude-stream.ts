@@ -100,6 +100,7 @@ const lineSchema = z.union([
     }),
   }),
   z.object({ type: z.literal("control_response"), response: z.object({ response: z.object({ maxTokens: z.number() }) }) }),
+  z.object({ type: z.literal("user"), isReplay: z.literal(true) }),
   z.object({
     type: z.enum(["assistant", "user"]),
     parent_tool_use_id: z.string().nullable().optional(),
@@ -295,6 +296,8 @@ const workflowTool = "Workflow";
 export class ClaudeStreamParser {
   private outcomeValue: ClaudeOutcome | null = null;
   private awaitingResult = true;
+  private unconsumedMessages = 0;
+  private turnStartUnmatched = false;
   private readonly fileInputs = new Map<string, unknown>();
   private readonly agentParents = new Map<string, string | undefined>();
   private readonly toolNames = new Map<string, string>();
@@ -337,11 +340,17 @@ export class ClaudeStreamParser {
   }
 
   get done(): boolean {
-    return this.outcomeValue !== null && !this.awaitingResult && this.backgroundAgentReplies.size === 0 && this.backgroundShells.size === 0;
+    return (
+      this.outcomeValue !== null &&
+      !this.awaitingResult &&
+      this.unconsumedMessages === 0 &&
+      this.backgroundAgentReplies.size === 0 &&
+      this.backgroundShells.size === 0
+    );
   }
 
-  expectResult(): void {
-    this.awaitingResult = true;
+  messageSent(): void {
+    this.unconsumedMessages++;
   }
 
   push(line: string): void {
@@ -352,6 +361,12 @@ export class ClaudeStreamParser {
 
     if ("session_id" in event) {
       this.onSession(event.session_id, event.model ?? null);
+      this.turnStarted();
+      return;
+    }
+
+    if ("isReplay" in event) {
+      this.messageReplayed();
       return;
     }
 
@@ -438,6 +453,7 @@ export class ClaudeStreamParser {
     if ("is_error" in event) {
       this.outcomeValue = { isError: event.is_error, subtype: event.subtype, result: event.result ?? "" };
       this.awaitingResult = false;
+      this.turnStartUnmatched = false;
       this.finishedTurns = addUsage(this.finishedTurns, allModelsTokens(event.model_usage_since_last_result, event.usage));
       this.currentTurn = noUsage;
       this.openMessage = noUsage;
@@ -613,6 +629,22 @@ export class ClaudeStreamParser {
     const waitingFor = backgroundWorkSummary(this.backgroundAgentReplies.size, this.backgroundShells.size);
     const waitingOn = [...this.backgroundAgentReplies.keys(), ...this.backgroundShells];
     if (waitingFor) this.live({ phase: "waiting", detail: waitingFor, fresh: true, waitingOn });
+  }
+
+  private turnStarted(): void {
+    this.consumeMessage();
+    this.awaitingResult = true;
+    this.turnStartUnmatched = true;
+  }
+
+  private messageReplayed(): void {
+    if (this.turnStartUnmatched) this.turnStartUnmatched = false;
+    else this.consumeMessage();
+    this.awaitingResult = true;
+  }
+
+  private consumeMessage(): void {
+    this.unconsumedMessages = Math.max(0, this.unconsumedMessages - 1);
   }
 
   private finishShell(notice: TaskNotification): void {

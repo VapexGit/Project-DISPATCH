@@ -340,7 +340,7 @@
 }
 
 .bar[data-look="claude"] .box {
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .bar[data-look="codex"] .box {

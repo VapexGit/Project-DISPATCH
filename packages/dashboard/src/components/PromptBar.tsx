@@ -133,7 +133,10 @@ export function PromptBar(props: PromptBarProps) {
   useEffect(() => {
     if (!onStop) return;
     const stopOnEscape = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === "Escape" && !document.querySelector('[role="dialog"]')) onStop();
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target !== input.current && isTextField(target)) return;
+      onStop();
     };
     window.addEventListener("keydown", stopOnEscape);
     return () => window.removeEventListener("keydown", stopOnEscape);

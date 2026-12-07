@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { type TaskEvent, imageUrl } from "../api";
+import { useClosing } from "../closing";
 import { duration } from "../format";
 import { useEscape, useNow } from "../hooks";
 import styles from "./ImageCall.module.css";
@@ -15,9 +16,17 @@ function Creating({ since }: { readonly since: string }) {
 }
 
 function Lightbox({ image, onClose }: { readonly image: TaskEvent; readonly onClose: () => void }) {
-  useEscape(onClose);
+  const { closing, close, onAnimationEnd } = useClosing(onClose);
+  useEscape(close);
   return createPortal(
-    <div className={styles.lightbox} role="dialog" aria-label="Image preview" onClick={onClose}>
+    <div
+      className={styles.lightbox}
+      data-closing={closing}
+      role="dialog"
+      aria-label="Image preview"
+      onClick={close}
+      onAnimationEnd={onAnimationEnd}
+    >
       <img src={imageUrl(image.text)} alt={image.title ?? "Generated image"} />
       {image.title && <p className={styles.caption}>{image.title}</p>}
     </div>,
