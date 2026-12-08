@@ -287,6 +287,25 @@ describe("ClaudeStreamParser", () => {
     expect(parser.done).toBe(true);
   });
 
+  it("is done when a message sent during a turn a background agent's notification started is echoed", () => {
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
+    const init = { type: "system", subtype: "init", session_id: "s1" };
+    parser.messageSent();
+    push(init);
+    push({ type: "user", isReplay: true, message: { role: "user", content: "first" } });
+    push(assistant([{ type: "tool_use", id: "b1", name: "Agent", input: { description: "builder", run_in_background: true } }]));
+    push(user([{ type: "tool_result", tool_use_id: "b1", content: "Async agent launched successfully." }]));
+    push(result);
+    push({ type: "system", subtype: "task_notification", tool_use_id: "b1", status: "completed", summary: "built" });
+    push(init);
+    parser.messageSent();
+    push({ type: "user", isReplay: true, message: { role: "user", content: "also this" } });
+    push(result);
+    expect(parser.done).toBe(true);
+  });
+
   it("shows the main thread as waiting once it has answered and background work still runs", () => {
     const live: LiveUpdate[] = [];
     const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, () => {}, (update) => live.push(update));

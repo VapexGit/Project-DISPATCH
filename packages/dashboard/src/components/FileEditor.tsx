@@ -2,7 +2,7 @@ import { indentWithTab } from "@codemirror/commands";
 import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { EditorView, basicSetup } from "codemirror";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type FileContent, api } from "../api";
 import { editorTheme, languageFor } from "../editor";
 import { type SelectedLines, sameSelection, selectionOf } from "../editor-selection";
@@ -235,6 +235,12 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
     mode.onClose();
   };
 
+  const closeInlineOnEscape = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (mode.kind !== "inline" || event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    closeInline();
+  };
+
   return (
     <div
       className={styles.view}
@@ -242,6 +248,7 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
       onFocus={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) void load(null);
       }}
+      onKeyDown={closeInlineOnEscape}
       {...(change ? { "data-agent": change.agent } : {})}
     >
       <header className={styles.toolbar}>

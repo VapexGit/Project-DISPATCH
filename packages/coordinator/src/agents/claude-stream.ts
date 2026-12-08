@@ -632,9 +632,9 @@ export class ClaudeStreamParser {
   }
 
   private turnStarted(): void {
+    if (this.unconsumedMessages > 0) this.turnStartUnmatched = true;
     this.consumeMessage();
     this.awaitingResult = true;
-    this.turnStartUnmatched = true;
   }
 
   private messageReplayed(): void {
