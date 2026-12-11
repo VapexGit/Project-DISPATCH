@@ -1,4 +1,4 @@
-import { type CodexAccounts, codexAccountIdSchema } from "../services/codex-accounts.js";
+import { type CodexAccounts, codexAccountIdSchema, codexNameSchema } from "../services/codex-accounts.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
@@ -132,6 +132,11 @@ type Route = (request: IncomingMessage, url: URL, deps: ApiDependencies) => Prom
 
 const codexAccountBody = z.object({ account: codexAccountIdSchema });
 
+function codexAccounts(deps: ApiDependencies): CodexAccounts {
+  if (!deps.codexAccounts) throw new InvalidRequestError("Codex accounts are unavailable.");
+  return deps.codexAccounts;
+}
+
 const routes: Readonly<Record<string, Route>> = {
   "GET /status": async (request, _url, deps) => {
     const projectDir = projectOf(request, deps);
@@ -139,20 +144,33 @@ const routes: Readonly<Record<string, Route>> = {
       project: deps.projects.project(projectDir),
       agents: deps.agents.ids(),
       limits: deps.limits.all(),
-      codexAccount: deps.codexAccounts?.active(),
+      codexAccount: deps.codexAccounts?.snapshot(),
       claudeAccount: await deps.claudeAccounts.snapshot(),
       waitingFor: deps.questions.waitingTaskIds().filter((taskId) => deps.tasks.get(taskId).projectDir === projectDir),
       fullAccess: deps.approvals.fullAccess(),
     };
   },
+  "GET /codex-account/identity": async (_request, url, deps) => ({
+    email: await codexAccounts(deps).identity(parse(codexAccountIdSchema, url.searchParams.get("account")), AbortSignal.timeout(usageTimeoutMs)),
+  }),
+  "GET /codex-account/usage": async (_request, url, deps) => ({
+    report: await codexAccounts(deps).usage(parse(codexAccountIdSchema, url.searchParams.get("account")), AbortSignal.timeout(usageTimeoutMs)),
+  }),
   "POST /codex-account/use": async (request, _url, deps) => {
-    if (!deps.codexAccounts) throw new InvalidRequestError("Codex accounts are unavailable.");
-    return deps.codexAccounts.use(parse(codexAccountBody, await readJson(request)).account);
+    const accounts = codexAccounts(deps);
+    const { account } = parse(codexAccountBody, await readJson(request));
+    if (!(await accounts.identity(account, AbortSignal.timeout(usageTimeoutMs)))) throw new InvalidRequestError("Sign in to this account first.");
+    return accounts.use(account);
   },
   "POST /codex-account/sign-in": async (request, _url, deps) => {
-    if (!deps.codexAccounts) throw new InvalidRequestError("Codex accounts are unavailable.");
-    await deps.codexAccounts.signIn(parse(codexAccountBody, await readJson(request)).account);
-    return deps.codexAccounts.active();
+    const accounts = codexAccounts(deps);
+    await accounts.signIn(parse(codexAccountBody, await readJson(request)).account);
+    return accounts.snapshot().active;
+  },
+  "POST /codex-account/rename": async (request, _url, deps) => {
+    const { account, name } = parse(codexAccountBody.extend({ name: codexNameSchema }), await readJson(request));
+    codexAccounts(deps).rename(account, name);
+    return account;
   },
   "POST /claude-account/use": async (request, _url, deps) =>
     deps.claudeAccounts.use(parse(accountBody, await readJson(request)).account),

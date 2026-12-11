@@ -7,7 +7,7 @@ import { AgentDetailsView } from "./components/AgentDetailsView";
 import { AgentsView } from "./components/AgentsView";
 import { BriefingView } from "./components/BriefingView";
 import { ChatIntro, ChatPanel } from "./components/ChatPanel";
-import { ClaudeAccountsDrawer } from "./components/ClaudeAccountsDrawer";
+import { AccountsDrawer } from "./components/AccountsDrawer";
 import { type FileChange, ExplorerView } from "./components/ExplorerView";
 import type { RevealRequest } from "./components/FileEditor";
 import type { ModelSettings } from "./components/ModelPicker";
@@ -101,7 +101,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
   const [dirtyFiles, setDirtyFiles] = useState<ReadonlySet<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
-  const [claudeAccountsOpen, setClaudeAccountsOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState<"codex" | "claude" | null>(null);
   const [promptAgent, setPromptAgent] = useState("claude");
   const [focusToken, setFocusToken] = useState(0);
   const capabilities = useCapabilities();
@@ -591,14 +591,17 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
             onCycleTheme={cycleTheme}
             onOpenSettings={() => setSettingsOpen(true)}
             codexAccount={status?.codexAccount}
-            onCodexAccountChanged={() => void refresh()}
+            onOpenCodexAccounts={() => setAccountsOpen("codex")}
             claudeAccount={status?.claudeAccount ?? null}
-            onOpenClaudeAccounts={() => setClaudeAccountsOpen(true)}
+            onOpenClaudeAccounts={() => setAccountsOpen("claude")}
           />
 
           {settingsOpen && <SettingsPanel settings={settings} onChange={update} onReset={reset} onClose={() => setSettingsOpen(false)} />}
-          {claudeAccountsOpen && status && (
-            <ClaudeAccountsDrawer accounts={status.claudeAccount} onChanged={() => void refresh()} onClose={() => setClaudeAccountsOpen(false)} />
+          {accountsOpen === "claude" && status && (
+            <AccountsDrawer agent="claude" accounts={status.claudeAccount} onChanged={() => void refresh()} onClose={() => setAccountsOpen(null)} />
+          )}
+          {accountsOpen === "codex" && status?.codexAccount && (
+            <AccountsDrawer agent="codex" accounts={status.codexAccount} onChanged={() => void refresh()} onClose={() => setAccountsOpen(null)} />
           )}
           {switcherOpen && (
             <ProjectSwitcher

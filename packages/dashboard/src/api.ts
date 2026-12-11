@@ -87,6 +87,12 @@ export type ClaudeAccountId = z.infer<typeof claudeAccountIdSchema>;
 const codexAccountSchema = z.enum(["main", "second"]);
 export type CodexAccount = z.infer<typeof codexAccountSchema>;
 
+const codexAccountsSchema = z.object({
+  active: codexAccountSchema,
+  accounts: z.array(z.object({ id: codexAccountSchema, name: z.string(), email: z.string().nullable() })),
+});
+export type CodexAccounts = z.infer<typeof codexAccountsSchema>;
+
 const claudeAccountsSchema = z.object({
   active: claudeAccountIdSchema,
   accounts: z.array(z.object({ id: claudeAccountIdSchema, name: z.string(), email: z.string().nullable(), keyHint: z.string().nullable() })),
@@ -99,7 +105,7 @@ const statusSchema = z.object({
   agents: z.array(z.string()).min(1),
   limits: z.record(z.string(), agentLimitsSchema),
   claudeAccount: claudeAccountsSchema,
-  codexAccount: codexAccountSchema.optional(),
+  codexAccount: codexAccountsSchema.optional(),
   waitingFor: z.array(z.string()).default([]),
   fullAccess: z.boolean(),
 });
@@ -264,6 +270,9 @@ export const api = {
   forgetApproval: (entry: string) => post("/api/access/forget", accessSchema, { entry }),
   notes: () => request("/api/notes", z.object({ text: z.string() })),
   saveNotes: (text: string) => send("PUT", "/api/notes", z.object({ text: z.string() }), { text }),
+  codexAccountIdentity: (account: CodexAccount) => request(`/api/codex-account/identity?account=${query(account)}`, z.object({ email: z.string().nullable() })),
+  codexAccountUsage: (account: CodexAccount) => request(`/api/codex-account/usage?account=${query(account)}`, z.object({ report: z.string() })),
+  renameCodexAccount: (account: CodexAccount, name: string) => post("/api/codex-account/rename", codexAccountSchema, { account, name }),
   useCodexAccount: (account: CodexAccount) => post("/api/codex-account/use", codexAccountSchema, { account }),
   signInCodexAccount: (account: CodexAccount) => post("/api/codex-account/sign-in", codexAccountSchema, { account }),
   useClaudeAccount: (account: ClaudeAccountId) => post("/api/claude-account/use", claudeAccountsSchema, { account }),

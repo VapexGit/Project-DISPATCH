@@ -1,5 +1,4 @@
-import { CodexAccountControls } from "./CodexAccountControls";
-import type { ClaudeAccounts, CodexAccount, Project, Task } from "../api";
+import type { ClaudeAccounts, CodexAccounts, Project, Task } from "../api";
 import { type ThemeId, themeLabels } from "../settings";
 import styles from "./StatusBar.module.css";
 
@@ -16,8 +15,8 @@ interface StatusBarProps {
   readonly onSwitchProject: () => void;
   readonly onCycleTheme: () => void;
   readonly onOpenSettings: () => void;
-  readonly codexAccount: CodexAccount | undefined;
-  readonly onCodexAccountChanged: () => void;
+  readonly codexAccount: CodexAccounts | undefined;
+  readonly onOpenCodexAccounts: () => void;
   readonly claudeAccount: ClaudeAccounts | null;
   readonly onOpenClaudeAccounts: () => void;
 }
@@ -27,6 +26,7 @@ export function StatusBar(props: StatusBarProps) {
     props;
   const { claudeAccount, onOpenClaudeAccounts } = props;
   const queued = tasks.filter((task) => task.status === "queued").length;
+  const activeCodex = props.codexAccount?.accounts.find((account) => account.id === props.codexAccount?.active);
   const activeClaude = claudeAccount?.accounts.find((account) => account.id === claudeAccount.active);
 
   return (
@@ -59,7 +59,11 @@ export function StatusBar(props: StatusBarProps) {
         </button>
       )}
       <span className={styles.grow} />
-      {online && props.codexAccount && <CodexAccountControls active={props.codexAccount} onChanged={props.onCodexAccountChanged} />}
+      {activeCodex && (
+        <button type="button" className={styles.item} title={`${activeCodex.email ?? activeCodex.name} · click to switch Codex accounts`} onClick={props.onOpenCodexAccounts}>
+          ⇄ Codex: {activeCodex.name}
+        </button>
+      )}
       {activeClaude && (
         <button type="button" className={styles.item} title={`${activeClaude.keyHint ? `API key ${activeClaude.keyHint}` : (activeClaude.email ?? "Not signed in")} · click to switch Claude accounts`} onClick={onOpenClaudeAccounts}>
           ⇄ Claude: {activeClaude.name}

@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
-import { type ClaudeAccounts, api } from "../api";
+import { type ClaudeAccounts, type CodexAccounts, api } from "../api";
 import { Drawer } from "./Drawer";
-import styles from "./ClaudeAccountsDrawer.module.css";
+import styles from "./AccountsDrawer.module.css";
 
 type ClaudeAccount = ClaudeAccounts["accounts"][number];
 
-interface ClaudeAccountsDrawerProps {
-  readonly accounts: ClaudeAccounts;
+interface AccountsDrawerProps {
+  readonly agent: "claude" | "codex";
+  readonly accounts: ClaudeAccounts | CodexAccounts;
   readonly onChanged: () => void;
   readonly onClose: () => void;
 }
 
+const codexSignInNote = "Finish signing in to Codex in the terminal, then press Refresh.";
 const signInNote = "A terminal opened with Claude for this account. Sign in there (type /login if it doesn't ask), close it, then press Refresh.";
 const apiKeyNote =
   "Billed per token to the key's Claude Console organization, with no plan limits or limit resets. Connectors from your claude.ai account are off while it's in use.";
@@ -19,7 +21,7 @@ function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-function useUsage(account: ClaudeAccount, revision: number): string {
+function useUsage(account: ClaudeAccount, revision: number, codex: boolean): string {
   const [report, setReport] = useState("Loading usage…");
 
   useEffect(() => {
@@ -29,14 +31,15 @@ function useUsage(account: ClaudeAccount, revision: number): string {
     }
     let open = true;
     setReport("Loading usage…");
-    api.claudeAccountUsage(account.id).then(
+    const usage = codex && account.id !== "api" ? api.codexAccountUsage(account.id) : api.claudeAccountUsage(account.id);
+    usage.then(
       (usage) => open && setReport(usage.report),
       (cause: unknown) => open && setReport(errorText(cause)),
     );
     return () => {
       open = false;
     };
-  }, [account.id, account.email, revision]);
+  }, [account.id, account.email, revision, codex]);
 
   return report;
 }
@@ -76,18 +79,42 @@ function ApiKeyForm({ onSave }: ApiKeyFormProps) {
 
 interface AccountCardProps {
   readonly account: ClaudeAccount;
+  readonly codex: boolean;
   readonly active: boolean;
   readonly onChanged: () => void;
 }
 
-function AccountCard({ account, active, onChanged }: AccountCardProps) {
+function AccountCard({ account, active, onChanged, codex }: AccountCardProps) {
+  const { id } = account;
+  const [identity, setIdentity] = useState<string | null>();
+  const [check, setCheck] = useState(0);
+  const email = codex ? identity : account.email;
   const [name, setName] = useState(account.name);
   const [note, setNote] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [replacingKey, setReplacingKey] = useState(false);
-  const usage = useUsage(account, revision);
+  useEffect(() => {
+    if (!codex || id === "api") return;
+    let open = true;
+    setIdentity(undefined);
+    api.codexAccountIdentity(id).then(
+      (result) => {
+        if (open) setIdentity(result.email);
+      },
+      (cause: unknown) => {
+        if (!open) return;
+        setIdentity(null);
+        setNote(errorText(cause));
+      },
+    );
+    return () => {
+      open = false;
+    };
+  }, [codex, id, check]);
+
+  const usage = useUsage({ ...account, email: email ?? null }, revision, codex);
   const isApiKey = account.id === "api";
-  const ready = isApiKey ? account.keyHint !== null : account.email !== null;
+  const ready = isApiKey ? account.keyHint !== null : Boolean(email);
 
   useEffect(() => setName(account.name), [account.name]);
 
@@ -101,10 +128,21 @@ function AccountCard({ account, active, onChanged }: AccountCardProps) {
     );
   };
 
+  const signIn = (): void => {
+    if (codex && id !== "api") run(() => api.signInCodexAccount(id), codexSignInNote);
+    else run(() => api.signInClaudeAccount(id), signInNote);
+  };
+
+  const refresh = (): void => {
+    setNote(null);
+    setCheck((current) => current + 1);
+    onChanged();
+  };
+
   const saveName = (): void => {
     const trimmed = name.trim();
     if (trimmed === "" || trimmed === account.name) setName(account.name);
-    else run(() => api.renameClaudeAccount(account.id, trimmed));
+    else run(() => codex && id !== "api" ? api.renameCodexAccount(id, trimmed) : api.renameClaudeAccount(id, trimmed));
   };
 
   return (
@@ -127,7 +165,7 @@ function AccountCard({ account, active, onChanged }: AccountCardProps) {
             className={styles.use}
             disabled={!ready}
             title={ready ? undefined : isApiKey ? "Save an API key first" : "Sign in to this account first"}
-            onClick={() => run(() => api.useClaudeAccount(account.id))}
+            onClick={() => run(() => codex && id !== "api" ? api.useCodexAccount(id) : api.useClaudeAccount(id))}
           >
             Use this account
           </button>
@@ -149,11 +187,11 @@ function AccountCard({ account, active, onChanged }: AccountCardProps) {
         </div>
       ) : (
         <div className={styles.meta}>
-          <span className={styles.email}>{account.email ?? "Not signed in"}</span>
-          <button type="button" className={styles.link} onClick={() => run(() => api.signInClaudeAccount(account.id), signInNote)}>
-            {account.email === null ? "Sign in" : "Sign in again"}
+          <span className={styles.email}>{email === undefined ? "Checking account…" : email ?? "Not signed in"}</span>
+          <button type="button" className={styles.link} disabled={email === undefined} onClick={signIn}>
+            {email ? "Sign in again" : "Sign in"}
           </button>
-          {account.email !== null && (
+          {email && (
             <button type="button" className={styles.link} onClick={() => setRevision((current) => current + 1)}>
               Reload usage
             </button>
@@ -173,22 +211,33 @@ function AccountCard({ account, active, onChanged }: AccountCardProps) {
       {note && (
         <p className={styles.note}>
           {note}
-          <button type="button" className={styles.link} onClick={onChanged}>
+          <button type="button" className={styles.link} onClick={refresh}>
             Refresh
           </button>
         </p>
       )}
-      <pre className={styles.report}>{isApiKey ? apiKeyNote : usage}</pre>
+      <pre className={styles.report}>{isApiKey ? apiKeyNote : email === undefined ? "Loading usage…" : usage}</pre>
     </section>
   );
 }
 
-export function ClaudeAccountsDrawer({ accounts, onChanged, onClose }: ClaudeAccountsDrawerProps) {
+export function AccountsDrawer({ agent, accounts, onChanged, onClose }: AccountsDrawerProps) {
+  const codex = agent === "codex";
   return (
-    <Drawer eyebrow="Accounts" title="Claude" agent="claude" onClose={onClose}>
-      <p className={styles.hint}>New Claude tasks use the account in use. All accounts share chats, settings, skills and MCP servers.</p>
+    <Drawer eyebrow="Accounts" title={codex ? "Codex" : "Claude"} agent={agent} onClose={onClose}>
+      <p className={styles.hint}>
+        {codex
+          ? "New Codex turns use the selected account. Both accounts share chats, skills and generated images."
+          : "New Claude tasks use the account in use. All accounts share chats, settings, skills and MCP servers."}
+      </p>
       {accounts.accounts.map((account) => (
-        <AccountCard key={account.id} account={account} active={account.id === accounts.active} onChanged={onChanged} />
+        <AccountCard
+          key={account.id}
+          codex={codex}
+          account={"keyHint" in account ? account : { ...account, keyHint: null }}
+          active={account.id === accounts.active}
+          onChanged={onChanged}
+        />
       ))}
     </Drawer>
   );
