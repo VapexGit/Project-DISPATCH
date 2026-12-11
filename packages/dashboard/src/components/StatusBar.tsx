@@ -1,4 +1,5 @@
-import type { ClaudeAccounts, Project, Task } from "../api";
+import { CodexAccountControls } from "./CodexAccountControls";
+import type { ClaudeAccounts, CodexAccount, Project, Task } from "../api";
 import { type ThemeId, themeLabels } from "../settings";
 import styles from "./StatusBar.module.css";
 
@@ -15,6 +16,8 @@ interface StatusBarProps {
   readonly onSwitchProject: () => void;
   readonly onCycleTheme: () => void;
   readonly onOpenSettings: () => void;
+  readonly codexAccount: CodexAccount | undefined;
+  readonly onCodexAccountChanged: () => void;
   readonly claudeAccount: ClaudeAccounts | null;
   readonly onOpenClaudeAccounts: () => void;
 }
@@ -56,6 +59,7 @@ export function StatusBar(props: StatusBarProps) {
         </button>
       )}
       <span className={styles.grow} />
+      {online && props.codexAccount && <CodexAccountControls active={props.codexAccount} onChanged={props.onCodexAccountChanged} />}
       {activeClaude && (
         <button type="button" className={styles.item} title={`${activeClaude.keyHint ? `API key ${activeClaude.keyHint}` : (activeClaude.email ?? "Not signed in")} · click to switch Claude accounts`} onClick={onOpenClaudeAccounts}>
           ⇄ Claude: {activeClaude.name}

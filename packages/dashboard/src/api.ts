@@ -84,6 +84,9 @@ const claudeAccountIdSchema = z.enum(["main", "second", "api"]);
 
 export type ClaudeAccountId = z.infer<typeof claudeAccountIdSchema>;
 
+const codexAccountSchema = z.enum(["main", "second"]);
+export type CodexAccount = z.infer<typeof codexAccountSchema>;
+
 const claudeAccountsSchema = z.object({
   active: claudeAccountIdSchema,
   accounts: z.array(z.object({ id: claudeAccountIdSchema, name: z.string(), email: z.string().nullable(), keyHint: z.string().nullable() })),
@@ -96,6 +99,7 @@ const statusSchema = z.object({
   agents: z.array(z.string()).min(1),
   limits: z.record(z.string(), agentLimitsSchema),
   claudeAccount: claudeAccountsSchema,
+  codexAccount: codexAccountSchema.optional(),
   waitingFor: z.array(z.string()).default([]),
   fullAccess: z.boolean(),
 });
@@ -260,6 +264,8 @@ export const api = {
   forgetApproval: (entry: string) => post("/api/access/forget", accessSchema, { entry }),
   notes: () => request("/api/notes", z.object({ text: z.string() })),
   saveNotes: (text: string) => send("PUT", "/api/notes", z.object({ text: z.string() }), { text }),
+  useCodexAccount: (account: CodexAccount) => post("/api/codex-account/use", codexAccountSchema, { account }),
+  signInCodexAccount: (account: CodexAccount) => post("/api/codex-account/sign-in", codexAccountSchema, { account }),
   useClaudeAccount: (account: ClaudeAccountId) => post("/api/claude-account/use", claudeAccountsSchema, { account }),
   signInClaudeAccount: (account: ClaudeAccountId) => post("/api/claude-account/sign-in", claudeAccountsSchema, { account }),
   renameClaudeAccount: (account: ClaudeAccountId, name: string) => post("/api/claude-account/rename", claudeAccountsSchema, { account, name }),

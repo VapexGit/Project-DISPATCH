@@ -57,13 +57,14 @@ export class CodexAgent implements AgentAdapter {
     private readonly codexHome: string,
     private readonly images: ImageStore,
     private readonly command = "codex",
+    private readonly accountEnv: () => Readonly<Record<string, string>> = () => ({}),
   ) {}
 
   async describe(signal: AbortSignal): Promise<AgentCapabilities> {
     const [version, latestVersion, lines, userSkills, systemSkills] = await Promise.all([
       versionOf(this.command, signal),
       latestVersionOf(npmPackage, signal),
-      collectLines(this.command, ["mcp", "list"], signal),
+      collectLines(this.command, ["mcp", "list"], signal, this.accountEnv()),
       skillsIn(".codex", "skills"),
       skillsIn(".codex", "skills", ".system"),
     ]);
@@ -78,7 +79,7 @@ export class CodexAgent implements AgentAdapter {
   }
 
   async models(): Promise<readonly ModelOption[]> {
-    const json = await readFile(join(this.codexHome, "models_cache.json"), "utf8").catch(() => null);
+    const json = await readFile(join(this.accountEnv().CODEX_HOME ?? this.codexHome, "models_cache.json"), "utf8").catch(() => null);
     return json === null ? [] : parseCodexModels(json);
   }
 
@@ -91,11 +92,11 @@ export class CodexAgent implements AgentAdapter {
   }
 
   limitResets(signal: AbortSignal): Promise<readonly LimitReset[]> {
-    return codexLimitResets(this.command, signal);
+    return codexLimitResets(this.command, signal, this.accountEnv());
   }
 
   useLimitReset(id: string, signal: AbortSignal): Promise<LimitResetUse> {
-    return useCodexLimitReset(this.command, id, signal);
+    return useCodexLimitReset(this.command, id, signal, this.accountEnv());
   }
 
   update(signal: AbortSignal): Promise<void> {
@@ -121,6 +122,7 @@ export class CodexAgent implements AgentAdapter {
     );
     const output = await runProcess(this.command, ["app-server"], {
       cwd: request.cwd,
+      env: this.accountEnv(),
       stdin: (stream) => {
         input = stream;
         compaction.start();
@@ -137,7 +139,10 @@ export class CodexAgent implements AgentAdapter {
   }
 
   private async runTurns(request: AgentRunRequest): Promise<string> {
-    const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo, request.onUsage, request.onLimits);
+    const env = this.accountEnv();
+    const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo, request.onUsage, (limits) => {
+      if (this.accountEnv().CODEX_HOME === env.CODEX_HOME) request.onLimits(limits);
+    });
     const sessionsDir = join(this.codexHome, "sessions");
     const resumedFrom = request.resumeSessionId ? await rolloutSize(sessionsDir, request.resumeSessionId) : 0;
     const followers: RolloutFollower[] = [];
@@ -186,6 +191,7 @@ export class CodexAgent implements AgentAdapter {
       ],
       {
         cwd: request.cwd,
+        env,
         stdin: (stream) => {
           input = stream;
           session.start();

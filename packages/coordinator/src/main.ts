@@ -13,6 +13,7 @@ import { createStaticHandler } from "./http/static.js";
 import { createLogger } from "./logger.js";
 import { createMcpHandler } from "./mcp/handler.js";
 import { ApprovalService } from "./services/approval-service.js";
+import { CodexAccounts } from "./services/codex-accounts.js";
 import { ClaudeAccounts } from "./services/claude-accounts.js";
 import { CapabilityService } from "./services/capability-service.js";
 import { EventFeed } from "./services/event-feed.js";
@@ -40,9 +41,10 @@ const images = new FileImageStore(config.imagesDir);
 const attachments = new FileAttachmentStore(config.attachmentsDir);
 const limits = new LimitTracker();
 const claudeAccounts = new ClaudeAccounts(config.claudeAccounts, () => limits.clear("claude"), (env, signal) => claudeUsageReport("claude", env, signal));
+const codexAccounts = new CodexAccounts(config.codexHome, () => limits.clear("codex"));
 const agents = new AgentRegistry([
   new ClaudeAgent(images, claudeAccounts, config.toolTimeoutMs),
-  new CodexAgent(config.codexHome, images),
+  new CodexAgent(config.codexHome, images, "codex", () => codexAccounts.env()),
 ]);
 const taskRepository = new SqliteTaskRepository(database);
 const projects = new ProjectService(new SqliteProjectRepository(database), [taskRepository, ...agents.all()], logger);
@@ -98,7 +100,7 @@ setInterval(sweepUploads, uploadSweepMs).unref();
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
-  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, approvals },
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, codexAccounts, approvals },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
   devOrigin: config.devOrigin,

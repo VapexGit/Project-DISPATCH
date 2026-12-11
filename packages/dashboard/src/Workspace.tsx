@@ -590,6 +590,8 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
             onSwitchProject={() => setSwitcherOpen(true)}
             onCycleTheme={cycleTheme}
             onOpenSettings={() => setSettingsOpen(true)}
+            codexAccount={status?.codexAccount}
+            onCodexAccountChanged={() => void refresh()}
             claudeAccount={status?.claudeAccount ?? null}
             onOpenClaudeAccounts={() => setClaudeAccountsOpen(true)}
           />

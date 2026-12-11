@@ -1,3 +1,4 @@
+import { type CodexAccounts, codexAccountIdSchema } from "../services/codex-accounts.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
@@ -35,6 +36,7 @@ export interface ApiDependencies {
   readonly notes: NotesStore;
   readonly briefing: (projectDir: string | null) => string;
   readonly limits: LimitTracker;
+  readonly codexAccounts?: CodexAccounts;
   readonly claudeAccounts: ClaudeAccounts;
   readonly approvals: ApprovalService;
 }
@@ -128,6 +130,8 @@ function saveImages(images: PromptImages, deps: ApiDependencies): string[] {
 
 type Route = (request: IncomingMessage, url: URL, deps: ApiDependencies) => Promise<unknown> | unknown;
 
+const codexAccountBody = z.object({ account: codexAccountIdSchema });
+
 const routes: Readonly<Record<string, Route>> = {
   "GET /status": async (request, _url, deps) => {
     const projectDir = projectOf(request, deps);
@@ -135,10 +139,20 @@ const routes: Readonly<Record<string, Route>> = {
       project: deps.projects.project(projectDir),
       agents: deps.agents.ids(),
       limits: deps.limits.all(),
+      codexAccount: deps.codexAccounts?.active(),
       claudeAccount: await deps.claudeAccounts.snapshot(),
       waitingFor: deps.questions.waitingTaskIds().filter((taskId) => deps.tasks.get(taskId).projectDir === projectDir),
       fullAccess: deps.approvals.fullAccess(),
     };
+  },
+  "POST /codex-account/use": async (request, _url, deps) => {
+    if (!deps.codexAccounts) throw new InvalidRequestError("Codex accounts are unavailable.");
+    return deps.codexAccounts.use(parse(codexAccountBody, await readJson(request)).account);
+  },
+  "POST /codex-account/sign-in": async (request, _url, deps) => {
+    if (!deps.codexAccounts) throw new InvalidRequestError("Codex accounts are unavailable.");
+    await deps.codexAccounts.signIn(parse(codexAccountBody, await readJson(request)).account);
+    return deps.codexAccounts.active();
   },
   "POST /claude-account/use": async (request, _url, deps) =>
     deps.claudeAccounts.use(parse(accountBody, await readJson(request)).account),

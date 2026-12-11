@@ -63,7 +63,7 @@ export function codexResetOutcome(result: unknown): LimitResetUse {
   }
 }
 
-export async function codexAppServerRequest(command: string, method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
+export async function codexAppServerRequest(command: string, method: string, params: unknown, signal: AbortSignal, env: Readonly<Record<string, string>> = {}): Promise<unknown> {
   let input: Writable | null = null;
   let reply: z.infer<typeof replySchema> | null = null;
   const send = (message: unknown): void => {
@@ -71,6 +71,7 @@ export async function codexAppServerRequest(command: string, method: string, par
   };
   const output = await runProcess(command, ["app-server"], {
     cwd: tmpdir(),
+    env,
     signal,
     stdin: (stream) => {
       input = stream;
@@ -94,11 +95,11 @@ export async function codexAppServerRequest(command: string, method: string, par
   return answer.result;
 }
 
-export async function codexLimitResets(command: string, signal: AbortSignal): Promise<LimitReset[]> {
-  return parseCodexLimitResets(await codexAppServerRequest(command, "account/rateLimits/read", {}, signal));
+export async function codexLimitResets(command: string, signal: AbortSignal, env: Readonly<Record<string, string>> = {}): Promise<LimitReset[]> {
+  return parseCodexLimitResets(await codexAppServerRequest(command, "account/rateLimits/read", {}, signal, env));
 }
 
-export async function useCodexLimitReset(command: string, id: string, signal: AbortSignal): Promise<LimitResetUse> {
+export async function useCodexLimitReset(command: string, id: string, signal: AbortSignal, env: Readonly<Record<string, string>> = {}): Promise<LimitResetUse> {
   const params = { idempotencyKey: randomUUID(), creditId: id === nextCodexReset ? null : id };
-  return codexResetOutcome(await codexAppServerRequest(command, "account/rateLimitResetCredit/consume", params, signal));
+  return codexResetOutcome(await codexAppServerRequest(command, "account/rateLimitResetCredit/consume", params, signal, env));
 }
