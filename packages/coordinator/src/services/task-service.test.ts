@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DelegationRejectedError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
+import { ConflictError, DelegationRejectedError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
 import { FakeAgent, createCoordinator, testProjectDir, untilAborted } from "../testing/fixtures.js";
 
 const claude = { agent: "claude", taskId: null };
@@ -102,7 +102,7 @@ describe("TaskService", () => {
     const { tasks } = await createCoordinator([new FakeAgent("claude"), codex]);
     const first = tasks.delegate(claude, "codex", "work");
     const removed = tasks.followUp(first.id, "never mind");
-    tasks.cancel(removed.id);
+    tasks.withdraw(removed.id);
     await tasks.drain();
     tasks.followUp(removed.id, "more");
     await tasks.drain();
@@ -525,7 +525,7 @@ describe("TaskService", () => {
     const header = `Bearer ${codex.requests[0]?.coordinatorToken}`;
     expect(tasks.authenticates(running.id, header)).toBe(true);
     expect(tasks.authenticates(queued.id, header)).toBe(false);
-    expect(tasks.stopAll().stopped).toBe(2);
+    expect(tasks.stopAll()).toEqual({ stopped: 2, queuedCancelled: 1 });
     expect(tasks.authenticates(running.id, header)).toBe(false);
     await tasks.drain();
     expect(tasks.get(queued.id).status).toBe("failed");
@@ -533,11 +533,30 @@ describe("TaskService", () => {
     expect(codex.requests).toHaveLength(1);
   });
 
+  it("counts each cancellation request once across projects", async () => {
+    const { tasks, projects } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", untilAborted)]);
+    const first = tasks.delegate(claude, "codex", "first project");
+    const queued = tasks.followUp(first.id, "next");
+    const dir = mkdtempSync(join(tmpdir(), "coordinator-test-"));
+    tempDirs.push(dir);
+    await projects.open(dir);
+    const second = tasks.delegate(claude, "codex", "second project");
+
+    expect(second.projectDir).not.toBe(first.projectDir);
+    expect(tasks.stopAll()).toEqual({ stopped: 3, queuedCancelled: 1 });
+    expect(tasks.get(queued.id).status).toBe("failed");
+    expect(tasks.stopAll()).toEqual({ stopped: 0, queuedCancelled: 0 });
+    await tasks.drain();
+    for (const task of [first, second]) expect(tasks.get(task.id).error).toBe("Cancelled by the user");
+  });
+
   it("cancels running and queued tasks", async () => {
     const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", untilAborted)]);
     const running = tasks.delegate(claude, "codex", "long");
     const queued = tasks.followUp(running.id, "next");
 
+    expect(() => tasks.withdraw(running.id)).toThrow(ConflictError);
+    expect(tasks.get(running.id).status).toBe("running");
     expect(tasks.cancel(queued.id).status).toBe("failed");
     tasks.cancel(running.id);
     await tasks.drain();

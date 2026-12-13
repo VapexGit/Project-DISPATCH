@@ -1,7 +1,8 @@
+import { TaskTiming } from "./TimeLabels";
 import type { AgentLimits, AgentSkill, ModelChoice, Task, TaskEvent } from "../api";
 import type { Attachment } from "../attachments";
 import { newChatDraft } from "../drafts";
-import { firstLine, isOutput, timing } from "../format";
+import { firstLine, isOutput } from "../format";
 import type { Transcriber } from "../transcriber";
 import { EventLine } from "./EventLine";
 import type { ModelSettings } from "./ModelPicker";
@@ -12,12 +13,12 @@ import styles from "./EditorViews.module.css";
 const recentCount = 10;
 
 interface OverviewViewProps {
+  readonly activityNotice: string | null;
   readonly agents: readonly string[];
   readonly tasks: readonly Task[];
   readonly events: readonly TaskEvent[];
   readonly tasksById: ReadonlyMap<string, Task>;
   readonly layout: "columns" | "stacked";
-  readonly now: number;
   readonly promptAgent: string;
   readonly focusToken: number;
   readonly transcriber: Transcriber;
@@ -30,12 +31,13 @@ interface OverviewViewProps {
 }
 
 export function OverviewView(props: OverviewViewProps) {
-  const { agents, tasks, events, tasksById, layout, now, promptAgent, focusToken, transcriber, models, access, limits, skills, onOpenTask, onSubmit } = props;
+  const { agents, tasks, events, tasksById, layout, promptAgent, focusToken, transcriber, models, access, limits, skills, onOpenTask, onSubmit } = props;
 
   return (
     <div className={styles.view}>
       <div className={styles.scroll}>
         <div className={styles.overview} data-layout={layout}>
+          {!agents.length && <p className={styles.muted}>No agents configured.</p>}
           {agents.map((agent, index) => {
             const own = tasks.filter((task) => task.agent === agent);
             const running = own.find((task) => task.status === "running");
@@ -72,14 +74,14 @@ export function OverviewView(props: OverviewViewProps) {
                   <button type="button" className={styles.current} onClick={() => onOpenTask(running.id)}>
                     <StatusIcon status="running" />
                     <span>{firstLine(running.prompt, 140)}</span>
-                    <small>{timing(running, now)}</small>
+                    <small><TaskTiming task={running} /></small>
                   </button>
                 ) : (
                   <div className={styles.idle}>Waiting for work</div>
                 )}
                 <div className={styles.recent}>
                   {recent.length === 0 ? (
-                    <p className={styles.muted}>No activity yet.</p>
+                    <p className={styles.muted}>{props.activityNotice ?? "No activity yet."}</p>
                   ) : (
                     recent.map((event) => <EventLine key={event.id} event={event} clamp onSelect={onOpenTask} />)
                   )}

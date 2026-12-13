@@ -2,6 +2,7 @@
 
 :root {
   --scale: 1;
+  --ui: "Instrument Sans", "Segoe UI", sans-serif;
   --gap: 18px;
   --pad: 18px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -9,6 +10,13 @@
   --fast: 120ms;
   --medium: 200ms;
   --slow: 320ms;
+  --pulse-fast: 1s;
+  --pulse: 1.2s;
+  --pulse-medium: 1.4s;
+  --pulse-slow: 1.6s;
+  --sweep-slow: 2.4s;
+  --sweep: 2.2s;
+  --spin: 0.8s;
   --radius-sm: 4px;
   --radius-md: 8px;
   font-size: calc(17.6px * var(--scale));

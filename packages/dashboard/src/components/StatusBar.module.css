@@ -2,13 +2,14 @@
   flex: none;
   display: flex;
   align-items: stretch;
-  height: 24px;
+  height: max(26px, 1.4rem);
   border-top: 1px solid var(--line);
   background: var(--chrome);
-  font-family: var(--mono);
-  font-size: 0.62rem;
+  font-family: var(--ui);
+  font-size: 0.68rem;
   color: var(--ink-dim);
-  overflow: hidden;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .item {
@@ -63,7 +64,7 @@ button.item:disabled {
 .item[data-working="true"] .agentDot {
   background: var(--lane);
   box-shadow: 0 0 6px var(--lane);
-  animation: pulse 1.2s ease-in-out infinite;
+  animation: pulse var(--pulse) ease-in-out infinite;
 }
 
 .grow {

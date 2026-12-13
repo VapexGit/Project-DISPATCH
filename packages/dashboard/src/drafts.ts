@@ -1,9 +1,13 @@
+import { createContext, type SetStateAction, useContext, useMemo, useSyncExternalStore } from "react";
+import type { Attachment } from "./attachments";
 import { z } from "zod";
 
 const draftsKey = "dispatch.drafts";
 const draftsSchema = z.record(z.string(), z.string());
 
 export const newChatDraft = "new";
+
+export const DraftsContext = createContext<Map<string, PromptDraft> | null>(null);
 
 type DraftStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -22,4 +26,70 @@ export function readDraft(storage: DraftStorage, key: string): string {
 export function saveDraft(storage: DraftStorage, key: string, text: string): void {
   const { [key]: _previous, ...others } = readAll(storage);
   storage.setItem(draftsKey, JSON.stringify(text ? { ...others, [key]: text } : others));
+}
+
+interface Draft {
+  readonly prompt: string;
+  readonly attachments: readonly Attachment[];
+  readonly sending: boolean;
+}
+
+export class PromptDraft {
+  private current: Draft;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private readonly storage: DraftStorage, private readonly key: string) {
+    this.current = { prompt: readDraft(storage, key), attachments: [], sending: false };
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  snapshot = () => this.current;
+
+  private update(next: Draft): void {
+    if (next.prompt !== this.current.prompt) saveDraft(this.storage, this.key, next.prompt);
+    this.current = next;
+    for (const notify of this.listeners) notify();
+  }
+
+  setPrompt = (value: SetStateAction<string>): void => {
+    this.update({ ...this.current, prompt: typeof value === "function" ? value(this.current.prompt) : value });
+  };
+
+  setAttachments = (change: (files: readonly Attachment[]) => readonly Attachment[]): void => {
+    this.update({ ...this.current, attachments: change(this.current.attachments) });
+  };
+
+  async submit(send: () => Promise<void>): Promise<void> {
+    if (this.current.sending) return;
+    const submitted = this.current;
+    this.update({ prompt: "", attachments: [], sending: true });
+    try {
+      await send();
+    } catch (error) {
+      this.update({
+        prompt: [submitted.prompt, this.current.prompt].filter(Boolean).join("\n\n"),
+        attachments: [...submitted.attachments, ...this.current.attachments],
+        sending: false,
+      });
+      throw error;
+    }
+    this.update({ ...this.current, sending: false });
+  }
+}
+
+export function usePromptDraft(key: string) {
+  const drafts = useContext(DraftsContext);
+  const draft = useMemo(() => {
+    const existing = drafts?.get(key);
+    if (existing) return existing;
+    const created = new PromptDraft(sessionStorage, key);
+    drafts?.set(key, created);
+    return created;
+  }, [drafts, key]);
+  const state = useSyncExternalStore(draft.subscribe, draft.snapshot);
+  return { draft, ...state };
 }

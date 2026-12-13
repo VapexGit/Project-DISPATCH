@@ -14,13 +14,19 @@
 .sidebar {
   flex: none;
   min-width: 0;
-  max-width: 35vw;
   background: var(--panel);
 }
 
 .main {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.area {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -33,7 +39,7 @@
 
 .content {
   flex: 1;
-  min-width: 0;
+  min-width: min(460px, 100%);
   min-height: 0;
 }
 
@@ -60,10 +66,17 @@
   display: grid;
   place-items: center;
   height: 100%;
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
-  color: var(--ink-faint);
+  font-family: var(--ui);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+  color: var(--ink-dim);
   background: var(--backdrop), var(--bg);
+}
+
+.notice {
+  padding: 5px 12px;
+  background: color-mix(in srgb, var(--fail) 12%, var(--panel));
+  color: var(--ink);
+  font: 0.75rem/1.5 var(--ui);
+  text-align: center;
 }

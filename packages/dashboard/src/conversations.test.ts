@@ -17,6 +17,7 @@ function task(id: string, overrides: Partial<Task> = {}): Task {
     effort: null,
     ranModel: null,
     ranEffort: null,
+    images: [],
     usage: null,
     depth: 1,
     status: "succeeded",

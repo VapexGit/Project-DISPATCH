@@ -66,13 +66,23 @@
     )
     0 0 / 250% 100%,
     color-mix(in srgb, var(--ink) 5%, var(--panel));
-  animation: shimmer 1.6s linear infinite;
+  animation: shimmer var(--pulse-slow) linear infinite;
+}
+
+.lightbox::backdrop {
+  background: transparent;
 }
 
 .lightbox {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  margin: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  height: 100%;
+  color: inherit;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -81,7 +91,7 @@
   padding: 32px;
   background: rgb(0 0 0 / 0.82);
   cursor: zoom-out;
-  animation: fade 0.15s ease both;
+  animation: fade-in var(--fast) ease both;
 }
 
 .lightbox[data-closing="true"] {
@@ -121,12 +131,6 @@
   }
   to {
     background-position: -150% 0, 0 0;
-  }
-}
-
-@keyframes fade {
-  from {
-    opacity: 0;
   }
 }
 

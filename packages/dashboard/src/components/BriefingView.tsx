@@ -8,6 +8,8 @@ export function BriefingView() {
   const [error, setError] = useState<string | null>(null);
 
   const load = (): void => {
+    setError(null);
+    setText(null);
     api.briefing().then(
       (briefing) => setText(briefing.text),
       (cause: unknown) => setError(String(cause)),
@@ -30,7 +32,7 @@ export function BriefingView() {
       {error && <div className={styles.banner} data-tone="error">{error}</div>}
       <div className={styles.scroll}>
         <div className={styles.column}>
-          {text === null ? !error && <Skeleton label="Loading briefing" lines={9} /> : <pre className={styles.briefing}>{text}</pre>}
+          {text === null ? !error && <Skeleton label="Loading briefing" lines={9} /> : text.trim() ? <pre className={styles.briefing}>{text}</pre> : <p className={styles.muted}>The briefing is empty.</p>}
         </div>
       </div>
     </div>

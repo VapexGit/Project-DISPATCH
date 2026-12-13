@@ -1,4 +1,5 @@
 .bar {
+  container-type: inline-size;
   position: relative;
   flex: none;
   padding: 10px 16px 12px;
@@ -17,7 +18,7 @@
   border: 1px solid var(--line-strong);
   background: var(--panel);
   box-shadow: 0 -8px 24px color-mix(in srgb, var(--ink) 12%, transparent);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: 0.78rem;
   animation: rise var(--fast) var(--ease-out) backwards;
 }
@@ -57,9 +58,7 @@
 .menuKind {
   flex: none;
   color: var(--ink-faint);
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font-size: 0.69rem;
 }
 
 .menuKeys {
@@ -69,7 +68,7 @@
   border-top: 1px solid var(--line);
   background: var(--panel);
   color: var(--ink-faint);
-  font-size: 0.62rem;
+  font-size: 0.69rem;
 }
 
 .box {
@@ -90,7 +89,7 @@
 
 .caret {
   padding-top: 3px;
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-weight: 600;
   color: var(--lane);
 }
@@ -102,13 +101,13 @@
   border: 0;
   background: none;
   resize: none;
-  font-family: var(--mono);
-  font-size: 0.88rem;
+  font-family: var(--ui);
+  font-size: 0.84rem;
   line-height: 1.6;
   outline: none;
   field-sizing: content;
   min-height: calc(3lh + 6px);
-  max-height: calc(12lh + 6px);
+  max-height: min(24vh, calc(12lh + 6px));
   overflow-y: auto;
 }
 
@@ -121,11 +120,9 @@
   border: 0;
   background: var(--lane);
   color: var(--bg);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: 0.68rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
 
 .send:not(:disabled):hover {
@@ -141,11 +138,9 @@
   border: 1px solid var(--fail);
   background: none;
   color: var(--fail);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: 0.68rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
 
 .stop:hover {
@@ -259,13 +254,13 @@
   box-shadow: 0 0 0 2px var(--fail);
   opacity: calc(0.25 + var(--level, 0) * 0.75);
   transform: scale(calc(1 + var(--level, 0) * 0.35));
-  transition: transform 100ms linear, opacity 100ms linear;
+  transition: transform var(--fast) linear, opacity var(--fast) linear;
   pointer-events: none;
 }
 
 .mic[data-phase="finishing"] {
   color: var(--lane);
-  animation: pulse 1s ease-in-out infinite;
+  animation: pulse var(--pulse-fast) ease-in-out infinite;
 }
 
 .meta {
@@ -281,17 +276,20 @@
 }
 
 .picker {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   gap: 4px;
 }
 
 .select {
+  max-width: 100%;
   padding: 2px 6px;
   border: 1px solid var(--line-strong);
   background: var(--bg);
   color: var(--ink-dim);
-  font-family: var(--mono);
-  font-size: 0.62rem;
+  font-family: var(--ui);
+  font-size: 0.69rem;
 }
 
 .select {
@@ -319,10 +317,8 @@
   display: block;
   padding: 2px 10px;
   border: 1px solid var(--line-strong);
-  font-family: var(--mono);
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  font-family: var(--ui);
+  font-size: 0.69rem;
   color: var(--lane);
   cursor: pointer;
   transition: background-color var(--fast) var(--ease-soft), color var(--fast) var(--ease-soft);
@@ -365,8 +361,8 @@
   border: 1px solid transparent;
   border-radius: 999px;
   background: none;
-  font-family: var(--mono);
-  font-size: 0.62rem;
+  font-family: var(--ui);
+  font-size: 0.69rem;
   color: var(--ink-faint);
   cursor: pointer;
   transition: border-color var(--fast) var(--ease-soft);
@@ -414,8 +410,8 @@
 .hint,
 .error,
 .limit {
-  font-family: var(--mono);
-  font-size: 0.62rem;
+  font-family: var(--ui);
+  font-size: 0.69rem;
   color: var(--ink-faint);
 }
 
@@ -443,7 +439,7 @@
   border: 1px solid var(--line-strong);
   background: none;
   color: var(--ink-dim);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: 0.7rem;
 }
 
@@ -474,7 +470,26 @@
 }
 
 .contextOff {
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font-size: 0.69rem;
+}
+
+@container (max-width: 24rem) {
+  .box {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .input {
+    flex-basis: 80%;
+  }
+
+  .attach {
+    margin-left: auto;
+  }
+
+  .send,
+  .stop {
+    padding-inline: 8px;
+  }
 }

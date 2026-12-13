@@ -50,6 +50,8 @@
 }
 
 .tab[data-italic="true"] .label {
+  font-family: var(--ui);
+  font-weight: 500;
   font-style: italic;
 }
 
@@ -76,8 +78,9 @@
 }
 
 .close {
-  width: 20px;
-  height: 20px;
+  flex: none;
+  width: 26px;
+  height: 26px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -112,7 +115,7 @@
   font-family: var(--mono);
   font-size: 0.62rem;
   font-weight: 700;
-  animation: pulse 1.2s ease-in-out infinite;
+  animation: pulse var(--pulse) ease-in-out infinite;
 }
 
 @keyframes collapse {

@@ -8,6 +8,7 @@ import styles from "./ActivityFeed.module.css";
 const visibleCount = 400;
 
 interface ActivityFeedProps {
+  readonly activityNotice: string | null;
   readonly agents: readonly string[];
   readonly events: readonly TaskEvent[];
   readonly tasksById: ReadonlyMap<string, Task>;
@@ -15,7 +16,7 @@ interface ActivityFeedProps {
   readonly onClose: () => void;
 }
 
-export const ActivityFeed = memo(function ActivityFeed({ agents, events, tasksById, onSelect, onClose }: ActivityFeedProps) {
+export const ActivityFeed = memo(function ActivityFeed({ agents, activityNotice, events, tasksById, onSelect, onClose }: ActivityFeedProps) {
   const [filter, setFilter] = useState<string | null>(null);
   const [showOutput, setShowOutput] = useState(false);
 
@@ -54,11 +55,24 @@ export const ActivityFeed = memo(function ActivityFeed({ agents, events, tasksBy
         </button>
       </header>
       <div className={styles.list} ref={scroll.ref} onScroll={scroll.onScroll}>
-        {visible.length === 0 && <p className={styles.empty}>Agent messages, commands, tool calls and file changes stream here live.</p>}
-        {visible.map((event) => {
-          const agent = tasksById.get(event.taskId)?.agent;
-          return <EventLine key={event.id} event={event} clamp onSelect={onSelect} {...(agent ? { agent } : {})} />;
-        })}
+        <div ref={scroll.contentRef}>
+          {visible.length === 0 && (
+            <p className={styles.empty} role="status">
+              {events.length === 0 ? activityNotice ?? "No activity yet. Start a task to see its progress here." : (
+                <>
+                  No activity matches these filters.{" "}
+                  <button type="button" className={styles.chip} onClick={() => { setFilter(null); setShowOutput(true); }}>
+                    Show everything
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+          {visible.map((event) => {
+            const agent = tasksById.get(event.taskId)?.agent;
+            return <EventLine key={event.id} event={event} clamp onSelect={onSelect} {...(agent ? { agent } : {})} />;
+          })}
+        </div>
       </div>
     </section>
   );

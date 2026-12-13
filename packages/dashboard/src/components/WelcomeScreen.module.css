@@ -12,7 +12,7 @@
 
 .hero {
   margin-bottom: 48px;
-  animation: rise 0.45s var(--ease-out) backwards;
+  animation: rise var(--slow) var(--ease-out) backwards;
 }
 
 .hero h1 {
@@ -49,11 +49,11 @@
 
 .start,
 .recent {
-  animation: rise 0.45s var(--ease-out) backwards;
+  animation: rise var(--slow) var(--ease-out) backwards;
 }
 
 .recent {
-  animation-delay: 120ms;
+  animation-delay: var(--fast);
 }
 
 .action {
@@ -66,7 +66,7 @@
   border: 1px solid var(--line);
   background: var(--panel);
   text-align: left;
-  transition: border-color 0.15s, transform 0.15s;
+  transition: border-color var(--fast), transform var(--fast);
 }
 
 .action:hover:not(:disabled) {
@@ -201,7 +201,7 @@
   border-left: 3px solid var(--claude);
   background: linear-gradient(90deg, color-mix(in srgb, var(--claude) 10%, var(--panel)), var(--panel) 70%);
   text-align: left;
-  transition: border-color 0.15s, transform 0.15s;
+  transition: border-color var(--fast), transform var(--fast);
 }
 
 .continue:hover:not(:disabled) {

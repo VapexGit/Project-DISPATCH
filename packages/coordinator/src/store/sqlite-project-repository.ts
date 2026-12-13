@@ -11,16 +11,18 @@ export class SqliteProjectRepository implements ProjectRepository {
   private readonly findStatement: StatementSync;
   private readonly withFolderIdStatement: StatementSync;
   private readonly recentStatement: StatementSync;
+  private readonly hideStatement: StatementSync;
   private readonly removeStatement: StatementSync;
 
   constructor(database: DatabaseSync) {
     this.saveStatement = database.prepare(`
       INSERT INTO projects (path, name, folder_id, last_opened_at) VALUES (:path, :name, :folder_id, :last_opened_at)
-      ON CONFLICT (path) DO UPDATE SET name = excluded.name, folder_id = excluded.folder_id, last_opened_at = excluded.last_opened_at
+      ON CONFLICT (path) DO UPDATE SET name = excluded.name, folder_id = excluded.folder_id, last_opened_at = excluded.last_opened_at, hidden_at = NULL
     `);
     this.findStatement = database.prepare("SELECT * FROM projects WHERE path = ?");
     this.withFolderIdStatement = database.prepare("SELECT * FROM projects WHERE folder_id = ?");
-    this.recentStatement = database.prepare("SELECT * FROM projects ORDER BY last_opened_at DESC LIMIT ?");
+    this.recentStatement = database.prepare("SELECT * FROM projects WHERE hidden_at IS NULL ORDER BY last_opened_at DESC LIMIT ?");
+    this.hideStatement = database.prepare("UPDATE projects SET hidden_at = CURRENT_TIMESTAMP WHERE path = ?");
     this.removeStatement = database.prepare("DELETE FROM projects WHERE path = ?");
   }
 
@@ -39,6 +41,10 @@ export class SqliteProjectRepository implements ProjectRepository {
 
   recent(limit: number): Project[] {
     return this.recentStatement.all(limit).map(toProject);
+  }
+
+  hideFromRecent(path: string): void {
+    this.hideStatement.run(path);
   }
 
   remove(path: string): void {

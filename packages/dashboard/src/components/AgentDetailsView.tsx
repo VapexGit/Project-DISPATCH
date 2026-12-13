@@ -1,7 +1,8 @@
+import { TimeAgo } from "./TimeLabels";
 import { useEffect, useState } from "react";
 import { type AgentLimits, type AgentModels, type CapabilityReport, type Task, api } from "../api";
-import { ago, tokenCount } from "../format";
-import type { AgentUpdate, useCapabilities } from "../hooks";
+import { tokenCount } from "../format";
+import { type AgentUpdate, type useCapabilities, useNow } from "../hooks";
 import { availableUpdate } from "../versions";
 import styles from "./AgentDetailsView.module.css";
 import { LimitResets } from "./LimitResets";
@@ -15,14 +16,14 @@ interface AgentDetailsViewProps {
   readonly limits: Readonly<Record<string, AgentLimits>>;
   readonly models: Readonly<Record<string, AgentModels>>;
   readonly capabilities: ReturnType<typeof useCapabilities>;
-  readonly now: number;
 }
 
 function resetTime(iso: string): string {
   return new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
-function LimitMeter({ label, window, now }: { readonly label: string; readonly window: LimitWindow | null; readonly now: number }) {
+function LimitMeter({ label, window }: { readonly label: string; readonly window: LimitWindow | null }) {
+  const now = useNow();
   if (!window) return null;
   const percent = Math.min(100, Math.round(window.usedPercent));
   const reset = Date.parse(window.resetsAt) <= now;
@@ -106,14 +107,14 @@ function VersionPanel({ agent, report, update, working, onUpdate }: VersionPanel
   );
 }
 
-export function AgentDetailsView({ agents, tasks, limits, models, capabilities, now }: AgentDetailsViewProps) {
+export function AgentDetailsView({ agents, tasks, limits, models, capabilities }: AgentDetailsViewProps) {
   const { snapshot, error, rescan, update, updates } = capabilities;
 
   return (
     <div className={views.view}>
       <header className={views.toolbar}>
         <span className={views.meta}>
-          {snapshot?.scanning ? "Checking versions…" : snapshot?.scannedAt ? `Versions checked ${ago(snapshot.scannedAt, now)}` : "Not checked yet"}
+          {snapshot?.scanning ? "Checking versions…" : snapshot?.scannedAt ? <>Versions checked <TimeAgo at={snapshot.scannedAt} /></> : error ? "Versions unavailable" : "Loading versions…"}
         </span>
         <span className={views.grow} />
         <button type="button" className={views.action} disabled={snapshot?.scanning} onClick={rescan}>
@@ -122,13 +123,14 @@ export function AgentDetailsView({ agents, tasks, limits, models, capabilities, 
       </header>
       {error && (
         <div className={views.banner} data-tone="error">
-          {error}
+          Could not load agent details. {error}
         </div>
       )}
       <div className={views.scroll}>
         <div className={views.overview}>
+          {!agents.length && <p className={views.muted}>No agents configured.</p>}
           {agents.map((agent, index) => {
-            const report = snapshot?.agents[agent];
+            const report = snapshot?.scannedAt ? snapshot.agents[agent] : undefined;
             const own = tasks.filter((task) => task.agent === agent);
             const working = own.some((task) => task.status === "running");
             const tokens = own.reduce((sum, task) => sum + (task.usage ? task.usage.input + task.usage.output : 0), 0);
@@ -145,15 +147,16 @@ export function AgentDetailsView({ agents, tasks, limits, models, capabilities, 
                   </span>
                 </header>
 
-                <VersionPanel agent={agent} report={report} update={updates[agent]} working={working} onUpdate={() => update(agent)} />
+                {report && <VersionPanel agent={agent} report={report} update={updates[agent]} working={working} onUpdate={() => update(agent)} />}
+                {snapshot?.scannedAt && !report && <p className={views.muted}>No scan report for {agent}.</p>}
                 {report?.error && <div className={styles.note} data-tone="error">{report.error}</div>}
 
                 <section className={styles.section}>
                   <h3>Plan limits</h3>
                   {agentLimits?.session || agentLimits?.weekly ? (
                     <>
-                      <LimitMeter label="Session" window={agentLimits.session} now={now} />
-                      <LimitMeter label="Weekly" window={agentLimits.weekly} now={now} />
+                      <LimitMeter label="Session" window={agentLimits.session} />
+                      <LimitMeter label="Weekly" window={agentLimits.weekly} />
                     </>
                   ) : (
                     <p className={views.muted}>Not reported yet. Limits arrive with {agent}'s next turn.</p>
@@ -195,18 +198,20 @@ export function AgentDetailsView({ agents, tasks, limits, models, capabilities, 
                   <p className={views.muted}>{agentModels?.options.map((option) => option.label).join(" · ") || "No models listed"}</p>
                 </section>
 
-                <section className={styles.section}>
-                  <h3>
-                    MCP servers · {connected}/{report?.mcpServers.length ?? 0} connected · {report?.skills.length ?? 0} skills
-                  </h3>
-                  <div className={styles.chips}>
-                    {report?.mcpServers.map((server) => (
-                      <span key={server.name} className={styles.server} data-healthy={/connected|enabled/i.test(server.status)} title={server.status}>
-                        {server.name}
-                      </span>
-                    ))}
-                  </div>
-                </section>
+                {report && (
+                  <section className={styles.section}>
+                    <h3>
+                      MCP servers · {connected}/{report.mcpServers.length} connected · {report.skills.length} skills
+                    </h3>
+                    <div className={styles.chips}>
+                      {report.mcpServers.map((server) => (
+                        <span key={server.name} className={styles.server} data-healthy={/connected|enabled/i.test(server.status)} title={server.status}>
+                          {server.name}
+                        </span>
+                      ))}
+                    </div>
+                  </section>
+                )}
               </section>
             );
           })}

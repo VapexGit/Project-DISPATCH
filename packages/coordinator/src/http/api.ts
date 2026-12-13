@@ -45,8 +45,9 @@ export interface ApiDependencies {
 const saveFileBody = z.object({
   path: z.string().min(1),
   content: z.string(),
-  baseHash: z.string().nullable(),
-  force: z.boolean().default(false),
+  baseHash: z.string().min(1),
+  overrideLock: z.boolean().default(false),
+  overwrite: z.boolean().default(false),
 });
 
 const userCaller: Caller = { agent: "user", taskId: null };
@@ -57,7 +58,7 @@ const recentProjectLimit = 8;
 const eventPageLimit = 500;
 const modelRunLimit = 500;
 const usageTimeoutMs = 60_000;
-const taskPath = /^\/tasks\/([^/]+)(\/events|\/cancel)?$/;
+const taskPath = /^\/tasks\/([^/]+)(\/events|\/cancel|\/withdraw)?$/;
 const afterSchema = z.coerce.number().int().min(0);
 const projectFolder = z.string().refine(isAbsolute, "Choose an absolute folder path");
 const pathBody = z.object({ path: z.string().min(1) });
@@ -268,8 +269,8 @@ const routes: Readonly<Record<string, Route>> = {
     const projectDir = projectOf(request, deps);
     const files = deps.projects.files(projectDir);
     const lock = deps.locks.heldByOther(userCaller, `file:${body.path}`, projectDir);
-    if (lock && !body.force) throw new LockHeldError(`${lock.holder} has locked ${body.path} until ${lock.expiresAt}`);
-    return files.write(body.path, body.content, body.force ? null : body.baseHash);
+    if (lock && !body.overrideLock) throw new LockHeldError(`${lock.holder} has locked ${body.path} until ${lock.expiresAt}`);
+    return files.write(body.path, body.content, body.baseHash, body.overwrite);
   },
   "GET /events": (_request, url, deps) => {
     const after = url.searchParams.get("after");
@@ -316,6 +317,7 @@ function taskRoute(request: IncomingMessage, path: string, deps: ApiDependencies
   const taskId = decodePath(encodedId);
   if (request.method === "GET" && !action) return deps.tasks.get(taskId);
   if (request.method === "GET" && action === "/events") return deps.tasks.eventsFor(taskId);
+  if (request.method === "POST" && action === "/withdraw") return deps.tasks.withdraw(taskId);
   if (request.method === "POST" && action === "/cancel") return deps.tasks.cancel(taskId);
   return undefined;
 }

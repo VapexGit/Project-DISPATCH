@@ -1,55 +1,16 @@
 import { z } from "zod";
+import { taskSchema, taskEventSchema } from "../../coordinator/src/domain/contracts";
 import { type Attachment, promptAttachments } from "./attachments";
 import type { EditorContext } from "./editor-selection";
 import { setWindowProject, windowProject, windowProjectHeader } from "./window-project";
 
-export const taskSchema = z.object({
-  id: z.string(),
-  agent: z.string(),
-  prompt: z.string(),
-  title: z.string().nullable(),
-  requestedBy: z.string(),
-  parentId: z.string().nullable(),
-  continuesId: z.string().nullable(),
-  sessionId: z.string().nullable(),
-  projectDir: z.string().nullable(),
-  model: z.string().nullable(),
-  effort: z.string().nullable(),
-  ranModel: z.string().nullable(),
-  ranEffort: z.string().nullable(),
-  usage: z
-    .object({
-      input: z.number(),
-      output: z.number(),
-      subagents: z.record(z.string(), z.number()).optional(),
-      context: z.object({ used: z.number(), limit: z.number() }).optional(),
-    })
-    .nullable(),
-  depth: z.number(),
-  status: z.enum(["queued", "running", "succeeded", "failed"]),
-  result: z.string().nullable(),
-  error: z.string().nullable(),
-  createdAt: z.string(),
-  startedAt: z.string().nullable(),
-  finishedAt: z.string().nullable(),
-});
+export { taskSchema, taskEventSchema };
 
 export type Task = z.infer<typeof taskSchema>;
 
 export type TaskStatus = Task["status"];
 
 export type TokenUsage = NonNullable<Task["usage"]>;
-
-export const taskEventSchema = z.object({
-  id: z.number(),
-  taskId: z.string(),
-  at: z.string(),
-  kind: z.enum(["status", "message", "command", "tool", "file", "diff", "output", "agent", "image", "picture", "question", "answer", "prompt", "notice", "thinking", "alert", "error", "handle"]),
-  title: z.string().nullable(),
-  text: z.string(),
-  ref: z.string().nullable(),
-  parent: z.string().nullable(),
-});
 
 export type TaskEvent = z.infer<typeof taskEventSchema>;
 
@@ -238,7 +199,8 @@ export const api = {
   models: () => request("/api/models", z.record(z.string(), agentModelsSchema)),
   createTask: (agent: string, prompt: string, choice: ModelChoice, attachments: readonly Attachment[], editor: EditorContext | null = null) =>
     post("/api/tasks", taskSchema, { agent, prompt, ...choice, ...promptAttachments(attachments), editor }),
-  stopAll: () => post("/api/stop-all", z.object({ stopped: z.number() })),
+  stopAll: () => post("/api/stop-all", z.object({ stopped: z.number(), queuedCancelled: z.number() })),
+  withdrawTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/withdraw`, taskSchema),
   cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
   stopSubagent: (taskId: string, ref: string) => post(`/api/tasks/${query(taskId)}/subagents/${query(ref)}/stop`, taskSchema),
   followUp: (taskId: string, prompt: string, choice: ModelChoice, attachments: readonly Attachment[], editor: EditorContext | null = null) =>
@@ -247,8 +209,8 @@ export const api = {
     post(`/api/questions/${query(questionId)}/answer`, z.array(z.object({ question: z.string(), answer: z.array(z.string()) })), {
       answers,
     }),
-  saveFile: (path: string, content: string, baseHash: string | null, force = false) =>
-    send("PUT", "/api/file", savedFileSchema, { path, content, baseHash, force }),
+  saveFile: (path: string, content: string, baseHash: string, options: { overrideLock?: boolean; overwrite?: boolean } = {}) =>
+    send("PUT", "/api/file", savedFileSchema, { path, content, baseHash, ...options }),
   files: (path: string) => request(`/api/files?path=${query(path)}`, z.array(fileEntrySchema)),
   file: (path: string) => request(`/api/file?path=${query(path)}`, fileContentSchema),
   projects: () => request("/api/projects", z.array(projectSchema)),

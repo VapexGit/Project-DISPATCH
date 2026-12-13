@@ -1,3 +1,4 @@
+import { TaskTiming } from "./TimeLabels";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { type AgentLimits, type AgentModels, type AgentSkill, type ModelChoice, type Task, type TaskEvent, api } from "../api";
 import type { Attachment } from "../attachments";
@@ -5,7 +6,8 @@ import { type BannerInfo, lookFor } from "../cli";
 import type { Conversation } from "../conversations";
 import type { EditorContext } from "../editor-selection";
 import { changedFiles } from "../file-changes";
-import { displayName, shortId, timing, tokenCount } from "../format";
+import { displayName, shortId, tokenCount } from "../format";
+import { LoadError } from "./LoadError";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import { contextNotice } from "../limits";
 import { useLive } from "../live";
@@ -24,7 +26,6 @@ interface SessionViewProps {
   readonly eventsByTask: ReadonlyMap<string, readonly TaskEvent[]>;
   readonly agents: readonly string[];
   readonly version: string | null;
-  readonly now: number;
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
   readonly access: AccessSwitch;
@@ -51,12 +52,13 @@ interface TurnProps {
 const noEvents: readonly TaskEvent[] = [];
 
 const Turn = memo(function Turn({ task, live, index, onFileEvents }: TurnProps) {
-  const events = useTaskEvents(task.id, live);
+  const { events, retry } = useTaskEvents(task.id, live);
   const fileEvents = useMemo(() => events.filter((event) => event.kind === "file"), [events]);
   useEffect(() => onFileEvents(task.id, fileEvents), [task.id, fileEvents, onFileEvents]);
   return (
     <section className={styles.turn}>
       {index > 0 && <div className={styles.turnDivider}>Turn {index + 1}</div>}
+      <LoadError label="turn history" retry={retry} />
       <Transcript
         taskId={task.id}
         agent={task.agent}
@@ -109,7 +111,7 @@ function activePlaceholder(agent: string, status: Task["status"], idle: boolean)
 }
 
 export function SessionView(props: SessionViewProps) {
-  const { conversation, parent, delegated, eventsByTask, agents, version, now, transcriber, models, access, limits, skills } = props;
+  const { conversation, parent, delegated, eventsByTask, agents, version, transcriber, models, access, limits, skills } = props;
   const { onOpenTask, onReplied, onNewChat, onOpenFile, editor = null } = props;
   const { latest, current, root, turns } = conversation;
   const banner = bannerInfo(turns, latest, models.options[root.agent], version);
@@ -135,15 +137,14 @@ export function SessionView(props: SessionViewProps) {
   const reportFileEvents = useCallback((taskId: string, events: readonly TaskEvent[]) => {
     setFileEvents((current) => (sameEvents(current.get(taskId), events) ? current : new Map(current).set(taskId, events)));
   }, []);
-  const queuedWithImages = (eventsByTask.get(latest.id) ?? noEvents).some((event) => event.kind === "picture");
   const files = useMemo(() => changedFiles(turns.flatMap((turn) => fileEvents.get(turn.id) ?? [])), [turns, fileEvents]);
 
-  const editQueued = (): void => {
+  const withdraw = (edit: boolean): void => {
     setActionError(null);
     const { id, prompt } = latest;
-    api.cancelTask(id).then(
+    api.withdrawTask(id).then(
       () => {
-        setRefill({ text: prompt });
+        if (edit) setRefill({ text: prompt });
         onReplied();
       },
       (cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause)),
@@ -170,7 +171,7 @@ export function SessionView(props: SessionViewProps) {
         <span className={styles.agentLabel}>{root.agent}</span>
         <span className={styles.meta}>
           {displayName(root.requestedBy)} → {root.agent} · {shortId(root.id)} · {turns.length} {turns.length === 1 ? "turn" : "turns"} ·{" "}
-          {timing(current, now)} · {modelLine}
+          <TaskTiming task={current} /> · {modelLine}
           {sessionTokens > 0 && ` · ${tokenCount(sessionTokens)} tokens`}
         </span>
         {parent && (
@@ -194,13 +195,13 @@ export function SessionView(props: SessionViewProps) {
             {copied ? "Copied" : "Copy result"}
           </button>
         )}
-        {latest.status === "queued" && !queuedWithImages && (
-          <button type="button" className={styles.action} onClick={editQueued} title="Take the reply back into the prompt to change it">
+        {latest.status === "queued" && latest.images.length === 0 && (
+          <button type="button" className={styles.action} onClick={() => withdraw(true)} title="Take the reply back into the prompt to change it">
             Edit queued reply
           </button>
         )}
         {latest.status === "queued" && (
-          <button type="button" className={styles.danger} onClick={() => cancel(latest.id)}>
+          <button type="button" className={styles.danger} onClick={() => withdraw(false)}>
             Remove queued reply
           </button>
         )}
@@ -222,7 +223,7 @@ export function SessionView(props: SessionViewProps) {
       )}
 
       <div className={styles.scroll} ref={scroll.ref} onScroll={scroll.onScroll}>
-        <div className={styles.column}>
+        <div className={styles.column} ref={scroll.contentRef}>
           <CliBanner agent={root.agent} info={banner} />
           {turns.map((turn, index) => (
             <Turn key={turn.id} task={turn} live={eventsByTask.get(turn.id) ?? noEvents} index={index} onFileEvents={reportFileEvents} />

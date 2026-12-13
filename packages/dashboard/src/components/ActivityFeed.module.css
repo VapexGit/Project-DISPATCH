@@ -10,16 +10,16 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  height: 32px;
+  min-height: 38px;
   padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--line);
 }
 
 .title {
-  font-family: var(--mono);
-  font-size: 0.62rem;
+  font-family: var(--ui);
+  font-size: 0.68rem;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.05em;
   color: var(--ink);
   border-bottom: 1px solid var(--ink);
   padding: 7px 0 6px;
@@ -36,12 +36,15 @@
   padding: 1px 8px;
   border: 1px solid var(--line-strong);
   background: none;
-  font-family: var(--mono);
-  font-size: 0.58rem;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  font-family: var(--ui);
+  font-size: 0.72rem;
+  min-height: 27px;
   color: var(--ink-dim);
   white-space: nowrap;
+}
+
+.chip:hover {
+  border-color: var(--ink);
 }
 
 .chip[data-agent] {
@@ -55,8 +58,8 @@
 }
 
 .close {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border: 0;
   background: none;
   color: var(--ink-faint);
@@ -75,7 +78,7 @@
   padding: 4px 16px 10px;
 }
 
-.list > * + * {
+.list > div > * + * {
   border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
 }
 

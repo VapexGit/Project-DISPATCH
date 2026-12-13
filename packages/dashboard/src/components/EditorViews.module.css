@@ -1,7 +1,12 @@
+.view:has(> form) > .scroll {
+  min-height: 5rem;
+}
+
 .view {
   display: flex;
   flex-direction: column;
   height: 100%;
+  overflow-y: auto;
   min-height: 0;
   animation: view-in var(--medium) var(--ease-out) backwards;
 }
@@ -28,8 +33,11 @@
 }
 
 .meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--mono);
-  font-size: 0.64rem;
+  font-size: 0.69rem;
   color: var(--ink-faint);
   white-space: nowrap;
 }
@@ -48,10 +56,9 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   background: none;
-  font-family: var(--mono);
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font-family: var(--ui);
+  font-size: 0.72rem;
+  min-height: 28px;
   white-space: nowrap;
 }
 
@@ -87,6 +94,7 @@
 }
 
 .changedFiles button {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -122,10 +130,11 @@
 
 .banner {
   flex: none;
+  overflow-wrap: anywhere;
   padding: 6px 16px;
   border-bottom: 1px solid var(--line);
-  font-family: var(--mono);
-  font-size: 0.68rem;
+  font-family: var(--ui);
+  font-size: 0.7rem;
   color: var(--ink-dim);
   animation: rise var(--fast) var(--ease-out) backwards;
 }
@@ -256,9 +265,9 @@
   gap: 12px;
   margin-bottom: 14px;
   font-family: var(--mono);
-  font-size: 0.6rem;
+  font-size: 0.68rem;
   text-transform: uppercase;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.055em;
   color: var(--lane);
 }
 
@@ -281,9 +290,9 @@
   border-bottom: 1px solid var(--line);
   font-family: var(--mono);
   font-weight: 400;
-  font-size: 0.6rem;
+  font-size: 0.68rem;
   text-transform: uppercase;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.055em;
   color: var(--ok);
 }
 
@@ -314,6 +323,9 @@
 }
 
 .breadcrumbs {
+  min-width: 5rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
   display: flex;
   gap: 6px;
   font-size: 0.8rem;
@@ -366,7 +378,7 @@
 
 .overview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
   gap: 16px;
   padding: 20px 24px;
 }
@@ -376,6 +388,8 @@
 }
 
 .agentCard {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -387,6 +401,7 @@
 }
 
 .cardHead {
+  flex-wrap: wrap;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -405,15 +420,15 @@
 
 .cardState {
   font-family: var(--mono);
-  font-size: 0.62rem;
+  font-size: 0.68rem;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.055em;
   color: var(--ink-faint);
 }
 
 .cardState[data-working="true"] {
   color: var(--lane);
-  animation: pulse 1.6s ease-in-out infinite;
+  animation: pulse var(--pulse-slow) ease-in-out infinite;
 }
 
 .stats {
@@ -432,9 +447,9 @@
 
 .stats dt {
   font-family: var(--mono);
-  font-size: 0.56rem;
+  font-size: 0.68rem;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.055em;
   color: var(--ink-faint);
 }
 
@@ -447,6 +462,7 @@
 }
 
 .current {
+  overflow-wrap: anywhere;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 4px 10px;
@@ -461,7 +477,7 @@
 .current small {
   grid-column: 2;
   font-family: var(--mono);
-  font-size: 0.62rem;
+  font-size: 0.68rem;
   color: var(--ink-faint);
 }
 
@@ -472,7 +488,7 @@
   font-family: var(--mono);
   font-size: 0.64rem;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.055em;
   color: var(--ink-faint);
 }
 

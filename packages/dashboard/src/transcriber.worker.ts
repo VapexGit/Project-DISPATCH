@@ -41,6 +41,6 @@ const queue = new TranscriptionQueue<TranscriberRequest>({
   interrupt: () => speech.interrupt(),
 });
 
-speech.ready().catch(() => {});
+speech.ready().catch((error: unknown) => console.warn("Speech model warmup failed", error));
 
 self.onmessage = (event: MessageEvent<TranscriberRequest>) => queue.add(event.data);

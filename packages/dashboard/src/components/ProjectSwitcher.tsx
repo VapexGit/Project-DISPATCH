@@ -1,32 +1,31 @@
-import { useEffect, useState } from "react";
+import { TimeAgo } from "./TimeLabels";
+import { useCallback, useState } from "react";
 import { type Project, api } from "../api";
 import { confirmProject } from "../startup";
 import { desktop } from "../desktop";
-import { ago } from "../format";
+import { useRetryableLoad } from "../hooks";
+import { LoadError } from "./LoadError";
 import { Drawer } from "./Drawer";
 import styles from "./ProjectSwitcher.module.css";
 
 interface ProjectSwitcherProps {
   readonly project: Project;
   readonly running: number;
-  readonly now: number;
   readonly canLeave: () => boolean;
   readonly onSwitched: () => void;
   readonly onCloseProject: () => void;
   readonly onClose: () => void;
 }
 
-export function ProjectSwitcher({ project, running, now, canLeave, onSwitched, onCloseProject, onClose }: ProjectSwitcherProps) {
+export function ProjectSwitcher({ project, running, canLeave, onSwitched, onCloseProject, onClose }: ProjectSwitcherProps) {
   const [recent, setRecent] = useState<Project[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    api.projects().then(
-      (projects) => setRecent(projects.filter((candidate) => candidate.path !== project.path)),
-      (cause: unknown) => setError(String(cause)),
-    );
+  const acceptProjects = useCallback((projects: Project[]) => {
+    setRecent(projects.filter((candidate) => candidate.path !== project.path));
   }, [project.path]);
+  const recentRetry = useRetryableLoad(api.projects, acceptProjects, project.path);
 
   const open = (path: string): void => {
     if (!canLeave() || !confirmProject(path)) return;
@@ -60,13 +59,14 @@ export function ProjectSwitcher({ project, running, now, canLeave, onSwitched, o
       {error && <p className={styles.error}>{error}</p>}
 
       <h3 className={styles.heading}>Recent</h3>
-      {recent.length === 0 && <p className={styles.muted}>No other recent projects.</p>}
+      <LoadError label="recent projects" retry={recentRetry} />
+      {!recentRetry && recent.length === 0 && <p className={styles.muted}>No other recent projects.</p>}
       <ul className={styles.list}>
         {recent.map((candidate) => (
           <li key={candidate.path}>
             <button type="button" className={styles.project} onClick={() => open(candidate.path)} disabled={busy}>
               <strong>{candidate.name}</strong>
-              <em>{ago(candidate.lastOpenedAt, now)}</em>
+              <em><TimeAgo at={candidate.lastOpenedAt} /></em>
               <span>{candidate.path}</span>
             </button>
           </li>

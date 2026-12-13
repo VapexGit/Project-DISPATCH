@@ -1,9 +1,8 @@
 .panel {
-  flex: none;
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  max-width: 45vw;
   min-height: 0;
   border-left: 1px solid var(--line);
   background: var(--bg);
@@ -21,11 +20,11 @@
 }
 
 .title {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: 0.68rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.06em;
   color: var(--ink-dim);
 }
 
@@ -38,8 +37,8 @@
   border: 1px solid var(--line-strong);
   background: none;
   color: var(--ink-dim);
-  font-family: var(--mono);
-  font-size: 0.62rem;
+  font-family: var(--ui);
+  font-size: 0.72rem;
 }
 
 .action:hover {
@@ -48,8 +47,8 @@
 }
 
 .close {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   background: none;
@@ -63,6 +62,7 @@
 }
 
 .body {
+  overflow-y: auto;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -78,7 +78,9 @@
   flex: none;
 }
 
-.intro {
+.body > .intro {
+  min-height: 4rem;
+  overflow: auto;
   margin: 0;
   padding: 24px 16px;
   color: var(--ink-faint);

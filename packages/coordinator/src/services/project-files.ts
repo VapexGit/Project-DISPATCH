@@ -84,10 +84,10 @@ export class ProjectFiles {
     }
   }
 
-  async write(relativePath: string, content: string, baseHash: string | null): Promise<SavedFile> {
+  async write(relativePath: string, content: string, baseHash: string, overwrite = false): Promise<SavedFile> {
     const current = await this.read(relativePath);
     if (current.binary || current.truncated) throw new InvalidRequestError(`${relativePath} can't be edited here`);
-    if (baseHash !== null && current.hash !== baseHash) {
+    if (!overwrite && current.hash !== baseHash) {
       throw new ConflictError(`${relativePath} changed on disk since you opened it`);
     }
     const file = this.resolve(relativePath);

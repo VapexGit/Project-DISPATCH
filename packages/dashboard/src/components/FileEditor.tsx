@@ -3,23 +3,23 @@ import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { EditorView, basicSetup } from "codemirror";
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApiError, type FileContent, api } from "../api";
 import { editorTheme, languageFor } from "../editor";
 import { type SelectedLines, sameSelection, selectionOf } from "../editor-selection";
-import { ago } from "../format";
 import { changedRange } from "../text-change";
 import type { FileChange } from "./ExplorerView";
 import styles from "./EditorViews.module.css";
+import { TimeAgo } from "./TimeLabels";
 
 export interface RevealRequest {
   readonly line: number;
   readonly nonce: number;
 }
 
-interface TabMode {
-  readonly kind: "tab";
+interface EditorMode {
+  readonly inline: InlineMode | null;
   readonly change: FileChange | undefined;
-  readonly now: number;
   readonly chatOpen: boolean;
   readonly onDirtyChange: (path: string, dirty: boolean) => void;
   readonly onSelectionChange: (path: string, selection: SelectedLines | null) => void;
@@ -27,30 +27,35 @@ interface TabMode {
 }
 
 interface InlineMode {
-  readonly kind: "inline";
-  readonly onOpenInTab: (() => void) | null;
+  readonly host: HTMLElement;
+  readonly onOpenInTab: () => void;
   readonly onClose: () => void;
 }
 
 interface FileEditorProps {
   readonly path: string;
   readonly reveal: RevealRequest | undefined;
-  readonly mode: TabMode | InlineMode;
+  readonly mode: EditorMode;
 }
 
 type Notice =
   | { readonly kind: "saved" }
   | { readonly kind: "changedOnDisk"; readonly agent: string | null }
-  | { readonly kind: "conflict" }
+  | { readonly kind: "conflict"; readonly overrideLock: boolean }
   | { readonly kind: "locked"; readonly message: string }
   | { readonly kind: "error"; readonly message: string; readonly retry: "load" | "save" };
 
 export function FileEditor({ path, reveal, mode }: FileEditorProps) {
-  const onDirtyChange = mode.kind === "tab" ? mode.onDirtyChange : undefined;
-  const onSelectionChange = mode.kind === "tab" ? mode.onSelectionChange : undefined;
-  const change = mode.kind === "tab" ? mode.change : undefined;
+  const { onDirtyChange, onSelectionChange, change, inline } = mode;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const attachEditor = useCallback((element: HTMLDivElement | null) => {
+    host.current = element;
+    if (element && view.current) {
+      element.append(view.current.dom);
+      view.current.requestMeasure();
+    }
+  }, []);
   const saved = useRef("");
   const hash = useRef<string | null>(null);
   const dirtyRef = useRef(false);
@@ -60,7 +65,8 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [saving, setSaving] = useState(false);
   const savingNow = useRef(false);
-  const saveRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  const saveRef = useRef<() => Promise<void>>(async () => {});
+  const readVersion = useRef(0);
   const reported = useRef<SelectedLines | null>(null);
   const loaded = useRef(false);
   const pendingReveal = useRef<number | null>(null);
@@ -79,7 +85,7 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
     (selection: SelectedLines | null) => {
       if (sameSelection(selection, reported.current)) return;
       reported.current = selection;
-      onSelectionChange?.(path, selection);
+      onSelectionChange(path, selection);
     },
     [onSelectionChange, path],
   );
@@ -89,7 +95,7 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
       if (dirtyRef.current === next) return;
       dirtyRef.current = next;
       setDirty(next);
-      onDirtyChange?.(path, next);
+      onDirtyChange(path, next);
     },
     [onDirtyChange, path],
   );
@@ -107,22 +113,36 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
   );
 
   const load = useCallback(
-    async (fromAgent: string | null) => {
+    async (fromAgent: string | null, discard = false) => {
+      if (savingNow.current) return;
+      const version = ++readVersion.current;
+      const original = view.current?.state.doc;
       try {
         const next = await api.file(path);
+        if (version !== readVersion.current) return;
+        const replace = !dirtyRef.current || (discard && original === view.current?.state.doc);
+        if (!replace && next.hash !== hash.current) {
+          setNotice((current) => current?.kind === "conflict" ? current : { kind: "conflict", overrideLock: false });
+          return;
+        }
+        setNotice((current) => current?.kind === "error" && current.retry === "load" ? null : current);
         setFile(next);
         const canEdit = !next.binary && !next.truncated;
         view.current?.dispatch({ effects: editable.current.reconfigure(EditorState.readOnly.of(!canEdit)) });
-        if (next.content === null) return;
-        if (!dirtyRef.current) {
-          if (next.content !== saved.current) replaceDocument(next.content, next.hash);
+        if (next.content === null) {
+          replaceDocument("", null);
+          setNotice(null);
+          return;
+        }
+        if (replace) {
+          replaceDocument(next.content, next.hash);
           if (fromAgent) setNotice({ kind: "changedOnDisk", agent: fromAgent });
-        } else if (next.hash !== hash.current) {
-          setNotice({ kind: "conflict" });
+          else setNotice((current) => current?.kind === "conflict" ? null : current);
         }
         loaded.current = true;
         applyReveal();
       } catch (cause) {
+        if (version !== readVersion.current) return;
         setNotice({ kind: "error", message: cause instanceof Error ? cause.message : String(cause), retry: "load" });
       }
     },
@@ -130,20 +150,21 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
   );
 
   const save = useCallback(
-    async (force = false) => {
+    async (options: { overrideLock?: boolean; overwrite?: boolean } = {}) => {
       const editor = view.current;
-      if (!editor || !dirtyRef.current || savingNow.current) return;
+      if (!editor || !dirtyRef.current || savingNow.current || hash.current === null) return;
+      readVersion.current++;
       const content = editor.state.doc.toString();
       savingNow.current = true;
       setSaving(true);
       try {
-        const result = await api.saveFile(path, content, hash.current, force);
+        const result = await api.saveFile(path, content, hash.current, options);
         saved.current = content;
         hash.current = result.hash;
         markDirty(editor.state.doc.toString() !== content);
         setNotice({ kind: "saved" });
       } catch (cause) {
-        if (cause instanceof ApiError && cause.status === 409) setNotice({ kind: "conflict" });
+        if (cause instanceof ApiError && cause.status === 409) setNotice({ kind: "conflict", overrideLock: options.overrideLock ?? false });
         else if (cause instanceof ApiError && cause.status === 423) setNotice({ kind: "locked", message: cause.message });
         else setNotice({ kind: "error", message: cause instanceof Error ? cause.message : String(cause), retry: "save" });
       } finally {
@@ -187,6 +208,7 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
     });
     view.current = editor;
     return () => {
+      readVersion.current++;
       editor.destroy();
       view.current = null;
     };
@@ -219,32 +241,19 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const reloadFromDisk = (): void => {
-    markDirty(false);
-    saved.current = "";
-    setNotice(null);
-    void load(null);
-  };
-
   const segments = path.split("/");
   const readOnly = file !== null && (file.binary || file.truncated);
 
-  const closeInline = (): void => {
-    if (mode.kind !== "inline") return;
-    if (dirty && !window.confirm(`Discard unsaved changes to ${segments.at(-1)}?`)) return;
-    mode.onClose();
-  };
-
   const closeInlineOnEscape = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (mode.kind !== "inline" || event.key !== "Escape" || event.defaultPrevented) return;
+    if (!inline || event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
-    closeInline();
+    inline.onClose();
   };
 
-  return (
+  const panel = (
     <div
       className={styles.view}
-      data-inline={mode.kind === "inline"}
+      data-inline={!!inline}
       onFocus={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) void load(null);
       }}
@@ -252,7 +261,7 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
       {...(change ? { "data-agent": change.agent } : {})}
     >
       <header className={styles.toolbar}>
-        <span className={styles.breadcrumbs}>
+        <span className={styles.breadcrumbs} title={path}>
           {segments.map((segment, index) => (
             <span key={`${segment}-${index}`} data-last={index === segments.length - 1}>
               {segment}
@@ -276,28 +285,26 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
             {saving ? "Saving…" : "Save · Ctrl+S"}
           </button>
         )}
-        {mode.kind === "tab" ? (
+        {!inline ? (
           <button type="button" className={styles.action} aria-pressed={mode.chatOpen} onClick={mode.onToggleChat} title="Chat about this file beside the editor">
             {mode.chatOpen ? "Hide chat" : "Chat"}
           </button>
         ) : (
           <>
-            {mode.onOpenInTab && (
-              <button type="button" className={styles.action} onClick={mode.onOpenInTab}>
-                Open in tab
-              </button>
-            )}
-            <button type="button" className={styles.action} onClick={closeInline}>
+            <button type="button" className={styles.action} onClick={inline.onOpenInTab}>
+              Open in tab
+            </button>
+            <button type="button" className={styles.action} onClick={inline.onClose}>
               Done
             </button>
           </>
         )}
       </header>
 
-      {mode.kind === "tab" && mode.change && !notice && (
+      {!inline && mode.change && !notice && (
         <div className={styles.banner} data-tone="agent">
           {mode.change.agent} {mode.change.mark === "A" ? "created" : mode.change.mark === "D" ? "deleted" : "changed"} this file{" "}
-          {ago(mode.change.at, mode.now)}
+          <TimeAgo at={mode.change.at} />
         </div>
       )}
       {notice?.kind === "saved" && <div className={styles.banner} data-tone="ok">Saved</div>}
@@ -309,10 +316,10 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
       {notice?.kind === "conflict" && (
         <div className={styles.banner} data-tone="error">
           This file changed on disk while you were editing.
-          <button type="button" className={styles.inlineAction} onClick={reloadFromDisk}>
+          <button type="button" className={styles.inlineAction} onClick={() => void load(null, true)}>
             Reload theirs
           </button>
-          <button type="button" className={styles.inlineAction} onClick={() => void save(true)}>
+          <button type="button" className={styles.inlineAction} onClick={() => void save({ overwrite: true, overrideLock: notice.overrideLock })}>
             Overwrite with mine
           </button>
         </div>
@@ -320,7 +327,7 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
       {notice?.kind === "locked" && (
         <div className={styles.banner} data-tone="error">
           {notice.message}. An agent is working on it.
-          <button type="button" className={styles.inlineAction} onClick={() => void save(true)}>
+          <button type="button" className={styles.inlineAction} onClick={() => void save({ overrideLock: true })}>
             Save anyway
           </button>
         </div>
@@ -328,15 +335,17 @@ export function FileEditor({ path, reveal, mode }: FileEditorProps) {
       {notice?.kind === "error" && (
         <div className={styles.banner} data-tone="error">
           {notice.message}
-          <button type="button" className={styles.inlineAction} onClick={notice.retry === "load" ? reloadFromDisk : () => void save()}>
+          <button type="button" className={styles.inlineAction} onClick={() => void (notice.retry === "load" ? load(null) : save())}>
             Retry
           </button>
         </div>
       )}
+      {!file && !notice && <div className={styles.banner} role="status">Loading file…</div>}
       {file?.binary && <div className={styles.empty}>This is a binary file.</div>}
       {file?.truncated && <div className={styles.banner}>Showing the first 1 MB, read-only.</div>}
 
-      <div className={styles.editorHost} ref={host} hidden={file?.binary ?? false} />
+      <div className={styles.editorHost} ref={attachEditor} hidden={file?.binary ?? false} />
     </div>
   );
+  return inline ? createPortal(panel, inline.host) : panel;
 }

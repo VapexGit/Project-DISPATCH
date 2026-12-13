@@ -151,6 +151,10 @@
   background: color-mix(in srgb, var(--lane, var(--ink)) 10%, transparent);
 }
 
+.slot:not(:empty) + .loading {
+  display: none;
+}
+
 .loading {
   margin-top: 4px;
   padding: 10px;

@@ -90,9 +90,7 @@ export class ProjectService implements ProjectContext {
 
   forget(path: string): void {
     const full = resolve(path);
-    this.trusted.delete(full);
-    this.close(full);
-    this.projects.remove(full);
+    this.projects.hideFromRecent(full);
   }
 
   files(path: string | null): ProjectFiles {

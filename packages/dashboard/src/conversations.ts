@@ -12,6 +12,7 @@ export interface Conversation {
 export interface Conversations {
   readonly list: readonly Conversation[];
   readonly byId: ReadonlyMap<string, Conversation>;
+  readonly byTaskId: ReadonlyMap<string, Task>;
   readonly rootOf: ReadonlyMap<string, string>;
 }
 
@@ -40,7 +41,7 @@ export function buildConversations(tasks: readonly Task[]): Conversations {
     list.push({ id: root.id, agent: root.agent, turns: shown, root, latest, current });
   }
 
-  return { list, byId: new Map(list.map((conversation) => [conversation.id, conversation])), rootOf };
+  return { list, byTaskId, byId: new Map(list.map((conversation) => [conversation.id, conversation])), rootOf };
 }
 
 export function delegatedFrom(conversations: readonly Conversation[], turns: readonly Task[]): Conversation[] {

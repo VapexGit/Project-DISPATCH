@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newChatDraft, readDraft, saveDraft } from "./drafts";
+import { PromptDraft, newChatDraft, readDraft, saveDraft } from "./drafts";
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -11,6 +11,26 @@ function memoryStorage() {
 }
 
 describe("drafts", () => {
+  it.each([true, false])("preserves new text and attachments during submission (success %s)", async (success) => {
+    const storage = memoryStorage();
+    const draft = new PromptDraft(storage, "chat");
+    const first = { name: "one", mediaType: "text/plain", data: "MQ==" };
+    const second = { ...first, name: "two" };
+    draft.setPrompt("first");
+    draft.setAttachments(() => [first]);
+    const request = draft.submit(async () => {
+      if (!success) throw new Error("offline");
+    });
+    expect(draft.snapshot()).toEqual({ prompt: "", attachments: [], sending: true });
+    draft.setPrompt("next");
+    draft.setAttachments(() => [second]);
+    if (success) await request;
+    else await expect(request).rejects.toThrow("offline");
+    const prompt = success ? "next" : "first\n\nnext";
+    expect(draft.snapshot()).toEqual({ prompt, attachments: success ? [second] : [first, second], sending: false });
+    expect(readDraft(storage, "chat")).toBe(prompt);
+  });
+
   it("keeps each chat's unsent text apart, and the new-chat text under one key", () => {
     const storage = memoryStorage();
     saveDraft(storage, newChatDraft, "build the shop");

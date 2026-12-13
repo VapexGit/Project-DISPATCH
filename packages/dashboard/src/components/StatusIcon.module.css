@@ -27,7 +27,7 @@
   border: 2px solid color-mix(in srgb, var(--lane, var(--ink)) 25%, transparent);
   border-top-color: var(--lane, var(--ink));
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: spin var(--spin) linear infinite;
 }
 
 @keyframes spin {

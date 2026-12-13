@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { eventKindSchema, taskEventSchema } from "./contracts.js";
 
-export const eventKindSchema = z.enum(["status", "message", "command", "tool", "file", "diff", "output", "agent", "image", "picture", "question", "answer", "prompt", "notice", "thinking", "alert", "error", "handle"]);
+export { eventKindSchema, taskEventSchema };
 
 export type EventKind = z.infer<typeof eventKindSchema>;
 
@@ -12,17 +13,6 @@ export interface AgentEvent {
   readonly parent?: string;
   readonly long?: boolean;
 }
-
-export const taskEventSchema = z.object({
-  id: z.number().int(),
-  taskId: z.string(),
-  at: z.string(),
-  kind: eventKindSchema,
-  title: z.string().nullable(),
-  text: z.string(),
-  ref: z.string().nullable(),
-  parent: z.string().nullable(),
-});
 
 export type TaskEvent = z.infer<typeof taskEventSchema>;
 

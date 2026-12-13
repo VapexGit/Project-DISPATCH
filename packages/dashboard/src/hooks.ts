@@ -14,6 +14,7 @@ interface CoordinatorState {
   readonly tasks: Task[];
   readonly events: readonly TaskEvent[];
   readonly online: boolean;
+  readonly loadFailed: boolean;
 }
 
 export function appendEvents(current: readonly TaskEvent[], incoming: readonly TaskEvent[], max = maxEvents): readonly TaskEvent[] {
@@ -22,12 +23,27 @@ export function appendEvents(current: readonly TaskEvent[], incoming: readonly T
   return fresh.length === 0 ? current : [...current, ...fresh].slice(-max);
 }
 
-function unchanged<T>(current: T, next: T): T {
-  return JSON.stringify(current) === JSON.stringify(next) ? current : next;
+function sameFields(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && sameFields(Reflect.get(left, key), Reflect.get(right, key)));
+}
+
+export function reconcileTasks(current: Task[], incoming: Task[]): Task[] {
+  const previous = new Map(current.map((task) => [task.id, task]));
+  const next = incoming.map((task) => {
+    const old = previous.get(task.id);
+    return old && sameFields(old, task) ? old : task;
+  });
+  return next.length === current.length && next.every((task, index) => task === current[index]) ? current : next;
 }
 
 export function useCoordinator() {
-  const [state, setState] = useState<CoordinatorState>({ status: null, tasks: [], events: [], online: true });
+  const [state, setState] = useState<CoordinatorState>({ status: null, tasks: [], events: [], online: true, loadFailed: false });
+  const [stream, setStream] = useState<"connecting" | "open" | "disconnected">("connecting");
   const [live] = useState(() => new LiveStore());
 
   const latestRefresh = useRef(0);
@@ -38,20 +54,23 @@ export function useCoordinator() {
       const [status, tasks] = await Promise.all([api.status(), api.tasks()]);
       if (request !== latestRefresh.current) return;
       startTransition(() =>
-        setState((current) => ({
-          ...current,
-          status: unchanged(current.status, status),
-          tasks: unchanged(current.tasks, tasks),
-          online: true,
-        })),
+        setState((current) => {
+          const nextTasks = reconcileTasks(current.tasks, tasks);
+          const nextStatus = sameFields(current.status, status) ? current.status : status;
+          if (current.online && !current.loadFailed && nextTasks === current.tasks && nextStatus === current.status) return current;
+          return { ...current, status: nextStatus, tasks: nextTasks, online: true, loadFailed: false };
+        }),
       );
-    } catch {
-      setState((current) => ({ ...current, online: false }));
+    } catch (cause) {
+      if (request !== latestRefresh.current) return;
+      setState((current) => ({ ...current, online: false, loadFailed: !(cause instanceof TypeError) }));
     }
   }, []);
 
   useEffect(() => {
     const source = new EventSource("/api/events/stream");
+    source.onopen = () => setStream("open");
+    source.onerror = () => setStream("disconnected");
     let pending: TaskEvent[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = (): void => {
@@ -96,7 +115,12 @@ export function useCoordinator() {
     };
   }, [refresh]);
 
-  return { ...state, refresh, live };
+  const connectionNotice = state.loadFailed
+    ? "Could not refresh coordinator data. Retrying…"
+    : !state.online
+      ? "Coordinator disconnected. Reconnecting…"
+      : stream === "disconnected" ? "Live activity disconnected. Reconnecting…" : null;
+  return { ...state, refresh, live, connectionNotice, connecting: stream === "connecting" };
 }
 
 const pollWhileScanningMs = 2000;
@@ -104,6 +128,7 @@ const pollWhileScanningMs = 2000;
 export type AgentUpdate = { readonly state: "updating" } | { readonly state: "done" | "failed"; readonly message: string };
 
 export function useCapabilities() {
+  const [scan, setScan] = useState(0);
   const [snapshot, setSnapshot] = useState<CapabilitySnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updates, setUpdates] = useState<Readonly<Record<string, AgentUpdate>>>({});
@@ -111,26 +136,33 @@ export function useCapabilities() {
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = (): void => {
-      api.capabilities().then(
+    const load = (refresh = false): void => {
+      const request = refresh ? api.refreshCapabilities() : api.capabilities();
+      request.then(
         (next) => {
           if (!active) return;
+          setError(null);
           setSnapshot(next);
           if (next.scanning || !next.scannedAt) timer = setTimeout(load, pollWhileScanningMs);
         },
-        (cause: unknown) => active && setError(String(cause)),
+        (cause: unknown) => {
+          if (!active) return;
+          setSnapshot((current) => (current ? { ...current, scanning: false } : current));
+          setError(String(cause));
+        },
       );
     };
-    load();
+    load(scan > 0);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [scan]);
 
   const rescan = (): void => {
+    setError(null);
     setSnapshot((current) => (current ? { ...current, scanning: true } : current));
-    api.refreshCapabilities().then(setSnapshot, (cause: unknown) => setError(String(cause)));
+    setScan((current) => current + 1);
   };
 
   const update = (agent: string): void => {
@@ -140,6 +172,7 @@ export function useCapabilities() {
     api.updateAgent(agent).then(
       (next) => {
         setSnapshot(next);
+        setError(null);
         settle({ state: "done", message: updateOutcome(before, next.agents[agent]?.version ?? null) });
       },
       (cause: unknown) => settle({ state: "failed", message: cause instanceof Error ? cause.message : String(cause) }),
@@ -192,8 +225,20 @@ export function useSettings() {
 
 export function mergeEvents(known: ReadonlyMap<number, TaskEvent>, incoming: readonly TaskEvent[]): ReadonlyMap<number, TaskEvent> {
   if (incoming.every((event) => known.has(event.id))) return known;
-  const next = new Map(known);
-  for (const event of incoming) next.set(event.id, event);
+  const next = new Map<number, TaskEvent>();
+  let last = -1;
+  for (const [id, event] of known) {
+    next.set(id, event);
+    last = id;
+  }
+  let ordered = true;
+  for (const event of incoming) {
+    if (next.has(event.id)) continue;
+    if (event.id < last) ordered = false;
+    next.set(event.id, event);
+    last = event.id;
+  }
+  if (!ordered) return new Map([...next].sort(([a], [b]) => a - b));
   return next;
 }
 
@@ -219,7 +264,35 @@ export class TaskHistoryCache {
 
 export const TaskHistoryContext = createContext<TaskHistoryCache | null>(null);
 
-export function useTaskEvents(taskId: string, live: readonly TaskEvent[]): TaskEvent[] {
+export function useRetryableLoad<T>(load: () => Promise<T>, accept: (value: T) => void, version: string | number): "loading" | null | (() => void) {
+  const [attempt, setAttempt] = useState(0);
+  const [phase, setPhase] = useState<"loading" | "failed" | "ready">("loading");
+
+  useEffect(() => {
+    let active = true;
+    load().then(
+      (value) => {
+        if (!active) return;
+        accept(value);
+        setPhase("ready");
+      },
+      () => active && setPhase("failed"),
+    );
+    return () => {
+      active = false;
+    };
+  }, [load, accept, version, attempt]);
+
+  if (phase === "loading") return "loading";
+  return phase === "failed"
+    ? () => {
+        setPhase("loading");
+        setAttempt((current) => current + 1);
+      }
+    : null;
+}
+
+export function useTaskEvents(taskId: string, live: readonly TaskEvent[]) {
   const cache = useContext(TaskHistoryContext);
   const [state, setState] = useState(() => ({ taskId, known: cache?.get(taskId) ?? noHistory }));
   const known = state.taskId === taskId ? state.known : (cache?.get(taskId) ?? noHistory);
@@ -235,24 +308,18 @@ export function useTaskEvents(taskId: string, live: readonly TaskEvent[]): TaskE
     [taskId, cache],
   );
 
-  useEffect(() => {
-    let active = true;
-    api.taskEvents(taskId).then(
-      (events) => active && merge(events),
-      () => {},
-    );
-    return () => {
-      active = false;
-    };
-  }, [taskId, merge]);
+  const load = useCallback(() => api.taskEvents(taskId), [taskId]);
+  const retry = useRetryableLoad(load, merge, taskId);
 
   useEffect(() => merge(live), [live, merge]);
 
-  return useMemo(() => [...known.values()].sort((a, b) => a.id - b.id), [known]);
+  const events = useMemo(() => [...known.values()], [known]);
+  return { events, retry };
 }
 
 export function useStickToBottom<T extends HTMLElement>() {
   const ref = useRef<T>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const stuck = useRef(true);
   const lastTop = useRef(0);
   const [following, setFollowing] = useState(true);
@@ -284,34 +351,14 @@ export function useStickToBottom<T extends HTMLElement>() {
       });
     };
     const resized = new ResizeObserver(follow);
-    const watchChildren = (): void => {
-      resized.disconnect();
-      resized.observe(box);
-      for (const child of box.children) resized.observe(child);
-    };
-    const changed = new MutationObserver(() => {
-      watchChildren();
-      follow();
-    });
-    watchChildren();
-    changed.observe(box, { childList: true, subtree: true, characterData: true });
+    resized.observe(box);
+    if (contentRef.current) resized.observe(contentRef.current);
     follow();
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
       resized.disconnect();
-      changed.disconnect();
     };
   }, []);
 
-  return { ref, onScroll, following, jump };
-}
-
-export function useEscape(onEscape: () => void): void {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") onEscape();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onEscape]);
+  return { ref, contentRef, onScroll, following, jump };
 }

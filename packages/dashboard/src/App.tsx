@@ -11,7 +11,7 @@ import styles from "./App.module.css";
 export function App({ startup }: { readonly startup: StartupTarget | null }) {
   const coordinator = useCoordinator();
   const settings = useSettings();
-  const { status, online, refresh } = coordinator;
+  const { status, connectionNotice, refresh } = coordinator;
   const onOpened = useCallback(() => void refresh(), [refresh]);
   const [opening, setOpening] = useState(startup);
   const [openedFile, setOpenedFile] = useState<{ readonly project: string; readonly file: string } | null>(null);
@@ -41,15 +41,19 @@ export function App({ startup }: { readonly startup: StartupTarget | null }) {
       .finally(() => setOpening(null));
   }, [opening, status, refresh]);
 
-  if (opening) {
-    return <div className={styles.boot}>{online ? `Opening ${opening.file ?? opening.folder}…` : "Dispatch can't reach the coordinator."}</div>;
+  if (opening || !status) {
+    const message = opening ? `Opening ${opening.file ?? opening.folder}…` : "Starting Dispatch…";
+    return <div role="status" className={styles.boot}>{connectionNotice ?? message}</div>;
   }
 
-  if (!status) {
-    return <div className={styles.boot}>{online ? "Starting Dispatch…" : "Dispatch can't reach the coordinator."}</div>;
+  if (!status.project) {
+    return (
+      <>
+        {connectionNotice && <div role="status" className={styles.notice}>{connectionNotice}</div>}
+        <WelcomeScreen onOpened={onOpened} startError={startError} />
+      </>
+    );
   }
-
-  if (!status.project) return <WelcomeScreen onOpened={onOpened} startError={startError} />;
 
   return (
     <LiveContext.Provider value={coordinator.live}>

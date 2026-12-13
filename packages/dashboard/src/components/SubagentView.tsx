@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { type AgentLimits, type ModelChoice, type Task, type TaskEvent, api } from "../api";
 import type { Attachment } from "../attachments";
+import { LoadError } from "./LoadError";
 import { useStickToBottom, useTaskEvents } from "../hooks";
 import { useSessionModels } from "../session-models";
 import {
@@ -93,22 +94,27 @@ interface EarlierRunProps {
 
 function EarlierRun({ run, task, live, label }: EarlierRunProps) {
   const sameTurn = run.taskId === task.id;
-  const events = useTaskEvents(run.taskId, sameTurn ? live : noEvents);
+  const { events, retry } = useTaskEvents(run.taskId, sameTurn ? live : noEvents);
   const tokens = sameTurn ? (task.usage?.subagents?.[run.ref] ?? null) : null;
-  return <Run agent={task.agent} agentRef={run.ref} events={events} turnStatus={sameTurn ? task.status : "succeeded"} tokens={tokens} label={label} />;
+  return (
+    <>
+      <LoadError label="earlier run history" retry={retry} />
+      <Run agent={task.agent} agentRef={run.ref} events={events} turnStatus={sameTurn ? task.status : "succeeded"} tokens={tokens} label={label} />
+    </>
+  );
 }
 
 export function SubagentView(props: SubagentViewProps) {
   const { task, agentRef, earlier, live, latestTurn, agents, transcriber, models, access, limits, onOpenTask, onSent } = props;
   const replyModels = useSessionModels(models, task.agent, latestTurn);
-  const events = useTaskEvents(task.id, live);
+  const { events, retry } = useTaskEvents(task.id, live);
   const launch = events.find((event) => event.kind === "agent" && event.ref === agentRef);
   const status = subagentStatus(events, agentRef, task.status);
   const handle = subagentHandle(events, agentRef);
   const scroll = useStickToBottom<HTMLDivElement>();
   const [sent, setSent] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const notice = banner(status, task.agent, handle !== null, sent);
+  const notice = retry && !handle ? null : banner(status, task.agent, handle !== null, sent);
 
   const send = async (_agent: string, message: string, choice: ModelChoice, images: readonly Attachment[]): Promise<void> => {
     if (!handle) return;
@@ -144,10 +150,11 @@ export function SubagentView(props: SubagentViewProps) {
       {notice && <div className={styles.banner}>{notice}</div>}
 
       <div className={styles.scroll} ref={scroll.ref} onScroll={scroll.onScroll}>
-        <div className={styles.column}>
+        <div className={styles.column} ref={scroll.contentRef}>
           {earlier.map((run, index) => (
             <EarlierRun key={`${run.taskId}:${run.ref}`} run={run} task={task} live={live} label={`Run ${index + 1}`} />
           ))}
+          <LoadError label="subagent turn history" retry={retry} />
           <Run
             agent={task.agent}
             agentRef={agentRef}

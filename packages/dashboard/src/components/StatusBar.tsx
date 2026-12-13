@@ -3,6 +3,7 @@ import { type ThemeId, themeLabels } from "../settings";
 import styles from "./StatusBar.module.css";
 
 interface StatusBarProps {
+  readonly loadFailed: boolean;
   readonly online: boolean;
   readonly project: Project;
   readonly agents: readonly string[];
@@ -33,7 +34,7 @@ export function StatusBar(props: StatusBarProps) {
     <footer className={styles.bar} data-online={online}>
       <span className={styles.item} data-strong="true">
         <span className={styles.signal} />
-        {online ? "Coordinator online" : "Coordinator offline"}
+        {props.loadFailed ? "Refresh failed" : online ? "Coordinator online" : "Coordinator offline"}
       </span>
       <button type="button" className={styles.item} title={`${project.path} · click to switch projects`} onClick={onSwitchProject}>
         ⌂ {project.name}

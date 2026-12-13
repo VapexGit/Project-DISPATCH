@@ -143,6 +143,20 @@ describe("REST API", () => {
     expect((await fetch(`${baseUrl}/api/limit-resets?agent=gemini`)).status).toBe(404);
   });
 
+  it("withdraws queued replies but refuses late withdrawals without stopping the running turn", async () => {
+    const task = (await (await post("/api/tasks", { agent: "codex", prompt: "long job" })).json()) as { id: string };
+    const images = [{ mediaType: "image/png", data: "cG5n" }];
+    const reply = await post(`/api/tasks/${task.id}/follow-up`, { prompt: "next", images });
+    const { id } = (await reply.json()) as { id: string };
+    expect(await get("/api/tasks")).toContainEqual(expect.objectContaining({ id, status: "queued", images: [expect.any(String)] }));
+    expect((await post(`/api/tasks/${id}/withdraw`)).status).toBe(200);
+    expect((await post(`/api/tasks/${id}/withdraw`)).status).toBe(409);
+    expect((await post(`/api/tasks/${task.id}/withdraw`)).status).toBe(409);
+    expect(await get(`/api/tasks/${task.id}`)).toMatchObject({ status: "running" });
+    await post(`/api/tasks/${task.id}/cancel`);
+    await coordinator.tasks.drain();
+  });
+
   it("cancels a running task", async () => {
     const task = (await (await post("/api/tasks", { agent: "codex", prompt: "long job" })).json()) as { id: string };
     expect((await post(`/api/tasks/${task.id}/cancel`)).status).toBe(200);
@@ -241,7 +255,8 @@ describe("REST API", () => {
     const put = (body: unknown) =>
       fetch(`${baseUrl}/api/file`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-    writeFileSync(join(projectDir, "notes.txt"), "one");
+    writeFileSync(join(projectDir, "notes.txt"), "");
+    expect((await put({ path: "notes.txt", content: "unsafe", baseHash: null })).status).toBe(400);
     const original = (await get("/api/file?path=notes.txt")) as { hash: string };
     const saved = await put({ path: "notes.txt", content: "two", baseHash: original.hash });
     expect(saved.status).toBe(200);
@@ -256,7 +271,11 @@ describe("REST API", () => {
     const locked = await put({ path: "notes.txt", content: "mine", baseHash: hash });
     expect(locked.status).toBe(423);
     expect(((await locked.json()) as { error: string }).error).toMatch(/codex has locked notes.txt/);
-    expect((await put({ path: "notes.txt", content: "mine", baseHash: hash, force: true })).status).toBe(200);
+    const stale = { path: "notes.txt", content: "mine", baseHash: original.hash };
+    expect((await put({ ...stale, overwrite: true })).status).toBe(423);
+    expect((await put({ ...stale, overrideLock: true })).status).toBe(409);
+    expect(await get("/api/file?path=notes.txt")).toMatchObject({ content: "two" });
+    expect((await put({ ...stale, overrideLock: true, overwrite: true })).status).toBe(200);
     coordinator.locks.release({ agent: "codex", taskId: null }, "file:notes.txt");
   });
 
@@ -400,6 +419,9 @@ describe("REST API", () => {
 
     const afterForget = (await (await post("/api/projects/forget", { path: otherProjectDir })).json()) as { name: string }[];
     expect(afterForget.map((project) => project.name)).toEqual(["Brand New", "game"]);
+    const headers = { "x-dispatch-project": encodeURIComponent(otherProjectDir) };
+    expect(await (await fetch(`${baseUrl}/api/status`, { headers })).json()).toMatchObject({ project: { path: otherProjectDir } });
+    expect((await fetch(`${baseUrl}/api/files`, { headers })).status).toBe(200);
 
     expect((await post("/api/projects/open", { trusted: true, path: join(root, "nope") })).status).toBe(404);
 

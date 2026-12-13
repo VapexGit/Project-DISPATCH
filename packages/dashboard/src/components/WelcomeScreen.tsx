@@ -1,9 +1,11 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { useWindowKey } from "../keyboard";
+import { type FormEvent, useCallback, useState } from "react";
 import { type Project, api } from "../api";
 import { confirmProject } from "../startup";
 import { desktop } from "../desktop";
 import { ago } from "../format";
-import { useNow } from "../hooks";
+import { LoadError } from "./LoadError";
+import { useNow, useRetryableLoad } from "../hooks";
 import { FolderIcon } from "./icons";
 import styles from "./WelcomeScreen.module.css";
 
@@ -29,12 +31,11 @@ export function WelcomeScreen({ onOpened, startError = null }: WelcomeScreenProp
   const [newParent, setNewParent] = useState("");
   const [typedPath, setTypedPath] = useState("");
 
-  useEffect(() => {
-    api.projects().then((projects) => {
-      setRecent(projects);
-      setNewParent((current) => current || (projects[0] ? parentOf(projects[0].path) : ""));
-    }, (cause: unknown) => setError(String(cause)));
+  const acceptProjects = useCallback((projects: Project[]) => {
+    setRecent(projects);
+    setNewParent((current) => current || (projects[0] ? parentOf(projects[0].path) : ""));
   }, []);
+  const recentRetry = useRetryableLoad(api.projects, acceptProjects, "recent");
 
   const run = useCallback(
     async (action: () => Promise<unknown>) => {
@@ -56,16 +57,12 @@ export function WelcomeScreen({ onOpened, startError = null }: WelcomeScreenProp
     if (confirmProject(path)) void run(() => api.openProject(path));
   }, [run]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.target instanceof HTMLInputElement) return;
-      const index = Number(event.key) - 1;
-      const project = recent[index];
-      if (project && index < shortcutCount) open(project.path);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [recent, open]);
+  useWindowKey((event) => {
+    if (event.target instanceof HTMLInputElement) return;
+    const index = Number(event.key) - 1;
+    const project = recent[index];
+    if (project && index < shortcutCount) open(project.path);
+  });
 
   const browse = async (): Promise<void> => {
     const folder = await desktop?.chooseFolder("Open a project folder");
@@ -161,10 +158,11 @@ export function WelcomeScreen({ onOpened, startError = null }: WelcomeScreenProp
           </section>
 
           <section className={styles.recent}>
-            <h2>{latest ? "Recent" : "Accounts"}</h2>
-            {!latest && (
+            <h2>{latest || recentRetry ? "Recent" : "Accounts"}</h2>
+            <LoadError label="recent projects" retry={recentRetry} />
+            {!recentRetry && !latest && (
               <p className={styles.muted}>
-                After you open a project, click <strong>⇄ Claude</strong> or <strong>⇄ Codex</strong> in the bottom bar to sign in or add a
+                No recent projects yet. After you open a project, click <strong>⇄ Claude</strong> or <strong>⇄ Codex</strong> in the bottom bar to sign in or add a
                 second account. You can also save an Anthropic key under Claude or an OpenAI key under Codex.
               </p>
             )}

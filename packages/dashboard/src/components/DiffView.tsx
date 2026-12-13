@@ -1,4 +1,4 @@
-import { Suspense, lazy, useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { TaskEvent } from "../api";
 import type { SummaryPart } from "../cli";
 import { type DiffRow, parseDiff } from "../diff";
@@ -7,8 +7,6 @@ import { OpenFileContext } from "../file-actions";
 import { basename } from "../format";
 import styles from "./DiffView.module.css";
 import { Skeleton } from "./Skeleton";
-
-const FileEditor = lazy(() => import("./FileEditor").then((module) => ({ default: module.FileEditor })));
 
 const collapsedRows = 12;
 
@@ -71,12 +69,19 @@ interface DiffViewProps {
 }
 
 export function DiffView({ event, path, describe }: DiffViewProps) {
-  const openFileAt = useContext(OpenFileContext);
+  const files = useContext(OpenFileContext);
   const [expanded, setExpanded] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const slot = useRef<HTMLDivElement>(null);
+  const editing = files?.host != null && files.host === slot.current;
+  const detach = files?.detach;
+  useEffect(() => {
+    const host = slot.current;
+    return () => {
+      if (host) detach?.(host);
+    };
+  }, [detach]);
   const diff = useMemo(() => parseDiff(event.text), [event.text]);
-  const reveal = useMemo(() => ({ line: diff.firstChange, nonce: 0 }), [diff.firstChange]);
-  const openInTab = path && openFileAt ? () => openFileAt(path, diff.firstChange) : null;
+
   const hidden = diff.rows.length - collapsedRows;
   const shown = useMemo(() => (expanded || hidden <= 0 ? diff.rows : diff.rows.slice(0, collapsedRows)), [diff.rows, expanded, hidden]);
   const highlighted = useHighlightedRows(shown, path);
@@ -97,44 +102,37 @@ export function DiffView({ event, path, describe }: DiffViewProps) {
               <span className={styles.added}>+{diff.added}</span> <span className={styles.removed}>−{diff.removed}</span>
             </>
           )}
-          {path && !editing && (
+          {path && files && !editing && (
             <span className={styles.actions}>
-              {openInTab && (
-                <button type="button" className={styles.action} onClick={openInTab} title="Open this file in an editor tab at the change">
-                  Open in editor
-                </button>
-              )}
-              <button type="button" className={styles.action} onClick={() => setEditing(true)} title="Edit this file right here">
+              <button type="button" className={styles.action} onClick={() => files.open(path, diff.firstChange)} title="Open this file in an editor tab at the change">
+                Open in editor
+              </button>
+              <button type="button" className={styles.action} onClick={() => slot.current && files.edit(path, diff.firstChange, slot.current)} title="Edit this file right here">
                 Edit here
               </button>
             </span>
           )}
         </div>
-        {editing && path ? (
-          <Suspense
-            fallback={
-              <div className={styles.loading}>
-                <Skeleton label="Loading editor" lines={4} />
-              </div>
-            }
-          >
-            <FileEditor path={path} reveal={reveal} mode={{ kind: "inline", onOpenInTab: openInTab, onClose: () => setEditing(false) }} />
-          </Suspense>
+        <div ref={slot} className={styles.slot} hidden={!editing} />
+        {editing ? (
+          <div className={styles.loading}>
+            <Skeleton label="Loading editor" lines={4} />
+          </div>
         ) : (
-        <div className={styles.frame}>
-          <table className={styles.table}>
-            <tbody>
-              {shown.map((row, index) => (
-                <Row key={index} row={row} tokens={highlighted?.[index] ?? null} />
-              ))}
-            </tbody>
-          </table>
-          {hidden > 0 && (
-            <button type="button" className={styles.more} onClick={() => setExpanded(!expanded)}>
-              {expanded ? "Show less" : `Show ${plural(hidden, "more line")}`}
-            </button>
-          )}
-        </div>
+          <div className={styles.frame}>
+            <table className={styles.table}>
+              <tbody>
+                {shown.map((row, index) => (
+                  <Row key={index} row={row} tokens={highlighted?.[index] ?? null} />
+                ))}
+              </tbody>
+            </table>
+            {hidden > 0 && (
+              <button type="button" className={styles.more} onClick={() => setExpanded(!expanded)}>
+                {expanded ? "Show less" : `Show ${plural(hidden, "more line")}`}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

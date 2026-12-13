@@ -16,7 +16,7 @@
     )
     0 0 / 300% 100%,
     color-mix(in srgb, var(--ink) 6%, transparent);
-  animation: sweep 1.6s linear infinite;
+  animation: sweep var(--pulse-slow) linear infinite;
 }
 
 .bar:nth-child(3n + 1) {

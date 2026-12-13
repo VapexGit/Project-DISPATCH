@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import { type Caller, holderOf, taskIdOf } from "../domain/caller.js";
 import { planDelegation } from "../domain/delegation.js";
-import { AgentRunError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
+import { AgentRunError, ConflictError, InvalidRequestError, NotFoundError } from "../domain/errors.js";
 import { type AgentEvent, type TaskEvent, toNewTaskEvent } from "../domain/event.js";
 import type {
   Approvals,
@@ -298,23 +298,35 @@ export class TaskService {
       .finally(() => this.titles.delete(controller));
   }
 
-  stopAll(): { stopped: number } {
+  stopAll(): { stopped: number; queuedCancelled: number } {
     for (const title of this.titles) title.abort();
     const queued = this.tasks.list({ status: "queued", limit: -1 });
     for (const task of queued) this.cancel(task.id);
-    const active = [...this.controllers.keys()];
-    for (const id of active) this.cancel(id);
-    return { stopped: queued.length + active.length };
+    let stopped = queued.length;
+    for (const [id, controller] of this.controllers) {
+      if (controller.signal.aborted) continue;
+      this.cancel(id);
+      stopped++;
+    }
+    return { stopped, queuedCancelled: queued.length };
+  }
+
+  withdraw(id: string): Task {
+    const task = this.get(id);
+    if (task.status !== "queued") throw new ConflictError("This reply is no longer queued.");
+    return this.cancelQueued(task);
+  }
+
+  private cancelQueued(task: Task): Task {
+    const cancelled = failTask(task, cancelledMessage, this.now());
+    this.tasks.save(cancelled);
+    this.record(task.id, { kind: "status", text: cancelledMessage });
+    return cancelled;
   }
 
   cancel(id: string): Task {
     const task = this.get(id);
-    if (task.status === "queued") {
-      const cancelled = failTask(task, cancelledMessage, this.now());
-      this.tasks.save(cancelled);
-      this.record(id, { kind: "status", text: cancelledMessage });
-      return cancelled;
-    }
+    if (task.status === "queued") return this.cancelQueued(task);
     const controller = this.controllers.get(id);
     if (task.status !== "running" || !controller) {
       throw new InvalidRequestError(`Task ${id} has already finished`);

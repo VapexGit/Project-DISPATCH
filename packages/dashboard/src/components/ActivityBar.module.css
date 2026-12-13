@@ -14,22 +14,31 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 44px;
+  width: 47px;
+  height: 46px;
+  padding: 0;
+  font-family: var(--ui);
+  outline-offset: -3px;
   border: 0;
-  border-left: 2px solid transparent;
+  border-left: 3px solid transparent;
   background: none;
   color: var(--ink-faint);
   transition: color var(--fast) var(--ease-soft), border-left-color var(--medium) var(--ease-soft);
 }
 
-.button:hover {
+.button:disabled {
+  opacity: 0.55;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--panel-raised);
   color: var(--ink);
 }
 
 .button[aria-pressed="true"] {
   color: var(--ink);
   border-left-color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 14%, var(--chrome));
 }
 
 .open {
@@ -46,21 +55,63 @@
 
 .badge {
   position: absolute;
-  right: 7px;
-  bottom: 7px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--claude);
+  right: 3px;
+  bottom: 3px;
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 2px var(--chrome);
+  background: var(--ink);
   color: var(--bg);
-  font-family: var(--mono);
-  font-size: 0.58rem;
-  font-weight: 600;
-  line-height: 16px;
+  font-size: clamp(11px, 0.68rem, 14px);
+  font-weight: 700;
+  line-height: 1.35;
   text-align: center;
+}
+
+.stop .button {
+  color: var(--fail);
+  background: color-mix(in srgb, var(--fail) 8%, transparent);
+}
+
+.stop .button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fail) 22%, transparent);
+}
+
+.stop {
+  padding-top: 6px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line-strong);
+  position: relative;
+}
+
+.feedback {
+  position: absolute;
+  z-index: 20;
+  left: 100%;
+  bottom: 0;
+  width: max-content;
+  max-width: min(340px, 75vw);
+  border-radius: var(--radius-sm);
+  background: var(--chrome);
+  color: var(--ink);
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+
+.feedback:not(:empty),
+.stop:is(:hover, :focus-within) .feedback {
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+}
+
+.stop:is(:hover, :focus-within) .feedback:empty::before {
+  content: "Stop all tasks across all projects";
 }
 
 .spacer {
   flex: 1;
+  width: 30px;
+  border-bottom: 1px solid var(--line-strong);
+  margin-bottom: 4px;
 }

@@ -70,7 +70,7 @@ export class SpeechRecognizer {
     } catch (cause) {
       const failed = this.loaded;
       this.loaded = null;
-      void failed?.then((recognize) => recognize.dispose()).catch(() => {});
+      void failed?.then((recognize) => recognize.dispose()).catch((error: unknown) => console.warn("Speech model cleanup failed", error));
       throw cause;
     }
   }
