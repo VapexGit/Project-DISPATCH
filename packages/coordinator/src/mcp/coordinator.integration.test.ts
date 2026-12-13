@@ -304,10 +304,7 @@ describe("coordinator over MCP", () => {
     const client = await connect(`/mcp/claude?task=${task.id}`);
     const prompt = (input: Record<string, unknown>) => call(client, "permission_prompt", { tool_name: "Bash", input, tool_use_id: "t1" });
 
-    expect(json(await prompt({ command: "npm test" }))).toEqual({ behavior: "allow", updatedInput: { command: "npm test" } });
-
-    const setAccess = await fetch(`${baseUrl}/api/access`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ fullAccess: false }) });
-    expect(await setAccess.json()).toEqual({ fullAccess: false, alwaysAllowed: [] });
+    expect(await (await fetch(`${baseUrl}/api/access`)).json()).toEqual({ fullAccess: false, alwaysAllowed: [] });
     expect(await (await fetch(`${baseUrl}/api/status`)).json()).toMatchObject({ fullAccess: false });
 
     const asking = prompt({ command: "npm test" });
@@ -320,6 +317,8 @@ describe("coordinator over MCP", () => {
     expect(json(await call(client, "permission_prompt", { tool_name: "mcp__coordinator__list_locks", input: {} }))).toMatchObject({ behavior: "allow" });
 
     await fetch(`${baseUrl}/api/access`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ fullAccess: true }) });
+    expect(json(await prompt({ command: "npm test" }))).toEqual({ behavior: "allow", updatedInput: { command: "npm test" } });
+    await fetch(`${baseUrl}/api/access`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ fullAccess: false }) });
     await client.close();
     coordinator.tasks.cancel(task.id);
   });

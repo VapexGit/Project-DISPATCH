@@ -8,7 +8,7 @@ export const accessStateSchema = z.object({
 
 export type AccessState = z.infer<typeof accessStateSchema>;
 
-export const defaultAccess: AccessState = { fullAccess: true, alwaysAllowed: [] };
+export const defaultAccess: AccessState = { fullAccess: false, alwaysAllowed: [] };
 
 export type ApprovalSubject =
   | { readonly kind: "command"; readonly command: string }

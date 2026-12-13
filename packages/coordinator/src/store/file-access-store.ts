@@ -1,21 +1,17 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type AccessState, accessStateSchema, defaultAccess } from "../domain/access.js";
 import type { AccessStore } from "../domain/ports.js";
-
-function parsed(text: string): AccessState {
-  try {
-    return accessStateSchema.catch(defaultAccess).parse(JSON.parse(text));
-  } catch {
-    return defaultAccess;
-  }
-}
 
 export class FileAccessStore implements AccessStore {
   constructor(private readonly path: string) {}
 
   read(): AccessState {
-    return existsSync(this.path) ? parsed(readFileSync(this.path, "utf8")) : defaultAccess;
+    try {
+      return accessStateSchema.parse(JSON.parse(readFileSync(this.path, "utf8")));
+    } catch {
+      return defaultAccess;
+    }
   }
 
   write(state: AccessState): void {

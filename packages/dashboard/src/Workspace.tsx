@@ -129,23 +129,29 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
     [modelOptions, settings.modelChoices, update],
   );
 
-  const [pendingAccess, setPendingAccess] = useState<boolean | null>(null);
-  const fullAccess = pendingAccess ?? status?.fullAccess ?? true;
+  const [savingAccess, setSavingAccess] = useState(false);
+  const fullAccess = status?.fullAccess ?? false;
+  const accessDisabled = savingAccess || !online || status === null;
   const access = useMemo<AccessSwitch>(
     () => ({
       full: fullAccess,
+      disabled: accessDisabled,
       onToggle: () => {
-        setPendingAccess(!fullAccess);
+        if (!fullAccess && !window.confirm(
+          "Enable full access for all agents across all projects?\n\n" +
+          "Agents, including delegated agents, can run commands, change files outside the project and control your desktop without asking. " +
+          "This also allows new permission requests from running tasks.\n\n" +
+          "This setting stays on until you turn it off. Turning it off does not restrict turns already started with full access.",
+        )) return;
+        setSavingAccess(true);
         api
           .setFullAccess(!fullAccess)
-          .then(
-            () => refresh(),
-            () => {},
-          )
-          .finally(() => setPendingAccess(null));
+          .catch(() => window.alert("Could not confirm the access change. Check the switch after Dispatch reconnects."))
+          .then(() => refresh())
+          .finally(() => setSavingAccess(false));
       },
     }),
-    [fullAccess, refresh],
+    [fullAccess, accessDisabled, refresh],
   );
 
   const agents = status?.agents ?? ["claude", "codex"];

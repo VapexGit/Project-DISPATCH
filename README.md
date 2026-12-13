@@ -22,9 +22,9 @@ Both agents run through their official CLIs on your own subscriptions, so no API
 
 ## Safety
 
-**Full access is on by default.** Claude Code runs with `--dangerously-skip-permissions` and Codex runs with no sandbox, so either one can run any command, edit any file and, through Dispatch's desktop tools, use your mouse and keyboard without asking. That is the point on your own machine, but know it before you start.
+**Dispatch starts in approval mode.** Agents can read and edit project files. When an agent requests permission, choose Allow, Always allow or Deny in the session. You can remove saved approvals in Settings.
 
-The switch at the end of every prompt bar turns full access off for all agents at once. With it off, the agents read and edit the project's files freely, but ask you before they run a command, edit a file outside the project or use another tool. You answer Allow, Always allow or Deny in the session. A deny doesn't stop the agent. It's told you said no and carries on. Settings lists everything you always allowed, each with a Remove button.
+The switch at the end of any prompt bar lets you enable full access after a confirmation. This applies across projects and includes delegated agents. They can run commands, edit files outside the project and control the desktop without asking. The setting persists across restarts. Turning it off leaves existing full-access turns unrestricted until they end.
 
 The coordinator only listens on `127.0.0.1` and refuses requests from other websites.
 

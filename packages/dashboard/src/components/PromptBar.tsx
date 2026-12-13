@@ -16,13 +16,14 @@ import styles from "./PromptBar.module.css";
 
 export interface AccessSwitch {
   readonly full: boolean;
+  readonly disabled: boolean;
   readonly onToggle: () => void;
 }
 
 const fullAccessHint =
   "Full access is on: agents run commands, edit any file and use the mouse and keyboard without asking. Click to have them ask you first. Turns that start after you switch follow the change.";
 const askingHint =
-  "Full access is off: agents read and edit the project's files, and ask you before they run a command or another tool. Click to turn full access back on.";
+  "Approval mode lets agents read and edit project files. Click to review what full access allows.";
 
 interface PromptBarProps {
   readonly agents: readonly string[];
@@ -461,6 +462,7 @@ export function PromptBar(props: PromptBarProps) {
           type="button"
           className={styles.mode}
           data-full={access.full}
+          disabled={access.disabled}
           aria-pressed={access.full}
           aria-label="Full access"
           title={access.full ? fullAccessHint : askingHint}

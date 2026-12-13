@@ -54,6 +54,7 @@ async function call(name: string, args: Record<string, unknown> = {}) {
 
 beforeAll(async () => {
   coordinator = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")]);
+  coordinator.approvals.setFullAccess(true);
   server = createTestServer(coordinator, "missing-dashboard", "missing-images", desktop);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   client = new Client({ name: "test", version: "0.0.0" });

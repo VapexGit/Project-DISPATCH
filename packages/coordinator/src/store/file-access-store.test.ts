@@ -17,17 +17,21 @@ describe("FileAccessStore", () => {
     return dir;
   };
 
-  it("starts with full access on, then keeps what was written, creating its folder", () => {
+  it("starts in approval mode and persists an explicit opt-in", () => {
     const store = new FileAccessStore(join(folder(), "data", "access.json"));
 
-    expect(store.read()).toEqual({ fullAccess: true, alwaysAllowed: [] });
-    store.write({ fullAccess: false, alwaysAllowed: ["command:npm test"] });
-    expect(store.read()).toEqual({ fullAccess: false, alwaysAllowed: ["command:npm test"] });
+    expect(store.read()).toEqual({ fullAccess: false, alwaysAllowed: [] });
+    store.write({ fullAccess: true, alwaysAllowed: ["command:npm test"] });
+    expect(store.read()).toEqual({ fullAccess: true, alwaysAllowed: ["command:npm test"] });
   });
 
-  it("falls back to the default when the file is unreadable", () => {
+  it.each(["{ not json", '{"fullAccess":true}', '{"alwaysAllowed":["command:npm test"]}'])("rejects damaged settings %s", (contents) => {
     const path = join(folder(), "access.json");
-    writeFileSync(path, "{ not json");
-    expect(new FileAccessStore(path).read()).toEqual({ fullAccess: true, alwaysAllowed: [] });
+    writeFileSync(path, contents);
+    expect(new FileAccessStore(path).read()).toEqual({ fullAccess: false, alwaysAllowed: [] });
+  });
+
+  it("uses approval mode when the settings path cannot be read as a file", () => {
+    expect(new FileAccessStore(folder()).read()).toEqual({ fullAccess: false, alwaysAllowed: [] });
   });
 });
