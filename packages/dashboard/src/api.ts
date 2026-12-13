@@ -84,12 +84,12 @@ const claudeAccountIdSchema = z.enum(["main", "second", "api"]);
 
 export type ClaudeAccountId = z.infer<typeof claudeAccountIdSchema>;
 
-const codexAccountSchema = z.enum(["main", "second"]);
+const codexAccountSchema = z.enum(["main", "second", "api"]);
 export type CodexAccount = z.infer<typeof codexAccountSchema>;
 
 const codexAccountsSchema = z.object({
   active: codexAccountSchema,
-  accounts: z.array(z.object({ id: codexAccountSchema, name: z.string(), email: z.string().nullable() })),
+  accounts: z.array(z.object({ id: codexAccountSchema, name: z.string(), email: z.string().nullable(), keyHint: z.string().nullable() })),
 });
 export type CodexAccounts = z.infer<typeof codexAccountsSchema>;
 
@@ -272,6 +272,8 @@ export const api = {
   saveNotes: (text: string) => send("PUT", "/api/notes", z.object({ text: z.string() }), { text }),
   codexAccountIdentity: (account: CodexAccount) => request(`/api/codex-account/identity?account=${query(account)}`, z.object({ email: z.string().nullable() })),
   codexAccountUsage: (account: CodexAccount) => request(`/api/codex-account/usage?account=${query(account)}`, z.object({ report: z.string() })),
+  saveCodexApiKey: (key: string) => post("/api/codex-account/api-key", codexAccountsSchema, { key }),
+  removeCodexApiKey: () => post("/api/codex-account/api-key/remove", codexAccountsSchema),
   renameCodexAccount: (account: CodexAccount, name: string) => post("/api/codex-account/rename", codexAccountSchema, { account, name }),
   useCodexAccount: (account: CodexAccount) => post("/api/codex-account/use", codexAccountSchema, { account }),
   signInCodexAccount: (account: CodexAccount) => post("/api/codex-account/sign-in", codexAccountSchema, { account }),

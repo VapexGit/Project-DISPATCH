@@ -32,6 +32,18 @@
   border-left-color: var(--ink);
 }
 
+.open {
+  display: grid;
+  justify-items: center;
+  color: var(--claude);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.button:hover .open {
+  color: inherit;
+}
+
 .badge {
   position: absolute;
   right: 7px;

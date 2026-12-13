@@ -1,4 +1,4 @@
-import { type CodexAccounts, codexAccountIdSchema, codexNameSchema } from "../services/codex-accounts.js";
+import { type CodexAccounts, codexAccountIdSchema, codexApiKeySchema, codexNameSchema, codexProfileSchema } from "../services/codex-accounts.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
@@ -151,20 +151,30 @@ const routes: Readonly<Record<string, Route>> = {
     };
   },
   "GET /codex-account/identity": async (_request, url, deps) => ({
-    email: await codexAccounts(deps).identity(parse(codexAccountIdSchema, url.searchParams.get("account")), AbortSignal.timeout(usageTimeoutMs)),
+    email: await codexAccounts(deps).identity(parse(codexProfileSchema, url.searchParams.get("account")), AbortSignal.timeout(usageTimeoutMs)),
   }),
   "GET /codex-account/usage": async (_request, url, deps) => ({
-    report: await codexAccounts(deps).usage(parse(codexAccountIdSchema, url.searchParams.get("account")), AbortSignal.timeout(usageTimeoutMs)),
+    report: await codexAccounts(deps).usage(parse(codexProfileSchema, url.searchParams.get("account")), AbortSignal.timeout(usageTimeoutMs)),
   }),
+  "POST /codex-account/api-key": async (request, _url, deps) => {
+    const accounts = codexAccounts(deps);
+    accounts.saveApiKey(parse(z.object({ key: codexApiKeySchema }), await readJson(request)).key);
+    return accounts.snapshot();
+  },
+  "POST /codex-account/api-key/remove": async (_request, _url, deps) => {
+    const accounts = codexAccounts(deps);
+    accounts.removeApiKey();
+    return accounts.snapshot();
+  },
   "POST /codex-account/use": async (request, _url, deps) => {
     const accounts = codexAccounts(deps);
     const { account } = parse(codexAccountBody, await readJson(request));
-    if (!(await accounts.identity(account, AbortSignal.timeout(usageTimeoutMs)))) throw new InvalidRequestError("Sign in to this account first.");
+    if (account !== "api" && !(await accounts.identity(account, AbortSignal.timeout(usageTimeoutMs)))) throw new InvalidRequestError("Sign in to this account first.");
     return accounts.use(account);
   },
   "POST /codex-account/sign-in": async (request, _url, deps) => {
     const accounts = codexAccounts(deps);
-    await accounts.signIn(parse(codexAccountBody, await readJson(request)).account);
+    await accounts.signIn(parse(z.object({ account: codexProfileSchema }), await readJson(request)).account);
     return accounts.snapshot().active;
   },
   "POST /codex-account/rename": async (request, _url, deps) => {

@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { ClaudeAgent, claudeUsageReport } from "./agents/claude-agent.js";
 import { ClaudeTitler } from "./agents/claude-titler.js";
 import { CodexAgent } from "./agents/codex-agent.js";
@@ -41,7 +41,7 @@ const images = new FileImageStore(config.imagesDir);
 const attachments = new FileAttachmentStore(config.attachmentsDir);
 const limits = new LimitTracker();
 const claudeAccounts = new ClaudeAccounts(config.claudeAccounts, () => limits.clear("claude"), (env, signal) => claudeUsageReport("claude", env, signal));
-const codexAccounts = new CodexAccounts(config.codexHome, () => limits.clear("codex"));
+const codexAccounts = new CodexAccounts(config.codexHome, () => limits.clear("codex"), join(dirname(config.databasePath), "openai-api-key"));
 const agents = new AgentRegistry([
   new ClaudeAgent(images, claudeAccounts, config.toolTimeoutMs),
   new CodexAgent(config.codexHome, images, "codex", () => codexAccounts.env()),

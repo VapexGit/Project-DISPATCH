@@ -20,6 +20,22 @@ const npmPackage = "@openai/codex";
 const statusWord =/\b(enabled|disabled)\b/;
 const questionWaitSeconds = 86_400;
 
+function redactKey(text: string, env: Readonly<Record<string, string>>): string {
+  const key = env.DISPATCH_OPENAI_API_KEY;
+  return key ? text.replaceAll(key, "[redacted]") : text;
+}
+
+function providerArgs(env: Readonly<Record<string, string>>): string[] {
+  if (!env.DISPATCH_OPENAI_API_KEY) return [];
+  return [
+    "-c", "model_provider='dispatch_openai'",
+    "-c", "model_providers.dispatch_openai.name='OpenAI'",
+    "-c", "model_providers.dispatch_openai.base_url='https://api.openai.com/v1'",
+    "-c", "model_providers.dispatch_openai.env_key='DISPATCH_OPENAI_API_KEY'",
+    "-c", "model_providers.dispatch_openai.wire_api='responses'",
+  ];
+}
+
 export function parseCodexMcpList(lines: readonly string[]): McpServerInfo[] {
   return lines
     .filter((line) => line.trim() && !/^Name\s/.test(line))
@@ -61,10 +77,12 @@ export class CodexAgent implements AgentAdapter {
   ) {}
 
   async describe(signal: AbortSignal): Promise<AgentCapabilities> {
+    const scanEnv = { ...this.accountEnv() };
+    delete scanEnv.DISPATCH_OPENAI_API_KEY;
     const [version, latestVersion, lines, userSkills, systemSkills] = await Promise.all([
       versionOf(this.command, signal),
       latestVersionOf(npmPackage, signal),
-      collectLines(this.command, ["mcp", "list"], signal, this.accountEnv()),
+      collectLines(this.command, ["mcp", "list"], signal, scanEnv),
       skillsIn(".codex", "skills"),
       skillsIn(".codex", "skills", ".system"),
     ]);
@@ -92,11 +110,14 @@ export class CodexAgent implements AgentAdapter {
   }
 
   limitResets(signal: AbortSignal): Promise<readonly LimitReset[]> {
-    return codexLimitResets(this.command, signal, this.accountEnv());
+    const env = this.accountEnv();
+    return env.DISPATCH_OPENAI_API_KEY ? Promise.resolve([]) : codexLimitResets(this.command, signal, env);
   }
 
   useLimitReset(id: string, signal: AbortSignal): Promise<LimitResetUse> {
-    return useCodexLimitReset(this.command, id, signal, this.accountEnv());
+    const env = this.accountEnv();
+    if (env.DISPATCH_OPENAI_API_KEY) return Promise.resolve({ used: false, message: "API billing has no subscription resets." });
+    return useCodexLimitReset(this.command, id, signal, env);
   }
 
   update(signal: AbortSignal): Promise<void> {
@@ -120,19 +141,20 @@ export class CodexAgent implements AgentAdapter {
       () => input?.end(),
       request.onUsage,
     );
-    const output = await runProcess(this.command, ["app-server"], {
+    const env = this.accountEnv();
+    const output = await runProcess(this.command, ["app-server", ...providerArgs(env)], {
       cwd: request.cwd,
-      env: this.accountEnv(),
+      env,
       stdin: (stream) => {
         input = stream;
         compaction.start();
       },
       signal: request.signal,
-      onLine: (line) => compaction.push(line),
+      onLine: (line) => compaction.push(redactKey(line, env)),
     });
 
     if (compaction.failure) throw new AgentRunError(`Codex failed to compact: ${compaction.failure}`);
-    if (output.exitCode !== 0) throw new AgentRunError(`Codex exited with code ${output.exitCode}: ${tail(output.stderr)}`);
+    if (output.exitCode !== 0) throw new AgentRunError(`Codex exited with code ${output.exitCode}: ${tail(redactKey(output.stderr, env))}`);
     const ignored = compactInstructions(request.prompt) ? " Codex takes no compact instructions, so yours were ignored." : "";
     request.onEvent({ kind: "status", text: `Compacted the conversation.${ignored}` });
     return "";
@@ -141,7 +163,7 @@ export class CodexAgent implements AgentAdapter {
   private async runTurns(request: AgentRunRequest): Promise<string> {
     const env = this.accountEnv();
     const rollout = new CodexRolloutParser(request.cwd, new Date(), this.images, request.onEvent, request.onRunInfo, request.onUsage, (limits) => {
-      if (this.accountEnv().CODEX_HOME === env.CODEX_HOME) request.onLimits(limits);
+      if (!env.DISPATCH_OPENAI_API_KEY && this.accountEnv().CODEX_HOME === env.CODEX_HOME) request.onLimits(limits);
     });
     const sessionsDir = join(this.codexHome, "sessions");
     const resumedFrom = request.resumeSessionId ? await rolloutSize(sessionsDir, request.resumeSessionId) : 0;
@@ -157,7 +179,7 @@ export class CodexAgent implements AgentAdapter {
       request.onSession(threadId);
       if (finished) return;
       const startAt = threadId === request.resumeSessionId ? resumedFrom : 0;
-      const follower = new RolloutFollower(sessionsDir, threadId, (line) => rollout.push(line), startAt);
+      const follower = new RolloutFollower(sessionsDir, threadId, (line) => rollout.push(redactKey(line, env)), startAt);
       follower.start();
       followers.push(follower);
     };
@@ -182,6 +204,7 @@ export class CodexAgent implements AgentAdapter {
       this.command,
       [
         "app-server",
+        ...providerArgs(env),
         "-c",
         `mcp_servers.coordinator.url='${request.coordinatorUrl}'`,
         "-c",
@@ -198,7 +221,7 @@ export class CodexAgent implements AgentAdapter {
           request.inbox.listen((text, images) => session.message(codexInput(text, images)));
         },
         signal: request.signal,
-        onLine: deliverAfterRollout,
+        onLine: (line) => deliverAfterRollout(redactKey(line, env)),
       },
     ).finally(async () => {
       endInput();
@@ -208,9 +231,9 @@ export class CodexAgent implements AgentAdapter {
     });
 
     if (session.failure) throw new AgentRunError(`Codex failed: ${session.failure}`);
-    if (output.exitCode !== 0) throw new AgentRunError(`Codex exited with code ${output.exitCode}: ${tail(output.stderr)}`);
-    if (!session.ended) throw new AgentRunError(`Codex exited before its turn finished: ${tail(output.stderr)}`);
-    if (parser.lastMessage === null) throw new AgentRunError(`Codex finished without a final message: ${tail(output.stderr)}`);
+    if (output.exitCode !== 0) throw new AgentRunError(`Codex exited with code ${output.exitCode}: ${tail(redactKey(output.stderr, env))}`);
+    if (!session.ended) throw new AgentRunError(`Codex exited before its turn finished: ${tail(redactKey(output.stderr, env))}`);
+    if (parser.lastMessage === null) throw new AgentRunError(`Codex finished without a final message: ${tail(redactKey(output.stderr, env))}`);
     return parser.lastMessage;
   }
 }

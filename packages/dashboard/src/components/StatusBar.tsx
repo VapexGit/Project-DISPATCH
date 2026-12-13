@@ -60,7 +60,7 @@ export function StatusBar(props: StatusBarProps) {
       )}
       <span className={styles.grow} />
       {activeCodex && (
-        <button type="button" className={styles.item} title={`${activeCodex.email ?? activeCodex.name} · click to switch Codex accounts`} onClick={props.onOpenCodexAccounts}>
+        <button type="button" className={styles.item} title={`${activeCodex.keyHint ? `API key ${activeCodex.keyHint}` : (activeCodex.email ?? activeCodex.name)} · click to switch Codex accounts`} onClick={props.onOpenCodexAccounts}>
           ⇄ Codex: {activeCodex.name}
         </button>
       )}

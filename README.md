@@ -2,7 +2,7 @@
 
 Dispatch is a Windows desktop workspace where Claude Code and OpenAI Codex work on the same project side by side. They share MCP tools, lock what they're editing, ask each other questions and hand each other tasks. It was built for Roblox games, but any folder works.
 
-Both agents run through their official CLIs on your own subscriptions, so no API keys are needed. Claude can run on an Anthropic API key instead if you prefer. The models run in the cloud. Dispatch, its coordinator and the MCP tools run on your machine.
+Both agents run through their official CLIs on your own subscriptions, so no API keys are needed. You can also use an Anthropic API key for Claude or an OpenAI API key for Codex. The models run in the cloud. Dispatch, its coordinator and the MCP tools run on your machine.
 
 ## What it does
 
@@ -17,8 +17,8 @@ Both agents run through their official CLIs on your own subscriptions, so no API
 
 - Windows 10 or 11
 - [Node.js](https://nodejs.org) 22.13 or later
-- [Claude Code](https://docs.anthropic.com/claude-code), signed in with a Claude plan
-- [Codex CLI](https://github.com/openai/codex), signed in with a ChatGPT plan
+- [Claude Code](https://docs.anthropic.com/claude-code), with a Claude login or an Anthropic API key
+- [Codex CLI](https://github.com/openai/codex), with a ChatGPT login or an OpenAI API key
 
 ## Safety
 
@@ -33,6 +33,8 @@ The coordinator only listens on `127.0.0.1` and refuses requests from other webs
 Dispatch drives the official CLIs on your own logins, so its use counts against your plans' limits. Anthropic's rules for using a Claude subscription from other apps have changed several times. Check the current terms before you rely on it.
 
 To run Claude on an Anthropic API key instead, click "⇄ Claude" in the status bar and save the key on the API key card, then click Use this account. Claude tasks then bill the key per token, with no plan limits, and connectors from your claude.ai account are off. Dispatch keeps the key in plain text in its data folder (`%APPDATA%\Dispatch\claude-api-key.txt`), the same way Claude Code keeps its own sign-in.
+
+For Codex, open **⇄ Codex** in the status bar, paste your OpenAI key in the **API key** card and click **Save key**, then **Use this account**. Windows protects the key for your user account. API usage is billed separately from ChatGPT. Choose Main or Second to switch back. Removing an active key selects Main. Running turns keep their original credentials.
 
 The free limit resets feature is **experimental**. For Claude it uses endpoints that aren't public, and for Codex it uses parts of the app server that Codex labels experimental. Either can change or stop working at any time.
 

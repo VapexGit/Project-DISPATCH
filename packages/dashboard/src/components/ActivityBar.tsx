@@ -42,8 +42,11 @@ export function ActivityBar(props: ActivityBarProps) {
 
   return (
     <nav className={styles.bar} aria-label="Views">
-      <BarButton label="Switch project (Ctrl+O)" onClick={onSwitchProject}>
-        <FolderIcon />
+      <BarButton label="Open folder or switch project (Ctrl+O)" onClick={onSwitchProject}>
+        <span className={styles.open}>
+          <FolderIcon />
+          Open
+        </span>
       </BarButton>
       <BarButton label="Explorer (Ctrl+Shift+E)" active={isActive("explorer")} onClick={() => onView("explorer")}>
         <FilesIcon />

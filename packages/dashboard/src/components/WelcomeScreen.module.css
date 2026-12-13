@@ -85,6 +85,28 @@
   color: var(--ink-faint);
 }
 
+.openFolder {
+  padding: 18px 20px;
+  background: var(--claude);
+  border-color: var(--claude);
+  color: var(--bg);
+}
+
+.openFolder svg {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.openFolder strong {
+  font-size: 1.1rem;
+}
+
+.openFolder small {
+  margin-top: 4px;
+  color: inherit;
+}
+
 .glyph {
   display: grid;
   place-items: center;
@@ -164,7 +186,9 @@
 }
 
 .muted {
-  color: var(--ink-faint);
+  max-width: 48ch;
+  line-height: 1.6;
+  color: var(--ink-dim);
 }
 
 .continue {

@@ -14,6 +14,7 @@ interface AccountsDrawerProps {
 
 const codexSignInNote = "Finish signing in to Codex in the terminal, then press Refresh.";
 const signInNote = "A terminal opened with Claude for this account. Sign in there (type /login if it doesn't ask), close it, then press Refresh.";
+const codexKeyNote = "OpenAI bills API usage separately from your ChatGPT plan. Windows protects this key for your user account.";
 const apiKeyNote =
   "Billed per token to the key's Claude Console organization, with no plan limits or limit resets. Connectors from your claude.ai account are off while it's in use.";
 
@@ -45,10 +46,11 @@ function useUsage(account: ClaudeAccount, revision: number, codex: boolean): str
 }
 
 interface ApiKeyFormProps {
+  readonly codex: boolean;
   readonly onSave: (key: string) => void;
 }
 
-function ApiKeyForm({ onSave }: ApiKeyFormProps) {
+function ApiKeyForm({ codex, onSave }: ApiKeyFormProps) {
   const [key, setKey] = useState("");
   const trimmed = key.trim();
 
@@ -64,8 +66,8 @@ function ApiKeyForm({ onSave }: ApiKeyFormProps) {
         className={styles.keyInput}
         type="password"
         value={key}
-        placeholder="sk-ant-…"
-        aria-label="Anthropic API key"
+        placeholder={codex ? "sk-proj-…" : "sk-ant-…"}
+        aria-label={codex ? "OpenAI API key" : "Anthropic API key"}
         autoComplete="off"
         spellCheck={false}
         onChange={(event) => setKey(event.target.value)}
@@ -142,7 +144,7 @@ function AccountCard({ account, active, onChanged, codex }: AccountCardProps) {
   const saveName = (): void => {
     const trimmed = name.trim();
     if (trimmed === "" || trimmed === account.name) setName(account.name);
-    else run(() => codex && id !== "api" ? api.renameCodexAccount(id, trimmed) : api.renameClaudeAccount(id, trimmed));
+    else run(() => codex ? api.renameCodexAccount(id, trimmed) : api.renameClaudeAccount(id, trimmed));
   };
 
   return (
@@ -165,7 +167,7 @@ function AccountCard({ account, active, onChanged, codex }: AccountCardProps) {
             className={styles.use}
             disabled={!ready}
             title={ready ? undefined : isApiKey ? "Save an API key first" : "Sign in to this account first"}
-            onClick={() => run(() => codex && id !== "api" ? api.useCodexAccount(id) : api.useClaudeAccount(id))}
+            onClick={() => run(() => codex ? api.useCodexAccount(id) : api.useClaudeAccount(id))}
           >
             Use this account
           </button>
@@ -179,7 +181,7 @@ function AccountCard({ account, active, onChanged, codex }: AccountCardProps) {
               <button type="button" className={styles.link} onClick={() => setReplacingKey((current) => !current)}>
                 {replacingKey ? "Cancel" : "Replace key"}
               </button>
-              <button type="button" className={styles.link} onClick={() => run(() => api.removeClaudeApiKey())}>
+              <button type="button" className={styles.link} onClick={() => run(() => codex ? api.removeCodexApiKey() : api.removeClaudeApiKey())}>
                 Remove key
               </button>
             </>
@@ -200,9 +202,10 @@ function AccountCard({ account, active, onChanged, codex }: AccountCardProps) {
       )}
       {isApiKey && (account.keyHint === null || replacingKey) && (
         <ApiKeyForm
+          codex={codex}
           onSave={(key) =>
             run(async () => {
-              await api.saveClaudeApiKey(key);
+              await (codex ? api.saveCodexApiKey(key) : api.saveClaudeApiKey(key));
               setReplacingKey(false);
             })
           }
@@ -216,7 +219,7 @@ function AccountCard({ account, active, onChanged, codex }: AccountCardProps) {
           </button>
         </p>
       )}
-      <pre className={styles.report}>{isApiKey ? apiKeyNote : email === undefined ? "Loading usage…" : usage}</pre>
+      <pre className={styles.report}>{isApiKey ? (codex ? codexKeyNote : apiKeyNote) : email === undefined ? "Loading usage…" : usage}</pre>
     </section>
   );
 }
@@ -227,14 +230,14 @@ export function AccountsDrawer({ agent, accounts, onChanged, onClose }: Accounts
     <Drawer eyebrow="Accounts" title={codex ? "Codex" : "Claude"} agent={agent} onClose={onClose}>
       <p className={styles.hint}>
         {codex
-          ? "New Codex turns use the selected account. Both accounts share chats, skills and generated images."
+          ? "New Codex turns use the selected account. All accounts share chats, skills and generated images."
           : "New Claude tasks use the account in use. All accounts share chats, settings, skills and MCP servers."}
       </p>
       {accounts.accounts.map((account) => (
         <AccountCard
           key={account.id}
           codex={codex}
-          account={"keyHint" in account ? account : { ...account, keyHint: null }}
+          account={account}
           active={account.id === accounts.active}
           onChanged={onChanged}
         />

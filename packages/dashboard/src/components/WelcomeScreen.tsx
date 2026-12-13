@@ -3,6 +3,7 @@ import { type Project, api } from "../api";
 import { desktop } from "../desktop";
 import { ago } from "../format";
 import { useNow } from "../hooks";
+import { FolderIcon } from "./icons";
 import styles from "./WelcomeScreen.module.css";
 
 interface WelcomeScreenProps {
@@ -101,11 +102,11 @@ export function WelcomeScreen({ onOpened, startError = null }: WelcomeScreenProp
           <section className={styles.start}>
             <h2>Start</h2>
             {desktop && (
-              <button type="button" className={styles.action} onClick={() => void browse()} disabled={busy}>
-                <span className={styles.glyph}>⌂</span>
+              <button type="button" className={`${styles.action} ${styles.openFolder}`} onClick={() => void browse()} disabled={busy}>
+                <FolderIcon />
                 <span>
-                  <strong>Open folder…</strong>
-                  <small>Work on a project you already have</small>
+                  <strong>Open project folder…</strong>
+                  <small>Choose an existing folder on your computer</small>
                 </span>
               </button>
             )}
@@ -156,8 +157,13 @@ export function WelcomeScreen({ onOpened, startError = null }: WelcomeScreenProp
           </section>
 
           <section className={styles.recent}>
-            <h2>Recent</h2>
-            {!latest && <p className={styles.muted}>Projects you open show up here.</p>}
+            <h2>{latest ? "Recent" : "Accounts"}</h2>
+            {!latest && (
+              <p className={styles.muted}>
+                After you open a project, click <strong>⇄ Claude</strong> or <strong>⇄ Codex</strong> in the bottom bar to sign in or add a
+                second account. You can also save an Anthropic key under Claude or an OpenAI key under Codex.
+              </p>
+            )}
             {latest && (
               <button type="button" className={styles.continue} onClick={() => open(latest.path)} disabled={busy}>
                 <small>Continue where you left off · 1</small>
