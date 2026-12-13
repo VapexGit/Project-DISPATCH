@@ -4,7 +4,7 @@ import { WelcomeScreen } from "./components/WelcomeScreen";
 import { Workspace } from "./Workspace";
 import { useCoordinator, useSettings } from "./hooks";
 import { LiveContext } from "./live";
-import type { StartupTarget } from "./startup";
+import { confirmProject, type StartupTarget } from "./startup";
 import { Transcriber } from "./transcriber";
 import styles from "./App.module.css";
 
@@ -28,7 +28,7 @@ export function App({ startup }: { readonly startup: StartupTarget | null }) {
   useEffect(() => {
     if (!opening || !status || started.current) return;
     started.current = true;
-    if (opening.onlyIfNoProject && status.project) return setOpening(null);
+    if (!confirmProject(opening.folder)) return setOpening(null);
     api
       .openProject(opening.folder)
       .then(

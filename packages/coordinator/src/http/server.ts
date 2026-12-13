@@ -10,6 +10,8 @@ import { sendJson } from "./respond.js";
 import type { StaticHandler } from "./static.js";
 
 export interface HttpDependencies {
+  readonly authorize: (header: string | undefined, mcp: boolean, taskId: string | null) => boolean;
+  readonly startupProof: string;
   readonly api: ApiDependencies;
   readonly handleMcp: McpHandler;
   readonly serveStatic: StaticHandler;
@@ -29,6 +31,10 @@ function statusFor(error: DomainError): number {
   if (error instanceof LockHeldError) return 423;
   if (error instanceof AgentRunError) return 502;
   return 400;
+}
+
+export function authorizeRequest(passwordHeader: string, tasks: ApiDependencies["tasks"]): HttpDependencies["authorize"] {
+  return (header, mcp, taskId) => mcp ? !!taskId && tasks.authenticates(taskId, header) : header === passwordHeader;
 }
 
 export function isLocalRequest(
@@ -51,7 +57,18 @@ async function route(request: IncomingMessage, response: ServerResponse, deps: H
 
   const url = new URL(request.url ?? "/", "http://localhost");
 
-  if (url.pathname === "/health") return sendJson(response, 200, { ok: true });
+  response.setHeader("X-Frame-Options", "DENY");
+  response.setHeader("Cache-Control", "no-store");
+  if (url.pathname === "/health") {
+    response.setHeader("X-Dispatch-Instance", deps.startupProof);
+    return sendJson(response, 200, { ok: true });
+  }
+  const agent = mcpPath.exec(url.pathname)?.[1];
+  const taskId = url.searchParams.get("task");
+  if (!deps.authorize(request.headers.authorization, !!agent, taskId)) {
+    if (!agent) response.setHeader("WWW-Authenticate", 'Basic realm="Dispatch"');
+    return sendJson(response, 401, { error: "Dispatch authentication required" });
+  }
 
   if (url.pathname === "/api/image" && request.method === "GET") {
     return deps.serveImage(url.searchParams.get("path"), response);
@@ -65,10 +82,9 @@ async function route(request: IncomingMessage, response: ServerResponse, deps: H
     return handleApi(request, response, url, deps.api);
   }
 
-  const agent = mcpPath.exec(url.pathname)?.[1];
   if (agent) {
     if (request.method !== "POST") return sendJson(response, 405, { error: "Method not allowed" });
-    const caller = deps.api.tasks.callerFor(agent, url.searchParams.get("task"));
+    const caller = deps.api.tasks.callerFor(agent, taskId);
     return deps.handleMcp(request, response, caller);
   }
 

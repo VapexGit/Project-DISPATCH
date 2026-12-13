@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { InvalidRequestError, NotFoundError } from "../domain/errors.js";
@@ -16,6 +16,7 @@ function later(first: string, second: string | undefined): string {
 }
 
 export class ProjectService implements ProjectContext {
+  private readonly trusted = new Map<string, string | null>();
   private current: string | null = null;
 
   constructor(
@@ -26,14 +27,25 @@ export class ProjectService implements ProjectContext {
   ) {}
 
   currentPath(): string | null {
-    return this.current;
+    return this.current && this.isTrusted(this.current) ? this.current : null;
+  }
+
+  isTrusted(path: string): boolean {
+    const id = this.trusted.get(path);
+    if (id === undefined) return false;
+    try {
+      const info = statSync(path, { bigint: true });
+      return info.isDirectory() && folderIdFrom(info) === id;
+    } catch {
+      return false;
+    }
   }
 
   chosenPath(requested: string | undefined): string | null {
-    if (requested === undefined) return this.current;
+    if (requested === undefined) return this.currentPath();
     if (requested === "") return null;
     const full = resolve(requested);
-    return this.projects.find(full) && existsSync(full) ? full : null;
+    return this.isTrusted(full) ? full : null;
   }
 
   project(path: string | null): Project | null {
@@ -51,6 +63,7 @@ export class ProjectService implements ProjectContext {
     if (folderId) await this.adoptMovedProjects(full, folderId);
     const project: Project = { path: full, name: basename(full) || full, folderId, lastOpenedAt: this.now().toISOString() };
     this.projects.save(project);
+    this.trusted.set(full, folderId);
     this.current = full;
     return project;
   }
@@ -76,7 +89,10 @@ export class ProjectService implements ProjectContext {
   }
 
   forget(path: string): void {
-    this.projects.remove(resolve(path));
+    const full = resolve(path);
+    this.trusted.delete(full);
+    this.close(full);
+    this.projects.remove(full);
   }
 
   files(path: string | null): ProjectFiles {
@@ -108,6 +124,8 @@ export class ProjectService implements ProjectContext {
     const existing = this.projects.find(to);
     this.projects.remove(from);
     this.projects.save({ path: to, name: basename(to) || to, folderId: moved.folderId, lastOpenedAt: later(moved.lastOpenedAt, existing?.lastOpenedAt) });
+    if (this.trusted.get(from) === moved.folderId) this.trusted.set(to, moved.folderId);
+    this.trusted.delete(from);
     if (this.current === from) this.current = to;
     this.logger.info("project folder moved", { from, to });
 

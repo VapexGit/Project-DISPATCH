@@ -5,8 +5,8 @@ import { ClaudeAgent, claudeAccessFlags, claudeMcpConfig, claudeStopTaskLine, cl
 
 describe("claudeMcpConfig", () => {
   it("lets the coordinator's tools outlast the tool limit, so ask_user can wait for an answer", () => {
-    expect(JSON.parse(claudeMcpConfig("http://127.0.0.1:4100/mcp/claude?task=1"))).toEqual({
-      mcpServers: { coordinator: { type: "http", url: "http://127.0.0.1:4100/mcp/claude?task=1", timeout: 86_400_000 } },
+    expect(JSON.parse(claudeMcpConfig("http://127.0.0.1:4100/mcp/claude?task=1", "test-token"))).toEqual({
+      mcpServers: { coordinator: { type: "http", url: "http://127.0.0.1:4100/mcp/claude?task=1", headers: { Authorization: "Bearer test-token" }, timeout: 86_400_000 } },
     });
   });
 });
@@ -64,7 +64,6 @@ describe("ClaudeAgent.usageReport", () => {
       usesApiKey: () => true,
       settingsPath: () => "",
       projectsDir: () => "",
-      oauth: () => Promise.reject(new Error("no subscription")),
     };
     const agent = new ClaudeAgent(new FileImageStore(tmpdir()), account, 60_000, "claude-that-must-not-run");
 

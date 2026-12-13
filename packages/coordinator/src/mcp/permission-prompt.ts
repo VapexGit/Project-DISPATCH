@@ -10,7 +10,6 @@ export const permissionPromptInput = {
 const commandTools = new Set(["Bash", "PowerShell"]);
 const editTools = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const ownTool = /^mcp__coordinator__(.+)$/;
-const desktopControls = new Set(["focus_window", "mouse", "keyboard"]);
 const detailLength = 200;
 
 function detailOf(input: Readonly<Record<string, unknown>>): string {
@@ -25,7 +24,7 @@ function stringField(input: Readonly<Record<string, unknown>>, key: string): str
 
 export function claudePermissionSubject(toolName: string, input: Readonly<Record<string, unknown>>): ApprovalSubject | null {
   const own = ownTool.exec(toolName)?.[1];
-  if (own !== undefined && !desktopControls.has(own)) return null;
+  if (own !== undefined) return null;
   const command = stringField(input, "command");
   if (commandTools.has(toolName) && command) return { kind: "command", command };
   const path = stringField(input, "file_path") ?? stringField(input, "notebook_path");

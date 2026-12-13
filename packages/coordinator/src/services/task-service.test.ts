@@ -516,6 +516,23 @@ describe("TaskService", () => {
     expect(tasks.listWithEarlierTurns({ limit: 1 }).map((task) => task.id)).toEqual([third.id, second.id, first.id]);
   });
 
+  it("stops delegated turns and queued follow-ups and revokes their credentials", async () => {
+    const codex = new FakeAgent("codex", untilAborted);
+    const { tasks, locks } = await createCoordinator([new FakeAgent("claude"), codex]);
+    const running = tasks.delegate(claude, "codex", "long");
+    const queued = tasks.followUp(running.id, "next");
+    locks.acquire({ agent: "codex", taskId: running.id }, "desktop:main", 600);
+    const header = `Bearer ${codex.requests[0]?.coordinatorToken}`;
+    expect(tasks.authenticates(running.id, header)).toBe(true);
+    expect(tasks.authenticates(queued.id, header)).toBe(false);
+    expect(tasks.stopAll().stopped).toBe(2);
+    expect(tasks.authenticates(running.id, header)).toBe(false);
+    await tasks.drain();
+    expect(tasks.get(queued.id).status).toBe("failed");
+    expect(locks.active(claude, true)).toEqual([]);
+    expect(codex.requests).toHaveLength(1);
+  });
+
   it("cancels running and queued tasks", async () => {
     const { tasks } = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex", untilAborted)]);
     const running = tasks.delegate(claude, "codex", "long");
@@ -646,7 +663,7 @@ describe("TaskService", () => {
     expect(tasks.get(queued.id)).toMatchObject({ status: "succeeded", title: null });
   });
 
-  it("fails running tasks and resumes queued ones after a restart", async () => {
+  it("fails running tasks and holds queued ones until the project is trusted again after a restart", async () => {
     const dir = mkdtempSync(join(tmpdir(), "coordinator-test-"));
     tempDirs.push(dir);
     const databasePath = join(dir, "coordinator.db");
@@ -664,6 +681,13 @@ describe("TaskService", () => {
     const second = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")], { databasePath, projectDir: null });
     expect(second.tasks.recoverInterrupted()).toBe(1);
     expect(second.locks.active(claude, true)).toEqual([]);
+    second.tasks.resumeQueued();
+    await second.tasks.drain();
+    expect(second.projects.chosenPath(testProjectDir)).toBeNull();
+    expect(second.tasks.get(waiting.id).status).toBe("queued");
+    expect(() => second.tasks.followUp(waiting.id, "more")).toThrow("Trust this project");
+
+    await second.projects.open(testProjectDir);
     second.tasks.resumeQueued();
     await second.tasks.drain();
 

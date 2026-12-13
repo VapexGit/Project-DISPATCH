@@ -19,8 +19,8 @@ export function launchTarget(
   return directory ? { folder: path, file: null } : { folder: dirname(path), file: basename(path) };
 }
 
-export function windowUrl(base: string, target: LaunchTarget | null, home: string, first: boolean): string {
-  if (!target) return `${base}/?${new URLSearchParams(first ? { home } : { open: home })}`;
+export function windowUrl(base: string, target: LaunchTarget | null): string {
+  if (!target) return `${base}/`;
   const params = new URLSearchParams({ open: target.folder });
   if (target.file) params.set("file", target.file);
   return `${base}/?${params}`;

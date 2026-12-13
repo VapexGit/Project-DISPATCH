@@ -16,7 +16,7 @@ const codexSignInNote = "Finish signing in to Codex in the terminal, then press 
 const signInNote = "A terminal opened with Claude for this account. Sign in there (type /login if it doesn't ask), close it, then press Refresh.";
 const codexKeyNote = "OpenAI bills API usage separately from your ChatGPT plan. Windows protects this key for your user account.";
 const apiKeyNote =
-  "Billed per token to the key's Claude Console organization, with no plan limits or limit resets. Connectors from your claude.ai account are off while it's in use.";
+  "Billed per token to the key's Claude Console organization, with no plan limits. Windows protects the saved key for your user account. Connectors from your claude.ai account are off while it's in use.";
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);

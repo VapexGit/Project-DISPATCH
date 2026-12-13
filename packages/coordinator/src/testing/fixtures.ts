@@ -7,7 +7,7 @@ import type { DesktopControl } from "../domain/desktop.js";
 import type { LimitReset, LimitResetUse } from "../domain/limit-resets.js";
 import type { AccessStore, AgentAdapter, AgentRunRequest, Logger, NotesStore, SessionTitler } from "../domain/ports.js";
 import { createImageHandler } from "../http/images.js";
-import { createHttpServer } from "../http/server.js";
+import { authorizeRequest, createHttpServer } from "../http/server.js";
 import { createStaticHandler } from "../http/static.js";
 import { createMcpHandler } from "../mcp/handler.js";
 import { ApprovalService } from "../services/approval-service.js";
@@ -168,7 +168,7 @@ export async function createCoordinator(
 
 export type Coordinator = Awaited<ReturnType<typeof createCoordinator>>;
 
-export function createTestServer(coordinator: Coordinator, dashboardDir: string, imagesDir = dashboardDir, desktop: DesktopControl | null = null) {
+export function createTestServer(coordinator: Coordinator, dashboardDir: string, imagesDir = dashboardDir, desktop: DesktopControl | null = null, dashboardAuth: string | null = null) {
   const { agents, tasks, locks, questions, waits, approvals, feed, live, limits, projects, capabilities, notes, briefing } = coordinator;
   const briefingFor = (caller: { agent: string; taskId: string | null }): string => briefing(tasks.projectDirFor(caller));
   const claudeAccounts = new ClaudeAccounts(
@@ -183,6 +183,8 @@ export function createTestServer(coordinator: Coordinator, dashboardDir: string,
     async (env) => `usage for ${env["CLAUDE_CONFIG_DIR"] ?? "main"}`,
   );
   return createHttpServer({
+    authorize: dashboardAuth ? authorizeRequest(dashboardAuth, tasks) : () => true,
+    startupProof: "test",
     api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), attachments: new FileAttachmentStore(join(imagesDir, "attachments")), notes, briefing, limits, claudeAccounts, approvals },
     live,
     localHosts: new Set(["127.0.0.1", "localhost"]),

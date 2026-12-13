@@ -28,7 +28,7 @@ describe("buildBriefing", () => {
   });
 
   it("adds the user's notes for every agent, and leaves the section out when there are none", () => {
-    const notes = "Approve Roblox upload folders in AssistantSettings yourself.";
+    const notes = "Ask before uploading any new assets.";
     const withNotes = buildBriefing({ projectDir: "C:/game", agents: ["claude", "codex"], capabilities: snapshot([]), notes: `\n${notes}\n` });
     expect(withNotes).toContain(`## Notes from the user`);
     expect(withNotes).toContain(notes);

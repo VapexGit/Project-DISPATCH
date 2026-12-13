@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { agentEnvironment } from "../agents/process.js";
@@ -11,11 +11,11 @@ import {
   apiKeyHint,
   claudeAccountIdSchema,
   claudeAccountNameSchema,
-  claudeApiKeySchema,
   defaultClaudeAccountNames,
 } from "../domain/claude-account.js";
 import { InvalidRequestError } from "../domain/errors.js";
-import type { ClaudeAccountSource, ClaudeOAuth } from "../domain/ports.js";
+import type { ClaudeAccountSource } from "../domain/ports.js";
+import { loadApiKey, removeApiKey, saveApiKey } from "../store/windows-api-key.js";
 
 export interface ClaudeAccountPaths {
   readonly mainDir: string;
@@ -35,11 +35,9 @@ const stateSchema = z.object({
 });
 type State = z.infer<typeof stateSchema>;
 const globalConfigSchema = z.looseObject({
-  oauthAccount: z.looseObject({ emailAddress: z.string(), organizationUuid: z.string().optional() }).optional(),
+  oauthAccount: z.looseObject({ emailAddress: z.string() }).optional(),
   mcpServers: z.record(z.string(), z.unknown()).optional(),
 });
-const credentialsSchema = z.object({ claudeAiOauth: z.object({ accessToken: z.string().min(1), expiresAt: z.number() }) });
-const tokenRefreshMarginMs = 5 * 60_000;
 const sharedFolders = ["projects", "file-history", "todos", "skills", "agents", "commands", "plugins"];
 const accountIds: readonly ClaudeAccountId[] = ["main", "second", "api"];
 
@@ -56,16 +54,6 @@ function readState(stateFile: string): State {
   return stateSchema.safeParse(parseJson(text)).data ?? { active: "main", names: {} };
 }
 
-function readApiKey(path: string): string | null {
-  const text = existsSync(path) ? readFileSync(path, "utf8") : "";
-  return claudeApiKeySchema.safeParse(text).data ?? null;
-}
-
-async function readToken(path: string): Promise<z.infer<typeof credentialsSchema>["claudeAiOauth"] | null> {
-  const text = await readFile(path, "utf8").catch(() => "{}");
-  return credentialsSchema.safeParse(parseJson(text)).data?.claudeAiOauth ?? null;
-}
-
 async function readGlobalConfig(path: string): Promise<z.infer<typeof globalConfigSchema>> {
   const text = await readFile(path, "utf8").catch(() => "{}");
   return globalConfigSchema.safeParse(parseJson(text)).data ?? {};
@@ -80,7 +68,7 @@ export class ClaudeAccounts implements ClaudeAccountSource {
     private readonly onSwitch: () => void,
     private readonly readUsage: ClaudeUsageReader,
   ) {
-    this.apiKey = readApiKey(paths.apiKeyFile);
+    this.apiKey = loadApiKey(paths.apiKeyFile);
     const state = readState(paths.stateFile);
     this.state = state.active === "api" && this.apiKey === null ? { ...state, active: "main" } : state;
   }
@@ -99,21 +87,6 @@ export class ClaudeAccounts implements ClaudeAccountSource {
 
   projectsDir(): string {
     return join(this.paths.mainDir, "projects");
-  }
-
-  async oauth(signal: AbortSignal): Promise<ClaudeOAuth> {
-    const id = this.state.active;
-    if (id === "api") throw new InvalidRequestError("Limit resets come with a Claude subscription. The API key has none.");
-    const organizationUuid = (await readGlobalConfig(this.globalConfigOf(id))).oauthAccount?.organizationUuid;
-    if (!organizationUuid) throw new InvalidRequestError("This Claude account is not signed in yet.");
-    const credentials = join(this.dirOf(id), ".credentials.json");
-    let token = await readToken(credentials);
-    if (!token || token.expiresAt - Date.now() < tokenRefreshMarginMs) {
-      await this.readUsage(this.envFor(id), signal);
-      token = await readToken(credentials);
-    }
-    if (!token || token.expiresAt <= Date.now()) throw new InvalidRequestError(`Claude's sign-in in ${credentials} is missing or expired. Sign in again.`);
-    return { accessToken: token.accessToken, organizationUuid };
   }
 
   async snapshot(): Promise<ClaudeAccountsSnapshot> {
@@ -143,13 +116,13 @@ export class ClaudeAccounts implements ClaudeAccountSource {
   }
 
   async saveApiKey(key: string): Promise<ClaudeAccountsSnapshot> {
-    await writeFile(this.paths.apiKeyFile, key, { mode: 0o600 });
+    saveApiKey(this.paths.apiKeyFile, key);
     this.apiKey = key;
     return this.snapshot();
   }
 
   async removeApiKey(): Promise<ClaudeAccountsSnapshot> {
-    await rm(this.paths.apiKeyFile, { force: true });
+    removeApiKey(this.paths.apiKeyFile);
     this.apiKey = null;
     return this.state.active === "api" ? this.use("main") : this.snapshot();
   }

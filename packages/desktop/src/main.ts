@@ -1,6 +1,5 @@
-import { BrowserWindow, app, dialog, ipcMain, shell } from "electron";
+import { BrowserWindow, app, dialog, ipcMain, session, shell } from "electron";
 import { statSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CoordinatorProcess } from "./coordinator-process.js";
@@ -42,7 +41,7 @@ function targetOf(argv: readonly string[], workingDirectory: string): LaunchTarg
   return launchTarget(argv, process.defaultApp ? 2 : 1, workingDirectory, isDirectory);
 }
 
-function createWindow(target: LaunchTarget | null, first: boolean): void {
+function createWindow(target: LaunchTarget | null): void {
   const created = new BrowserWindow({
     ...cascadeFrom(BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().at(-1)),
     width: 1480,
@@ -73,7 +72,7 @@ function createWindow(target: LaunchTarget | null, first: boolean): void {
     created.webContents.setZoomLevel(created.webContents.getZoomLevel() + zoomStep);
   });
   created.on("focus", () => created.flashFrame(false));
-  void created.loadURL(windowUrl(coordinator.url, target, homedir(), first));
+  void created.loadURL(windowUrl(coordinator.url, target));
 }
 
 async function recoverFromCrash(logTail: string): Promise<void> {
@@ -102,7 +101,13 @@ async function boot(): Promise<void> {
     dialog.showErrorBox("Dispatch could not start the coordinator", errorMessage(error));
     return app.quit();
   }
-  createWindow(targetOf(process.argv, process.cwd()), true);
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    if (new URL(details.url).origin === coordinator.url && coordinator.running) {
+      details.requestHeaders["Authorization"] = coordinator.authorization;
+    }
+    callback({ requestHeaders: details.requestHeaders });
+  });
+  createWindow(targetOf(process.argv, process.cwd()));
 }
 
 ipcMain.handle("folder:choose", async (event, title: unknown) => {
@@ -124,7 +129,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv, workingDirectory) => {
-    if (BrowserWindow.getAllWindows().length > 0) createWindow(targetOf(argv, workingDirectory), false);
+    if (BrowserWindow.getAllWindows().length > 0) createWindow(targetOf(argv, workingDirectory));
   });
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", (event) => {

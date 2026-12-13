@@ -206,6 +206,8 @@ export class CodexAgent implements AgentAdapter {
         "app-server",
         ...providerArgs(env),
         "-c",
+        "mcp_servers.coordinator.bearer_token_env_var='DISPATCH_TASK_TOKEN'",
+        "-c",
         `mcp_servers.coordinator.url='${request.coordinatorUrl}'`,
         "-c",
         "mcp_servers.coordinator.default_tools_approval_mode='approve'",
@@ -214,7 +216,7 @@ export class CodexAgent implements AgentAdapter {
       ],
       {
         cwd: request.cwd,
-        env,
+        env: { ...env, DISPATCH_TASK_TOKEN: request.coordinatorToken },
         stdin: (stream) => {
           input = stream;
           session.start();

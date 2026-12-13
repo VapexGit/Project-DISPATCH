@@ -67,6 +67,24 @@ afterAll(async () => {
 });
 
 describe("REST API", () => {
+  it("separates dashboard access from agent credentials", async () => {
+    const authorization = "Basic ZGlzcGF0Y2g6dGVzdA==";
+    const secured = createTestServer(coordinator, projectDir, imagesDir, null, authorization);
+    await new Promise<void>((resolve) => secured.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(secured.address() as AddressInfo).port}`;
+    try {
+      for (const path of ["/api/status", "/api/events/stream", "/api/image", "/api/access", "/mcp/claude"]) {
+        expect((await fetch(url + path)).status).toBe(401);
+      }
+      expect((await fetch(url + "/api/tasks", { method: "POST" })).status).toBe(401);
+      expect((await fetch(url + "/api/status", { headers: { authorization } })).status).toBe(200);
+      expect((await fetch(url + "/api/status", { headers: { authorization, origin: "https://example.org" } })).status).toBe(403);
+      expect((await fetch(url + "/mcp/codex", { method: "POST", headers: { authorization } })).status).toBe(401);
+    } finally {
+      await new Promise<void>((resolve) => secured.close(() => resolve()));
+    }
+  });
+
   it("reports status with the current project", async () => {
     expect(await get("/api/status")).toMatchObject({ project: { path: projectDir, name: "game" }, agents: ["claude", "codex"] });
   });
@@ -358,15 +376,24 @@ describe("REST API", () => {
     await coordinator.tasks.drain();
   });
 
+  it("requires explicit project trust and an absolute folder before opening or creating", async () => {
+    expect((await post("/api/projects/open", { path: otherProjectDir })).status).toBe(400);
+    expect((await post("/api/projects/open", { path: otherProjectDir, trusted: false })).status).toBe(400);
+    expect((await post("/api/projects/open", { path: ".", trusted: true })).status).toBe(400);
+    expect((await post("/api/projects/create", { parent: root, name: "Untrusted" })).status).toBe(400);
+    expect(existsSync(join(root, "Untrusted"))).toBe(false);
+    expect(await get("/api/status")).toMatchObject({ project: { path: projectDir } });
+  });
+
   it("opens, creates, lists, forgets and closes projects", async () => {
-    expect((await post("/api/projects/open", { path: otherProjectDir })).status).toBe(200);
+    expect((await post("/api/projects/open", { trusted: true, path: otherProjectDir })).status).toBe(200);
     expect(await get("/api/tasks")).toEqual([]);
 
-    const created = await post("/api/projects/create", { parent: root, name: "Brand New" });
+    const created = await post("/api/projects/create", { trusted: true, parent: root, name: "Brand New" });
     expect(created.status).toBe(200);
     expect(existsSync(join(root, "Brand New"))).toBe(true);
-    expect((await post("/api/projects/create", { parent: root, name: "Brand New" })).status).toBe(400);
-    expect((await post("/api/projects/create", { parent: root, name: "bad/name" })).status).toBe(400);
+    expect((await post("/api/projects/create", { trusted: true, parent: root, name: "Brand New" })).status).toBe(400);
+    expect((await post("/api/projects/create", { trusted: true, parent: root, name: "bad/name" })).status).toBe(400);
 
     const recent = (await get("/api/projects")) as { name: string }[];
     expect(recent.map((project) => project.name)).toEqual(["Brand New", "other", "game"]);
@@ -374,21 +401,21 @@ describe("REST API", () => {
     const afterForget = (await (await post("/api/projects/forget", { path: otherProjectDir })).json()) as { name: string }[];
     expect(afterForget.map((project) => project.name)).toEqual(["Brand New", "game"]);
 
-    expect((await post("/api/projects/open", { path: join(root, "nope") })).status).toBe(404);
+    expect((await post("/api/projects/open", { trusted: true, path: join(root, "nope") })).status).toBe(404);
 
     await post("/api/projects/close");
     expect(await get("/api/status")).toMatchObject({ project: null });
     expect((await fetch(`${baseUrl}/api/files`)).status).toBe(400);
     expect((await post("/api/tasks", { agent: "claude", prompt: "x" })).status).toBe(400);
 
-    await post("/api/projects/open", { path: projectDir });
+    await post("/api/projects/open", { trusted: true, path: projectDir });
     expect(((await get("/api/tasks")) as unknown[]).length).toBeGreaterThan(0);
   });
 
   it("gives each window the project it names, whatever was opened last", async () => {
     const inWindow = (project: string, path: string, init: RequestInit = {}) =>
       fetch(`${baseUrl}${path}`, { ...init, headers: { "content-type": "application/json", "x-dispatch-project": encodeURIComponent(project) } });
-    await post("/api/projects/open", { path: otherProjectDir });
+    await post("/api/projects/open", { trusted: true, path: otherProjectDir });
 
     expect(await (await inWindow(projectDir, "/api/status")).json()).toMatchObject({ project: { path: projectDir } });
     expect(((await (await inWindow(projectDir, "/api/tasks")).json()) as unknown[]).length).toBeGreaterThan(0);
@@ -408,14 +435,14 @@ describe("REST API", () => {
     await inWindow(otherProjectDir, "/api/projects/close", { method: "POST" });
     expect(await get("/api/status")).toMatchObject({ project: null });
 
-    await post("/api/projects/open", { path: projectDir });
+    await post("/api/projects/open", { trusted: true, path: projectDir });
   });
 
   it("keeps a project's sessions when its folder is renamed", async () => {
     const before = join(root, "Old Name");
     const after = join(root, "New Name");
     mkdirSync(before);
-    await post("/api/projects/open", { path: before });
+    await post("/api/projects/open", { trusted: true, path: before });
     await post("/api/tasks", { agent: "claude", prompt: "remember me" });
     await coordinator.tasks.drain();
 
@@ -429,7 +456,7 @@ describe("REST API", () => {
     const claude = coordinator.agents.get("claude") as FakeAgent;
     expect(claude.projectMoves).toEqual([[before, after]]);
 
-    await post("/api/projects/open", { path: projectDir });
+    await post("/api/projects/open", { trusted: true, path: projectDir });
   });
 
   it("shows a waiting question only in the project its session belongs to", async () => {
@@ -607,7 +634,7 @@ describe("Claude accounts", () => {
 
   it("keeps an API key as a third account, never sends the key back, and forgets it on remove", async () => {
     const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz-WXYZ";
-    const keyFile = join(imagesDir, "claude-api-key.txt");
+    const keyFile = join(imagesDir, "claude-api-key.txt.dpapi");
     expect((await post("/api/claude-account/use", { account: "api" })).status).toBe(400);
     expect((await post("/api/claude-account/api-key", { key: "my-openai-key" })).status).toBe(400);
 
@@ -617,7 +644,7 @@ describe("Claude accounts", () => {
     const snapshot = await saved.text();
     expect(snapshot).not.toContain(key);
     expect(JSON.parse(snapshot)).toMatchObject({ active: "main", accounts: [{ id: "main" }, { id: "second" }, { id: "api", email: null, keyHint: "…WXYZ" }] });
-    expect(readFileSync(keyFile, "utf8")).toBe(key);
+    expect(readFileSync(keyFile, "utf8")).not.toContain(key);
     expect(await (await post("/api/claude-account/use", { account: "api" })).json()).toMatchObject({ active: "api" });
     expect((await post("/api/claude-account/sign-in", { account: "api" })).status).toBe(400);
     expect((await fetch(`${baseUrl}/api/claude-account/usage?account=api`)).status).toBe(400);

@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { type Project, api } from "../api";
+import { confirmProject } from "../startup";
 import { desktop } from "../desktop";
 import { ago } from "../format";
 import { useNow } from "../hooks";
@@ -51,7 +52,9 @@ export function WelcomeScreen({ onOpened, startError = null }: WelcomeScreenProp
     [onOpened],
   );
 
-  const open = useCallback((path: string) => void run(() => api.openProject(path)), [run]);
+  const open = useCallback((path: string) => {
+    if (confirmProject(path)) void run(() => api.openProject(path));
+  }, [run]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -76,6 +79,7 @@ export function WelcomeScreen({ onOpened, startError = null }: WelcomeScreenProp
 
   const create = (event: FormEvent): void => {
     event.preventDefault();
+    if (!confirmProject(`${newParent}/${newName.trim()}`)) return;
     void run(() => api.createProject(newParent, newName));
   };
 

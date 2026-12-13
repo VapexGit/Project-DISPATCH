@@ -55,6 +55,8 @@ function idleMessage(idleMs: number): string {
 }
 
 export class TaskService {
+  private readonly titles = new Set<AbortController>();
+  private readonly tokens = new Map<string, string>();
   private readonly running = new Map<string, Promise<void>>();
   private readonly controllers = new Map<string, AbortController>();
   private readonly inboxes = new Map<string, TaskInbox>();
@@ -69,6 +71,17 @@ export class TaskService {
     private readonly logger: Logger,
     private readonly now: Clock = () => new Date(),
   ) {}
+
+  authenticates(taskId: string, authorization: string | undefined): boolean {
+    const token = this.tokens.get(taskId);
+    return !!token && authorization === `Bearer ${token}` && this.controllers.get(taskId)?.signal.aborted === false;
+  }
+
+  signalFor(caller: Caller): AbortSignal {
+    const signal = caller.taskId && this.controllers.get(caller.taskId)?.signal;
+    if (!signal || signal.aborted) throw new InvalidRequestError("A running Dispatch task is required");
+    return signal;
+  }
 
   callerFor(agent: string, taskId: string | null): Caller {
     this.agents.get(agent);
@@ -259,6 +272,7 @@ export class TaskService {
   }
 
   private enqueue(task: Task): Task {
+    if (!task.projectDir || !this.project.isTrusted(task.projectDir)) throw new InvalidRequestError("Trust this project in Dispatch before starting tasks");
     this.tasks.insert(task);
     this.record(task.id, { kind: "status", text: task.continuesId ? "Follow-up queued" : `Queued by ${task.requestedBy}` });
     this.recordImages(task.id, task.images);
@@ -270,15 +284,27 @@ export class TaskService {
 
   private nameSession(task: Task): void {
     if (!task.prompt.trim()) return;
+    const controller = new AbortController();
+    this.titles.add(controller);
     this.options.titler
-      .title(task.prompt, AbortSignal.timeout(titleTimeoutMs))
+      .title(task.prompt, AbortSignal.any([controller.signal, AbortSignal.timeout(titleTimeoutMs)]))
       .then((reply) => {
         const title = sessionTitle(reply);
         if (title) this.tasks.rename(task.id, title);
       })
       .catch((error: unknown) => {
         this.logger.error("session title failed", { taskId: task.id, error: error instanceof Error ? error.message : String(error) });
-      });
+      })
+      .finally(() => this.titles.delete(controller));
+  }
+
+  stopAll(): { stopped: number } {
+    for (const title of this.titles) title.abort();
+    const queued = this.tasks.list({ status: "queued", limit: -1 });
+    for (const task of queued) this.cancel(task.id);
+    const active = [...this.controllers.keys()];
+    for (const id of active) this.cancel(id);
+    return { stopped: queued.length + active.length };
   }
 
   cancel(id: string): Task {
@@ -377,7 +403,7 @@ export class TaskService {
 
   private dispatch(): void {
     for (const task of this.tasks.runnable()) {
-      if (this.running.has(task.id)) continue;
+      if (this.running.has(task.id) || !task.projectDir || !this.project.isTrusted(task.projectDir)) continue;
       const run = this.execute(task).finally(() => {
         this.running.delete(task.id);
         this.dispatch();
@@ -419,10 +445,13 @@ export class TaskService {
     try {
       if (!task.projectDir) throw new InvalidRequestError("This task has no project folder");
       const resumeSessionId = this.resumeSessionFor(task);
+      const coordinatorToken = randomUUID();
+      this.tokens.set(task.id, coordinatorToken);
       const result = await this.agents.get(task.agent).run({
         prompt: resumeSessionId ? this.resumePrompt(task) : delegatedPrompt(task, this.briefing.forProject(task.projectDir)),
         images: task.images,
         cwd: task.projectDir,
+        coordinatorToken,
         coordinatorUrl: `${this.options.coordinatorUrl}/mcp/${task.agent}?task=${task.id}`,
         signal: controller.signal,
         resumeSessionId,
@@ -454,6 +483,7 @@ export class TaskService {
         }),
         onLimits: whileRunning((limits) => this.options.limits.update(task.agent, limits)),
       });
+      controller.signal.throwIfAborted();
       this.tasks.save(completeTask(task, result, this.now()));
       this.record(task.id, { kind: "status", text: "Succeeded" });
       this.logger.info("task succeeded", { taskId: task.id, agent: task.agent });
@@ -469,6 +499,7 @@ export class TaskService {
       inbox.close();
       this.options.releaseLocks(holderOf({ agent: task.agent, taskId: task.id }));
       this.options.live.clear(task.id);
+      this.tokens.delete(task.id);
       this.controllers.delete(task.id);
       this.inboxes.delete(task.id);
     }

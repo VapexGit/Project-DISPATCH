@@ -1,3 +1,4 @@
+import { api } from "../api";
 import type { ReactNode } from "react";
 import { AgentsIcon, FilesIcon, FolderIcon, GaugeIcon, OverviewIcon, PanelIcon, SettingsIcon, ToolsIcon } from "./icons";
 import styles from "./ActivityBar.module.css";
@@ -68,6 +69,13 @@ export function ActivityBar(props: ActivityBarProps) {
         <GaugeIcon />
       </BarButton>
       <div className={styles.spacer} />
+      <BarButton label="Stop all running and queued tasks across all projects" onClick={() => {
+        void api.stopAll().catch(() => window.alert("Could not confirm cancellation. Check running tasks or quit Dispatch."));
+      }}>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="3" y="3" width="14" height="14" rx="3" fill="#e36565" />
+        </svg>
+      </BarButton>
       <BarButton label="Activity panel (Ctrl+J)" active={panelOpen} onClick={onTogglePanel}>
         <PanelIcon />
       </BarButton>

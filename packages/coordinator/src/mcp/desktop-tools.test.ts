@@ -2,10 +2,10 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DesktopControl, KeyboardRequest, MouseRequest } from "../domain/desktop.js";
 import { DesktopError } from "../domain/errors.js";
-import { type Coordinator, FakeAgent, createCoordinator, createTestServer } from "../testing/fixtures.js";
+import { type Coordinator, FakeAgent, createCoordinator, createTestServer, untilAborted } from "../testing/fixtures.js";
 
 const capture = { originX: 0, originY: 0, width: 3200, height: 1800, imageWidth: 1600, imageHeight: 900 };
 const window = { title: "Roblox Studio", x: 0, y: 0, width: 800, height: 600, minimized: false, focused: true };
@@ -53,21 +53,36 @@ async function call(name: string, args: Record<string, unknown> = {}) {
 }
 
 beforeAll(async () => {
-  coordinator = await createCoordinator([new FakeAgent("claude"), new FakeAgent("codex")]);
+  const codex = new FakeAgent("codex", untilAborted);
+  coordinator = await createCoordinator([new FakeAgent("claude"), codex], { taskIdleMs: 60_000 });
   coordinator.approvals.setFullAccess(true);
-  server = createTestServer(coordinator, "missing-dashboard", "missing-images", desktop);
+  const task = coordinator.tasks.delegate({ agent: "claude", taskId: null }, "codex", "desktop");
+  vi.spyOn(coordinator.questions, "ask").mockResolvedValue([{ question: "Allow?", answer: ["Allow once"] }]);
+  server = createTestServer(coordinator, "missing-dashboard", "missing-images", desktop, "Basic test");
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   client = new Client({ name: "test", version: "0.0.0" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/codex`)));
+  const url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/codex?task=${task.id}`);
+  const headers = { Authorization: `Bearer ${codex.requests[0]?.coordinatorToken}` };
+  await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
 });
 
 afterAll(async () => {
   await client.close();
+  coordinator.tasks.stopAll();
   await coordinator.tasks.drain();
   await new Promise((resolve) => server.close(resolve));
 });
 
 describe("desktop tools", () => {
+  it("asks again even with full access and blocks denied actions", async () => {
+    const ask = vi.mocked(coordinator.questions.ask);
+    ask.mockResolvedValueOnce([{ question: "Allow?", answer: ["Deny"] }]);
+    expect((await call("screenshot")).isError).toBe(true);
+    ask.mockResolvedValueOnce([{ question: "Allow?", answer: ["Deny"] }]);
+    expect((await call("keyboard", { keys: "enter" })).isError).toBe(true);
+    expect(desktop.keyboardCalls).toHaveLength(0);
+  });
+
   it("shows a screenshot as an image, with the way back to screen pixels", async () => {
     const { content } = await call("screenshot");
     expect(content[0]).toEqual({ type: "image", data: "cG5n", mimeType: "image/png" });

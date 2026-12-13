@@ -192,8 +192,7 @@ const errorSchema = z.object({ error: z.string() });
 
 async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
-  const project = windowProject();
-  if (project !== null) headers.set(windowProjectHeader, encodeURIComponent(project));
+  headers.set(windowProjectHeader, encodeURIComponent(windowProject() ?? ""));
   const response = await fetch(path, { ...init, headers });
   const body: unknown = await response.json();
   if (!response.ok) {
@@ -218,11 +217,6 @@ const query = (path: string) => encodeURIComponent(path);
 
 export const imageUrl = (path: string) => `/api/image?path=${query(path)}`;
 
-function adoptProject(status: CoordinatorStatus): CoordinatorStatus {
-  if (windowProject() === null) setWindowProject(status.project?.path ?? null);
-  return status;
-}
-
 function rememberProject(project: Project): Project {
   setWindowProject(project.path);
   return project;
@@ -234,7 +228,7 @@ function leaveProject<T>(result: T): T {
 }
 
 export const api = {
-  status: () => request("/api/status", statusSchema).then(adoptProject),
+  status: () => request("/api/status", statusSchema),
   usage: (agent: string) => request(`/api/usage?agent=${query(agent)}`, z.object({ report: z.string() })),
   limitResets: (agent: string) => request(`/api/limit-resets?agent=${query(agent)}`, z.object({ resets: z.array(limitResetSchema) })),
   useLimitReset: (agent: string, id: string) => post("/api/limit-resets/use", z.object({ used: z.boolean(), message: z.string() }), { agent, id }),
@@ -244,6 +238,7 @@ export const api = {
   models: () => request("/api/models", z.record(z.string(), agentModelsSchema)),
   createTask: (agent: string, prompt: string, choice: ModelChoice, attachments: readonly Attachment[], editor: EditorContext | null = null) =>
     post("/api/tasks", taskSchema, { agent, prompt, ...choice, ...promptAttachments(attachments), editor }),
+  stopAll: () => post("/api/stop-all", z.object({ stopped: z.number() })),
   cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
   stopSubagent: (taskId: string, ref: string) => post(`/api/tasks/${query(taskId)}/subagents/${query(ref)}/stop`, taskSchema),
   followUp: (taskId: string, prompt: string, choice: ModelChoice, attachments: readonly Attachment[], editor: EditorContext | null = null) =>
@@ -257,8 +252,8 @@ export const api = {
   files: (path: string) => request(`/api/files?path=${query(path)}`, z.array(fileEntrySchema)),
   file: (path: string) => request(`/api/file?path=${query(path)}`, fileContentSchema),
   projects: () => request("/api/projects", z.array(projectSchema)),
-  openProject: (path: string) => post("/api/projects/open", projectSchema, { path }).then(rememberProject),
-  createProject: (parent: string, name: string) => post("/api/projects/create", projectSchema, { parent, name }).then(rememberProject),
+  openProject: (path: string) => post("/api/projects/open", projectSchema, { path, trusted: true }).then(rememberProject),
+  createProject: (parent: string, name: string) => post("/api/projects/create", projectSchema, { parent, name, trusted: true }).then(rememberProject),
   closeProject: () => post("/api/projects/close", z.object({ project: z.null() })).then(leaveProject),
   forgetProject: (path: string) => post("/api/projects/forget", z.array(projectSchema), { path }),
   capabilities: () => request("/api/capabilities", capabilitySnapshotSchema),

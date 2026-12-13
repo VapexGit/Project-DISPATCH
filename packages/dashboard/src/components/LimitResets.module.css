@@ -80,11 +80,3 @@
   font-size: 0.8rem;
   color: var(--ink-faint);
 }
-
-.experimental {
-  padding: 1px 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  color: var(--ink-dim);
-  cursor: help;
-}

@@ -75,7 +75,7 @@ export function runProcess(command: string, args: readonly string[], options: Pr
 
     const onAbort = (): void => {
       terminate(child);
-      reject(options.signal.reason);
+      if (!isWindows) reject(options.signal.reason);
     };
     options.signal.addEventListener("abort", onAbort, { once: true });
 
@@ -83,7 +83,8 @@ export function runProcess(command: string, args: readonly string[], options: Pr
     child.on("close", (exitCode) => {
       options.signal.removeEventListener("abort", onAbort);
       lines.flush();
-      resolve({ exitCode, stderr });
+      if (options.signal.aborted) reject(options.signal.reason);
+      else resolve({ exitCode, stderr });
     });
 
     if (typeof options.stdin === "string") {

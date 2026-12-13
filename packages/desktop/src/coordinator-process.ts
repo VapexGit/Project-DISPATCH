@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { type WriteStream, createWriteStream } from "node:fs";
 
@@ -14,6 +15,7 @@ const startupTimeoutMs = 20_000;
 const logTailLength = 3000;
 
 export class CoordinatorProcess {
+  private password = "";
   private child: ChildProcess | null = null;
   private log: WriteStream | null = null;
   private recentOutput = "";
@@ -23,6 +25,10 @@ export class CoordinatorProcess {
 
   get url(): string {
     return `http://127.0.0.1:${this.options.port}`;
+  }
+
+  get authorization(): string {
+    return `Basic ${Buffer.from(`dispatch:${this.password}`).toString("base64")}`;
   }
 
   get running(): boolean {
@@ -36,6 +42,7 @@ export class CoordinatorProcess {
       );
     }
 
+    this.password = randomBytes(32).toString("hex");
     this.recentOutput = "";
     this.stopping = false;
     this.log = createWriteStream(this.options.logFile, { flags: "a" });
@@ -43,6 +50,10 @@ export class CoordinatorProcess {
       cwd: this.options.dataDir,
       env: {
         ...process.env,
+        DISPATCH_DASHBOARD_TOKEN: this.password,
+        COORDINATOR_DEV_ORIGIN: undefined,
+        COORDINATOR_HOST: "127.0.0.1",
+        COORDINATOR_PROJECT_DIR: undefined,
         ELECTRON_RUN_AS_NODE: "1",
         COORDINATOR_PORT: String(this.options.port),
         COORDINATOR_DB: `${this.options.dataDir}/coordinator.db`,
@@ -86,17 +97,17 @@ export class CoordinatorProcess {
     const deadline = Date.now() + startupTimeoutMs;
     while (Date.now() < deadline) {
       if (child.exitCode !== null) throw new Error(`The coordinator exited during startup.\n\n${this.recentOutput}`);
-      if (await this.healthy()) return;
+      if (await this.healthy(true)) return;
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
     await this.stop();
     throw new Error(`The coordinator did not become healthy within ${startupTimeoutMs / 1000}s.\n\n${this.recentOutput}`);
   }
 
-  private async healthy(): Promise<boolean> {
+  private async healthy(checkInstance = false): Promise<boolean> {
     try {
       const response = await fetch(`${this.url}/health`, { signal: AbortSignal.timeout(800) });
-      return response.ok;
+      return response.ok && (!checkInstance || response.headers.get("x-dispatch-instance") === createHash("sha256").update(this.password).digest("hex"));
     } catch {
       return false;
     }

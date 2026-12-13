@@ -21,7 +21,7 @@ export interface AccessSwitch {
 }
 
 const fullAccessHint =
-  "Full access is on: agents run commands, edit any file and use the mouse and keyboard without asking. Click to have them ask you first. Turns that start after you switch follow the change.";
+  "Full access is on: agents can run commands and edit any file without asking. Dispatch desktop tools still require permission. Click to have them ask you first. Turns that start after you switch follow the change.";
 const askingHint =
   "Approval mode lets agents read and edit project files. Click to review what full access allows.";
 

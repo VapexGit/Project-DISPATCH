@@ -139,7 +139,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
       onToggle: () => {
         if (!fullAccess && !window.confirm(
           "Enable full access for all agents across all projects?\n\n" +
-          "Agents, including delegated agents, can run commands, change files outside the project and control your desktop without asking. " +
+          "Agents, including delegated agents, can run commands, change files outside the project and use external tools without asking. Dispatch asks separately for each built-in desktop action. " +
           "This also allows new permission requests from running tasks.\n\n" +
           "This setting stays on until you turn it off. Turning it off does not restrict turns already started with full access.",
         )) return;

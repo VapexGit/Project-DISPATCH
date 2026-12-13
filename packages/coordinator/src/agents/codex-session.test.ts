@@ -186,6 +186,16 @@ describe("CodexSession", () => {
     });
   });
 
+  it("declines a denied edit outside the project", async () => {
+    const { sent, push, open } = session(askingThread, { allowed: false, said: null });
+    open();
+    const changes = [{ path: "C:\\other\\file.txt", kind: { type: "update" }, diff: "" }];
+    push({ method: "item/started", params: { item: { type: "fileChange", id: "f", status: "inProgress", changes } } });
+    push({ id: 10, method: "item/fileChange/requestApproval", params: { itemId: "f" } });
+    await settled();
+    expect(sent).toContainEqual({ id: 10, result: { decision: "decline" } });
+  });
+
   it("accepts edits inside the project without asking, and asks about edits outside it", async () => {
     const { sent, asked, push, open } = session(askingThread);
     open();

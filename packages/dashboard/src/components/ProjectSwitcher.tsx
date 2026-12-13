@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { type Project, api } from "../api";
+import { confirmProject } from "../startup";
 import { desktop } from "../desktop";
 import { ago } from "../format";
 import { Drawer } from "./Drawer";
@@ -28,7 +29,7 @@ export function ProjectSwitcher({ project, running, now, canLeave, onSwitched, o
   }, [project.path]);
 
   const open = (path: string): void => {
-    if (!canLeave()) return;
+    if (!canLeave() || !confirmProject(path)) return;
     setBusy(true);
     setError(null);
     api.openProject(path).then(onSwitched, (cause: unknown) => {

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { ClaudeAgent, claudeUsageReport } from "./agents/claude-agent.js";
 import { ClaudeTitler } from "./agents/claude-titler.js";
@@ -8,7 +9,7 @@ import { AgentRegistry } from "./domain/agent-registry.js";
 import { buildBriefing } from "./domain/briefing.js";
 import type { Caller } from "./domain/caller.js";
 import { createImageHandler } from "./http/images.js";
-import { createHttpServer } from "./http/server.js";
+import { authorizeRequest, createHttpServer } from "./http/server.js";
 import { createStaticHandler } from "./http/static.js";
 import { createLogger } from "./logger.js";
 import { createMcpHandler } from "./mcp/handler.js";
@@ -35,6 +36,11 @@ import { SqliteTaskEventRepository } from "./store/sqlite-task-event-repository.
 import { SqliteTaskRepository } from "./store/sqlite-task-repository.js";
 
 const config = loadConfig(process.env);
+delete process.env["DISPATCH_DASHBOARD_TOKEN"];
+if (!config.dashboardToken && !process.stdout.isTTY) throw new Error("Set DISPATCH_DASHBOARD_TOKEN when starting without an interactive terminal.");
+const password = config.dashboardToken ?? randomBytes(32).toString("hex");
+if (!config.dashboardToken && process.stdout.isTTY) process.stdout.write(`Local dashboard login: dispatch / ${password}\n`);
+const dashboardAuth = `Basic ${Buffer.from(`dispatch:${password}`).toString("base64")}`;
 const logger = createLogger("coordinator");
 const database = openDatabase(config.databasePath);
 const images = new FileImageStore(config.imagesDir);
@@ -100,6 +106,8 @@ setInterval(sweepUploads, uploadSweepMs).unref();
 if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 
 const server = createHttpServer({
+  startupProof: createHash("sha256").update(password).digest("hex"),
+  authorize: authorizeRequest(dashboardAuth, tasks),
   api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, codexAccounts, approvals },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),

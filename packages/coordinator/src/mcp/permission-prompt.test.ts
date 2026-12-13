@@ -11,13 +11,9 @@ describe("claudePermissionSubject", () => {
     expect(claudePermissionSubject("Write", { file_path: "C:/elsewhere/a.txt", content: "hi" })).toEqual({ kind: "edit", paths: ["C:/elsewhere/a.txt"] });
   });
 
-  it("lets Dispatch's own tools through, except the ones that drive the mouse, keyboard and windows", () => {
+  it("leaves desktop permission to the coordinator at execution time", () => {
     expect(claudePermissionSubject("mcp__coordinator__acquire_lock", { resource: "file:a.txt" })).toBeNull();
-    expect(claudePermissionSubject("mcp__coordinator__mouse", { action: "click" })).toEqual({
-      kind: "tool",
-      tool: "mcp__coordinator__mouse",
-      detail: '{"action":"click"}',
-    });
+    expect(claudePermissionSubject("mcp__coordinator__mouse", { action: "click" })).toBeNull();
   });
 
   it("asks about any other tool with a short look at its input", () => {

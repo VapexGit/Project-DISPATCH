@@ -33,14 +33,13 @@ describe("window url", () => {
   const base = "http://127.0.0.1:4100";
 
   it("asks the dashboard to open the target", () => {
-    expect(windowUrl(base, { folder: "C:\\game", file: "shop.luau" }, "C:\\Users\\me", true)).toBe(
+    expect(windowUrl(base, { folder: "C:\\game", file: "shop.luau" })).toBe(
       `${base}/?open=C%3A%5Cgame&file=shop.luau`,
     );
-    expect(windowUrl(base, { folder: "C:\\game", file: null }, "C:\\Users\\me", false)).toBe(`${base}/?open=C%3A%5Cgame`);
+    expect(windowUrl(base, { folder: "C:\\game", file: null })).toBe(`${base}/?open=C%3A%5Cgame`);
   });
 
-  it("lets the first window continue the last project, and opens the home folder otherwise", () => {
-    expect(windowUrl(base, null, "C:\\Users\\me", true)).toBe(`${base}/?home=C%3A%5CUsers%5Cme`);
-    expect(windowUrl(base, null, "C:\\Users\\me", false)).toBe(`${base}/?open=C%3A%5CUsers%5Cme`);
+  it("starts without a project when no path was given", () => {
+    expect(windowUrl(base, null)).toBe(`${base}/`);
   });
 });

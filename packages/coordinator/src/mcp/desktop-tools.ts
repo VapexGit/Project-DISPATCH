@@ -7,13 +7,23 @@ import { respond } from "./tools.js";
 
 const desktopTimeoutMs = 30_000;
 
+export function withDesktopConsent(desktop: DesktopControl, consent: (action: string, signal: AbortSignal) => Promise<AbortSignal>): DesktopControl {
+  return {
+    screenshot: async (title, signal) => desktop.screenshot(title, withTimeout(await consent(title ? `capture the window matching "${title}"` : "capture all monitors", signal))),
+    windows: async (signal) => desktop.windows(withTimeout(await consent("list visible windows and their titles", signal))),
+    focusWindow: async (title, signal) => desktop.focusWindow(title, withTimeout(await consent(`focus the window matching "${title}"`, signal))),
+    mouse: async (input, signal) => desktop.mouse(input, withTimeout(await consent(`use the mouse with ${JSON.stringify(input)}`, signal))),
+    keyboard: async (input, signal) => desktop.keyboard(input, withTimeout(await consent(input.keys ? `press ${input.keys}` : `type ${input.text?.length ?? 0} characters in the focused window`, signal))),
+  };
+}
+
 function withTimeout(signal: AbortSignal): AbortSignal {
   return AbortSignal.any([signal, AbortSignal.timeout(desktopTimeoutMs)]);
 }
 
 async function screenshotResult(desktop: DesktopControl, windowTitle: string | undefined, signal: AbortSignal): Promise<CallToolResult> {
   try {
-    const { base64, capture } = await desktop.screenshot(windowTitle, withTimeout(signal));
+    const { base64, capture } = await desktop.screenshot(windowTitle, signal);
     const details = JSON.stringify({ ...capture, screenToImage: screenPointHint(capture) });
     return { content: [{ type: "image", data: base64, mimeType: "image/png" }, { type: "text", text: details }] };
   } catch (error) {
@@ -36,7 +46,7 @@ export function registerDesktopTools(server: McpServer, desktop: DesktopControl)
   server.registerTool(
     "list_windows",
     { description: "List every visible window on the desktop, with its title, position, size and whether it is focused or minimized." },
-    (extra) => respond(() => desktop.windows(withTimeout(extra.signal))),
+    (extra) => respond(() => desktop.windows(extra.signal)),
   );
 
   server.registerTool(
@@ -45,7 +55,7 @@ export function registerDesktopTools(server: McpServer, desktop: DesktopControl)
       description: "Bring a window to the front, restoring it if it is minimized. Hold the desktop:main lock while you use it.",
       inputSchema: { title: windowTitleSchema.describe("Part of the window title.") },
     },
-    ({ title }, extra) => respond(() => desktop.focusWindow(title, withTimeout(extra.signal))),
+    ({ title }, extra) => respond(() => desktop.focusWindow(title, extra.signal)),
   );
 
   server.registerTool(
@@ -57,7 +67,7 @@ export function registerDesktopTools(server: McpServer, desktop: DesktopControl)
     },
     (request, extra) =>
       respond(async () => {
-        await desktop.mouse(request, withTimeout(extra.signal));
+        await desktop.mouse(request, extra.signal);
         return { done: true };
       }),
   );
@@ -71,7 +81,7 @@ export function registerDesktopTools(server: McpServer, desktop: DesktopControl)
     },
     (request, extra) =>
       respond(async () => {
-        await desktop.keyboard(keyboardRequestSchema.parse(request), withTimeout(extra.signal));
+        await desktop.keyboard(keyboardRequestSchema.parse(request), extra.signal);
         return { done: true };
       }),
   );

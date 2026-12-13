@@ -1,12 +1,13 @@
+import { useLimitResetBody } from "../domain/limit-resets.js";
 import { type CodexAccounts, codexAccountIdSchema, codexApiKeySchema, codexNameSchema, codexProfileSchema } from "../services/codex-accounts.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isAbsolute } from "node:path";
 import { z } from "zod";
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { Caller } from "../domain/caller.js";
 import { claudeAccountIdSchema, claudeAccountNameSchema, claudeApiKeySchema, claudeSubscriptionIdSchema } from "../domain/claude-account.js";
 import { type EditorContext, editorContextSchema, withEditorContext } from "../domain/editor-context.js";
 import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError, UnsupportedMediaTypeError } from "../domain/errors.js";
-import { useLimitResetBody } from "../domain/limit-resets.js";
 import { describeLimits } from "../domain/limits.js";
 import { learnModels } from "../domain/models.js";
 import { answersSchema } from "../domain/question.js";
@@ -58,6 +59,7 @@ const modelRunLimit = 500;
 const usageTimeoutMs = 60_000;
 const taskPath = /^\/tasks\/([^/]+)(\/events|\/cancel)?$/;
 const afterSchema = z.coerce.number().int().min(0);
+const projectFolder = z.string().refine(isAbsolute, "Choose an absolute folder path");
 const pathBody = z.object({ path: z.string().min(1) });
 const accountBody = z.object({ account: claudeAccountIdSchema });
 const subscriptionBody = z.object({ account: claudeSubscriptionIdSchema });
@@ -204,19 +206,29 @@ const routes: Readonly<Record<string, Route>> = {
   },
   "GET /limit-resets": async (_request, url, deps) => {
     const agent = deps.agents.get(parse(z.string().min(1), url.searchParams.get("agent")));
+    if (!agent.limitResets) throw new NotFoundError("Use the provider CLI for limit resets");
     return { resets: await agent.limitResets(AbortSignal.timeout(usageTimeoutMs)) };
   },
   "POST /limit-resets/use": async (request, _url, deps) => {
     const body = parse(useLimitResetBody, await readJson(request));
-    const outcome = await deps.agents.get(body.agent).useLimitReset(body.id, AbortSignal.timeout(usageTimeoutMs));
+    const agent = deps.agents.get(body.agent);
+    if (!agent.useLimitReset) throw new NotFoundError("Use the provider CLI for limit resets");
+    const outcome = await agent.useLimitReset(body.id, AbortSignal.timeout(usageTimeoutMs));
     if (outcome.used) deps.limits.clear(body.agent);
     return outcome;
   },
   "GET /projects": (_request, _url, deps) => deps.projects.recent(recentProjectLimit),
-  "POST /projects/open": async (request, _url, deps) => deps.projects.open(parse(pathBody, await readJson(request)).path),
+  "POST /projects/open": async (request, _url, deps) => {
+    const body = parse(z.object({ path: projectFolder, trusted: z.literal(true) }), await readJson(request));
+    const project = await deps.projects.open(body.path);
+    deps.tasks.resumeQueued();
+    return project;
+  },
   "POST /projects/create": async (request, _url, deps) => {
-    const body = parse(z.object({ parent: z.string().min(1), name: z.string().min(1) }), await readJson(request));
-    return deps.projects.create(body.parent, body.name);
+    const body = parse(z.object({ parent: projectFolder, name: z.string().min(1), trusted: z.literal(true) }), await readJson(request));
+    const project = await deps.projects.create(body.parent, body.name);
+    deps.tasks.resumeQueued();
+    return project;
   },
   "POST /projects/close": (request, _url, deps) => {
     deps.projects.close(projectOf(request, deps));
@@ -235,6 +247,7 @@ const routes: Readonly<Record<string, Route>> = {
   },
   "GET /briefing": (request, _url, deps) => ({ text: deps.briefing(projectOf(request, deps)) }),
   "GET /access": (_request, _url, deps) => deps.approvals.state(),
+  "POST /stop-all": async (_request, _url, deps) => deps.tasks.stopAll(),
   "PUT /access": async (request, _url, deps) => deps.approvals.setFullAccess(parse(fullAccessBody, await readJson(request)).fullAccess),
   "POST /access/forget": async (request, _url, deps) => deps.approvals.forget(parse(forgetBody, await readJson(request)).entry),
   "GET /notes": (_request, _url, deps) => ({ text: deps.notes.read() }),

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -53,12 +53,22 @@ describe("ClaudeAccounts with an API key", () => {
     expect(accounts().env()).toEqual({ ANTHROPIC_API_KEY: key });
   });
 
-  it("has no limit resets to offer", async () => {
+  it("verifies the protected key before removing the old copy", async () => {
+    writeFileSync(paths.apiKeyFile, key);
     const instance = accounts();
-    await instance.saveApiKey(key);
+    expect(existsSync(paths.apiKeyFile)).toBe(false);
+    expect(readFileSync(paths.apiKeyFile + ".dpapi").includes(key)).toBe(false);
     await instance.use("api");
+    expect(accounts().env()).toEqual({ ANTHROPIC_API_KEY: key });
+    await instance.removeApiKey();
+    expect(existsSync(paths.apiKeyFile + ".dpapi")).toBe(false);
+  });
 
-    await expect(instance.oauth(AbortSignal.timeout(1000))).rejects.toThrow("Claude subscription");
+  it("keeps the original key if Windows cannot unlock the protected copy", () => {
+    writeFileSync(paths.apiKeyFile, key);
+    writeFileSync(paths.apiKeyFile + ".dpapi", "broken");
+    expect(accounts).toThrow();
+    expect(readFileSync(paths.apiKeyFile, "utf8")).toBe(key);
   });
 
   it("goes back to the main account when the key in use is removed", async () => {

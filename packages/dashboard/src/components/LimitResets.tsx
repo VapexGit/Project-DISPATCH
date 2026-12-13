@@ -51,6 +51,32 @@ function ResetRow({ reset, busy, onUse }: { readonly reset: LimitReset; readonly
 }
 
 export function LimitResets({ agent }: { readonly agent: string }) {
+  return agent === "claude" ? <ClaudeReset /> : <BankedResets agent={agent} />;
+}
+
+function ClaudeReset() {
+  const [error, setError] = useState<string | null>(null);
+  const open = async (): Promise<void> => {
+    setError(null);
+    try {
+      const { active } = (await api.status()).claudeAccount;
+      if (active === "api") return setError("API keys have no plan limits to reset.");
+      await api.signInClaudeAccount(active);
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  };
+  return (
+    <section className={details.section}>
+      <h3>Limit resets</h3>
+      <p className={styles.meta}>In Claude Code, enter <code>/limit-reset</code> to review and use available resets if your account supports them.</p>
+      <button type="button" className={details.link} onClick={() => void open()}>Open Claude Code</button>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
+function BankedResets({ agent }: { readonly agent: string }) {
   const [resets, setResets] = useState<readonly LimitReset[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
@@ -89,9 +115,6 @@ export function LimitResets({ agent }: { readonly agent: string }) {
     <section className={details.section}>
       <h3>
         Limit resets
-        <span className={styles.experimental} title="Experimental: this uses parts of the Claude and Codex services that aren't public, so it can change or stop working without notice.">
-          Experimental
-        </span>
         <button type="button" className={details.link} disabled={using !== null} onClick={() => setRevision((current) => current + 1)}>
           Reload
         </button>

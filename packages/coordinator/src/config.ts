@@ -8,7 +8,8 @@ const bundledDashboard = fileURLToPath(new URL("../../dashboard/dist", import.me
 
 const environmentSchema = z.object({
   COORDINATOR_PROJECT_DIR: z.string().min(1).optional(),
-  COORDINATOR_HOST: z.string().default("127.0.0.1"),
+  COORDINATOR_HOST: z.literal("127.0.0.1").default("127.0.0.1"),
+  DISPATCH_DASHBOARD_TOKEN: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   COORDINATOR_PORT: z.coerce.number().int().min(1).max(65535).default(4100),
   COORDINATOR_DEV_ORIGIN: z.url({ protocol: /^https?$/ }).refine((url) => URL.parse(url)?.origin === url, "Expected an HTTP origin without a path").optional(),
   COORDINATOR_DB: z.string().default("data/coordinator.db"),
@@ -25,6 +26,7 @@ const environmentSchema = z.object({
 
 export interface Config {
   readonly initialProjectDir: string | null;
+  readonly dashboardToken: string | undefined;
   readonly host: string;
   readonly port: number;
   readonly devOrigin: string | undefined;
@@ -49,6 +51,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
   const parsed = result.data;
   return {
     initialProjectDir: parsed.COORDINATOR_PROJECT_DIR ? resolve(parsed.COORDINATOR_PROJECT_DIR) : null,
+    dashboardToken: parsed.DISPATCH_DASHBOARD_TOKEN,
     host: parsed.COORDINATOR_HOST,
     port: parsed.COORDINATOR_PORT,
     devOrigin: parsed.COORDINATOR_DEV_ORIGIN,

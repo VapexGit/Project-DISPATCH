@@ -25,6 +25,7 @@ export interface ProjectRepository {
 
 export interface ProjectContext {
   currentPath(): string | null;
+  isTrusted(path: string): boolean;
 }
 
 export interface ProjectMoveListener {
@@ -79,17 +80,11 @@ export interface LiveSink {
   clear(taskId: string): void;
 }
 
-export interface ClaudeOAuth {
-  readonly accessToken: string;
-  readonly organizationUuid: string;
-}
-
 export interface ClaudeAccountSource {
   env(): Readonly<Record<string, string>>;
   usesApiKey(): boolean;
   settingsPath(): string;
   projectsDir(): string;
-  oauth(signal: AbortSignal): Promise<ClaudeOAuth>;
 }
 
 export interface LimitSink {
@@ -106,6 +101,7 @@ export interface AgentRunRequest {
   readonly prompt: string;
   readonly images: readonly string[];
   readonly cwd: string;
+  readonly coordinatorToken: string;
   readonly coordinatorUrl: string;
   readonly signal: AbortSignal;
   readonly resumeSessionId: string | null;
@@ -128,14 +124,14 @@ export interface RunInfo {
 }
 
 export interface AgentAdapter {
+  limitResets?(signal: AbortSignal): Promise<readonly LimitReset[]>;
+  useLimitReset?(id: string, signal: AbortSignal): Promise<LimitResetUse>;
   readonly id: string;
   run(request: AgentRunRequest): Promise<string>;
   describe(signal: AbortSignal): Promise<AgentCapabilities>;
   models(): Promise<readonly ModelOption[]>;
   modelLabel(id: string): string;
   usageReport(signal: AbortSignal): Promise<string | null>;
-  limitResets(signal: AbortSignal): Promise<readonly LimitReset[]>;
-  useLimitReset(id: string, signal: AbortSignal): Promise<LimitResetUse>;
   update(signal: AbortSignal): Promise<void>;
   projectMoved(from: string, to: string): Promise<void>;
 }

@@ -4,11 +4,9 @@ import type { Writable } from "node:stream";
 import { z } from "zod";
 import type { AgentCapabilities, McpServerInfo, ModelOption } from "../domain/capabilities.js";
 import { AgentRunError } from "../domain/errors.js";
-import type { LimitReset, LimitResetUse } from "../domain/limit-resets.js";
 import type { AgentAdapter, AgentRunRequest, ClaudeAccountSource, ImageStore, StoredImage } from "../domain/ports.js";
 import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } from "./capability-scan.js";
 import { claudeInitialize } from "./claude-commands.js";
-import { claimClaudeLimitReset, fetchClaudeLimitResets } from "./claude-limit-resets.js";
 import { claudeModelLabel, claudeModels, effortFromSettings } from "./claude-models.js";
 import { moveClaudeProject } from "./claude-projects.js";
 import { ClaudeStreamParser } from "./claude-stream.js";
@@ -24,8 +22,8 @@ const contextUsageLine = `${JSON.stringify({ type: "control_request", request_id
 const usageOutputSchema = z.object({ is_error: z.boolean(), result: z.string() });
 const apiKeyUsageNote = "Claude is running on an API key. It is billed per token in the Claude Console and has no plan limits.";
 
-export function claudeMcpConfig(coordinatorUrl: string): string {
-  return JSON.stringify({ mcpServers: { coordinator: { type: "http", url: coordinatorUrl, timeout: questionWaitMs } } });
+export function claudeMcpConfig(coordinatorUrl: string, token: string): string {
+  return JSON.stringify({ mcpServers: { coordinator: { type: "http", url: coordinatorUrl, headers: { Authorization: `Bearer ${token}` }, timeout: questionWaitMs } } });
 }
 
 export function claudeAccessFlags(fullAccess: boolean): string[] {
@@ -95,16 +93,6 @@ export class ClaudeAgent implements AgentAdapter {
     return claudeUsageReport(this.command, this.account.env(), signal);
   }
 
-  async limitResets(signal: AbortSignal): Promise<readonly LimitReset[]> {
-    const [oauth, version] = await Promise.all([this.account.oauth(signal), this.installedVersion(signal)]);
-    return fetchClaudeLimitResets(oauth, version, signal);
-  }
-
-  async useLimitReset(id: string, signal: AbortSignal): Promise<LimitResetUse> {
-    const [oauth, version] = await Promise.all([this.account.oauth(signal), this.installedVersion(signal)]);
-    return claimClaudeLimitReset(oauth, version, id, signal);
-  }
-
   update(signal: AbortSignal): Promise<void> {
     return installLatest(npmPackage, signal);
   }
@@ -113,16 +101,10 @@ export class ClaudeAgent implements AgentAdapter {
     return moveClaudeProject(this.account.projectsDir(), from, to);
   }
 
-  private async installedVersion(signal: AbortSignal): Promise<string> {
-    const version = await versionOf(this.command, signal);
-    if (!version) throw new AgentRunError("Couldn't read the installed Claude Code version");
-    return version;
-  }
-
   run(request: AgentRunRequest): Promise<string> {
     return withTempDir("coordinator-claude-", async (dir) => {
       const mcpConfigPath = join(dir, "mcp.json");
-      await writeFile(mcpConfigPath, claudeMcpConfig(request.coordinatorUrl));
+      await writeFile(mcpConfigPath, claudeMcpConfig(request.coordinatorUrl, request.coordinatorToken));
 
       const settings = await readFile(this.account.settingsPath(), "utf8").catch(() => null);
       const followers: RolloutFollower[] = [];

@@ -6,7 +6,7 @@ import type { AgentRegistry } from "../domain/agent-registry.js";
 import type { DesktopControl } from "../domain/desktop.js";
 import type { Caller } from "../domain/caller.js";
 import type { Approvals } from "../domain/ports.js";
-import { DomainError } from "../domain/errors.js";
+import { DesktopError, DomainError } from "../domain/errors.js";
 import { resourceSchema } from "../domain/lock.js";
 import { answersSchema, questionsSchema } from "../domain/question.js";
 import { type Task, modelSettingSchema, taskStatusSchema } from "../domain/task.js";
@@ -14,7 +14,7 @@ import type { LockService } from "../services/lock-service.js";
 import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
 import type { WaitService } from "../services/wait-service.js";
-import { registerDesktopTools } from "./desktop-tools.js";
+import { registerDesktopTools, withDesktopConsent } from "./desktop-tools.js";
 import { claudePermissionReply, claudePermissionSubject, permissionPromptInput } from "./permission-prompt.js";
 
 export interface ToolServices {
@@ -249,5 +249,18 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
     },
   );
 
-  if (services.desktop) registerDesktopTools(server, services.desktop);
+  if (services.desktop) {
+    registerDesktopTools(server, withDesktopConsent(services.desktop, async (action, requestSignal) => {
+      const signal = AbortSignal.any([requestSignal, services.tasks.signalFor(caller)]);
+      const [reply] = await services.questions.ask(caller, [{
+        header: "Desktop permission",
+        question: `Allow ${caller.agent} to ${action}? This applies once. Screen and window data may be sent to the provider.`,
+        options: [{ label: "Deny" }, { label: "Allow once" }],
+        multiSelect: false,
+      }], signal);
+      signal.throwIfAborted();
+      if (reply?.answer.length !== 1 || reply.answer[0] !== "Allow once") throw new DesktopError("Desktop access denied");
+      return signal;
+    }));
+  }
 }
