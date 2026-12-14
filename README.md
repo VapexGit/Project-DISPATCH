@@ -48,14 +48,16 @@ To clear local history, quit Dispatch and back up anything you need. Remove `coo
 
 ## Install
 
-There are no prebuilt downloads yet. Build the installer from source:
+Download `Dispatch-Setup-<version>.exe` from the latest release on the [Releases page](https://github.com/VapexGit/Project-DISPATCH/releases/latest) and run it. It isn't code-signed, so Windows SmartScreen warns the first time: choose More info → Run anyway.
+
+To build the installer from source instead:
 
 ```
 npm install
 npm run dist
 ```
 
-The installer is written to `packages/desktop/release/Dispatch-Setup-<version>.exe`. It isn't code-signed, so Windows SmartScreen warns the first time: choose More info → Run anyway.
+The installer is written to `packages/desktop/release/Dispatch-Setup-<version>.exe`.
 
 To run Dispatch without installing it, open `packages/desktop/release/win-unpacked/Dispatch.exe`. `npm run dist` writes it next to the installer.
 

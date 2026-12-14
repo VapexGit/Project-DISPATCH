@@ -1,0 +1,29 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check the tag matches the app version
+        shell: bash
+        run: test "${GITHUB_REF_NAME}" = "v$(node -p "require('./packages/desktop/package.json').version")"
+      - run: npm run build
+      - run: npm run dist -w @ai-workspace/desktop -- --publish never
+      - name: Publish the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" packages/desktop/release/Dispatch-Setup-*.exe --title "Dispatch ${GITHUB_REF_NAME#v}" --generate-notes
