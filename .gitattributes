@@ -1,0 +1,6 @@
+CLAUDE.md export-ignore
+AGENTS.md export-ignore
+.claude export-ignore
+.codex export-ignore
+.githooks export-ignore
+scripts/sync-agent-docs.mjs export-ignore
