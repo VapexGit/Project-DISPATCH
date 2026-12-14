@@ -1,5 +1,5 @@
 import { type ChangeEvent, type ClipboardEvent, type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
-import { carriesFiles, maxAttachments, readAttachment } from "./attachments";
+import { carriesFiles } from "./attachments";
 import type { PromptDraft } from "./drafts";
 
 export function usePromptAttachments(
@@ -11,16 +11,8 @@ export function usePromptAttachments(
   const form = useRef<HTMLFormElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
 
-  const attach = async (files: readonly File[]): Promise<void> => {
-    const room = Math.max(0, maxAttachments - draft.snapshot().attachments.length);
-    if (!room) return setError(`A message can carry up to ${maxAttachments} attachments`);
-    setError(files.length > room ? `A message can carry up to ${maxAttachments} attachments` : null);
-    try {
-      const read = await Promise.all(files.slice(0, room).map(readAttachment));
-      draft.setAttachments((current) => [...current, ...read]);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
+  const attach = (files: readonly File[]): void => {
+    if (files.length > 0) setError(draft.attach(files));
   };
 
   const attachDropped = useEffectEvent(attach);

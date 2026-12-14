@@ -22,6 +22,7 @@ import type { ProjectService } from "../services/project-service.js";
 import type { ApprovalService } from "../services/approval-service.js";
 import type { QuestionService } from "../services/question-service.js";
 import type { TaskService } from "../services/task-service.js";
+import type { WaitService } from "../services/wait-service.js";
 import { decodePath, sendJson } from "./respond.js";
 
 export interface ApiDependencies {
@@ -31,6 +32,7 @@ export interface ApiDependencies {
   readonly capabilities: CapabilityService;
   readonly locks: LockService;
   readonly questions: QuestionService;
+  readonly waits: WaitService;
   readonly feed: EventFeed;
   readonly images: ImageStore;
   readonly attachments: AttachmentStore;
@@ -143,13 +145,17 @@ function codexAccounts(deps: ApiDependencies): CodexAccounts {
 const routes: Readonly<Record<string, Route>> = {
   "GET /status": async (request, _url, deps) => {
     const projectDir = projectOf(request, deps);
+    const claudeAccount = await deps.claudeAccounts.snapshot();
+    const inProject = (id: string) => deps.tasks.get(id).projectDir === projectDir;
+    const waitingOnAgent = new Set([...deps.waits.waitingOnAgentTaskIds(), ...deps.questions.waitingOnAgentTaskIds()]);
     return {
       project: deps.projects.project(projectDir),
       agents: deps.agents.ids(),
       limits: deps.limits.all(),
       codexAccount: deps.codexAccounts?.snapshot(),
-      claudeAccount: await deps.claudeAccounts.snapshot(),
-      waitingFor: deps.questions.waitingTaskIds().filter((taskId) => deps.tasks.get(taskId).projectDir === projectDir),
+      claudeAccount,
+      waitingFor: deps.questions.waitingTaskIds().filter(inProject),
+      waitingOnAgent: [...waitingOnAgent].filter(inProject),
       fullAccess: deps.approvals.fullAccess(),
     };
   },
@@ -276,9 +282,15 @@ const routes: Readonly<Record<string, Route>> = {
     const after = url.searchParams.get("after");
     return deps.tasks.eventsAfter(after === null ? null : parse(afterSchema, after), eventPageLimit);
   },
-  "GET /tasks": (request, _url, deps) => {
+  "GET /tasks": (request, url, deps) => {
     const projectDir = projectOf(request, deps);
-    return projectDir ? deps.tasks.listWithEarlierTurns({ limit: taskListLimit, projectDir }) : [];
+    if (!projectDir) return [];
+    const history = parse(z.literal("all").nullable(), url.searchParams.get("history"));
+    if (history === "all") return deps.tasks.list({ projectDir, limit: -1 });
+    return deps.tasks.listWithEarlierTurns({ limit: taskListLimit, projectDir }, [
+      ...deps.tasks.list({ projectDir, status: "running", limit: -1 }),
+      ...deps.tasks.list({ projectDir, status: "queued", limit: -1 }),
+    ]);
   },
   "GET /subagents": (request, _url, deps) => {
     const projectDir = projectOf(request, deps);
@@ -326,10 +338,12 @@ async function followUpRoute(request: IncomingMessage, path: string, deps: ApiDe
   const taskId = /^\/tasks\/([^/]+)\/follow-up$/.exec(path)?.[1];
   if (request.method !== "POST" || !taskId) return undefined;
   const body = parse(
-    z.object({ ...promptFields, model: modelSettingSchema.optional(), effort: modelSettingSchema.optional() }),
+    z.object({ ...promptFields, model: modelSettingSchema.optional(), effort: modelSettingSchema.optional(), delivery: z.enum(["steer", "queue"]).optional() }),
     await readJson(request, maxPromptBodyBytes),
   );
-  return deps.tasks.followUp(decodePath(taskId), promptWithFiles(body, deps), { model: body.model, effort: body.effort }, saveImages(body.images, deps));
+  const id = decodePath(taskId);
+  const latest = body.delivery === "queue" ? deps.tasks.latestTurn(id).id : id;
+  return deps.tasks.followUp(latest, promptWithFiles(body, deps), { model: body.model, effort: body.effort }, saveImages(body.images, deps), userCaller.agent, body.delivery);
 }
 
 function stopSubagentRoute(request: IncomingMessage, path: string, deps: ApiDependencies): unknown {

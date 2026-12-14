@@ -108,7 +108,7 @@ if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 const server = createHttpServer({
   startupProof: createHash("sha256").update(password).digest("hex"),
   authorize: authorizeRequest(dashboardAuth, tasks),
-  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, codexAccounts, approvals },
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, codexAccounts, approvals, waits },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
   devOrigin: config.devOrigin,

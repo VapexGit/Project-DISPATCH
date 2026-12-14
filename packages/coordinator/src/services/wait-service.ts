@@ -31,7 +31,7 @@ const ownWorkHint =
   "wait_for only sees Dispatch sessions from delegate_task, and locks. Subagents and background commands your own CLI started report back to you on their own: end your turn and Dispatch wakes you with their results. Don't poll their output files or run sleep.";
 
 export class WaitService {
-  private readonly waiting = new Map<string, number>();
+  private readonly waiting = new Map<string, Set<WaitTargets>>();
 
   constructor(
     private readonly tasks: TaskService,
@@ -42,6 +42,12 @@ export class WaitService {
 
   isWaiting(taskId: string): boolean {
     return this.waiting.has(taskId);
+  }
+
+  waitingOnAgentTaskIds(): string[] {
+    return [...this.waiting].flatMap(([id, waits]) =>
+      [...waits].some(({ taskIds }) => taskIds.some((target) => !hasFinished(this.tasks.latestTurn(target)))) ? [id] : [],
+    );
   }
 
   waitFor(caller: Caller, targets: WaitTargets, signal: AbortSignal): Promise<WaitOutcome> {
@@ -69,12 +75,13 @@ export class WaitService {
     if (isDone(first)) return Promise.resolve({ ended: "done", ...first });
 
     return new Promise((resolve, reject) => {
+      const tracked = { ...targets };
       const stop = (): void => {
         clearInterval(checks);
         clearTimeout(deadline);
         unsubscribe();
         signal.removeEventListener("abort", abandon);
-        this.untrack(caller.taskId);
+        this.untrack(caller.taskId, tracked);
       };
       const end = (ended: WaitOutcome["ended"], state = snapshot()): void => {
         stop();
@@ -93,18 +100,21 @@ export class WaitService {
         if (caller.taskId && event.taskId === caller.taskId && event.kind === "prompt") end("message");
       });
       signal.addEventListener("abort", abandon, { once: true });
-      this.track(caller.taskId);
+      this.track(caller.taskId, tracked);
     });
   }
 
-  private track(taskId: string | null): void {
-    if (taskId) this.waiting.set(taskId, (this.waiting.get(taskId) ?? 0) + 1);
+  private track(taskId: string | null, targets: WaitTargets): void {
+    if (!taskId) return;
+    const waits = this.waiting.get(taskId) ?? new Set<WaitTargets>();
+    waits.add(targets);
+    this.waiting.set(taskId, waits);
   }
 
-  private untrack(taskId: string | null): void {
+  private untrack(taskId: string | null, targets: WaitTargets): void {
     if (!taskId) return;
-    const count = (this.waiting.get(taskId) ?? 1) - 1;
-    if (count > 0) this.waiting.set(taskId, count);
-    else this.waiting.delete(taskId);
+    const waits = this.waiting.get(taskId);
+    waits?.delete(targets);
+    if (waits?.size === 0) this.waiting.delete(taskId);
   }
 }

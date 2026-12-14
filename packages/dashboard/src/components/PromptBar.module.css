@@ -493,3 +493,15 @@
     padding-inline: 8px;
   }
 }
+
+.attachmentRead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.attachmentRead progress {
+  width: 5rem;
+}

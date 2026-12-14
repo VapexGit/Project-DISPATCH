@@ -31,10 +31,13 @@ export function attachmentUrl({ mediaType, data }: Pick<Attachment, "mediaType" 
   return `data:${mediaType};base64,${data}`;
 }
 
-export function readAttachment(file: File): Promise<Attachment> {
+export function readAttachment(file: File, onProgress?: (percent: number) => void): Promise<Attachment> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve({ name: file.name, mediaType: file.type, data: base64Of(String(reader.result)) });
+    reader.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(Math.floor(event.loaded / event.total * 100));
+    };
     reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
     reader.readAsDataURL(file);
   });

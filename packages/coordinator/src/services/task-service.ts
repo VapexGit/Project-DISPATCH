@@ -159,11 +159,14 @@ export class TaskService {
     choice: ModelChoiceChange = {},
     images: readonly string[] = [],
     requestedBy = "user",
+    delivery: "auto" | "steer" | "queue" = "auto",
   ): Task {
     const previous = this.get(previousId);
     const next = this.tasks.continuationOf(previousId);
-    if (next) throw new InvalidRequestError(`Reply to the latest turn of this conversation (${next.id})`);
-    if (!isCompactPrompt(prompt) && this.sendToRunningTurn(previous, prompt, choice, images)) return previous;
+    if (next && delivery !== "steer") throw new InvalidRequestError("Reply to the latest turn of this conversation (" + next.id + ")");
+    if (!next && delivery !== "queue" && !isCompactPrompt(prompt) && this.sendToRunningTurn(previous, prompt, choice, images)) return previous;
+    if (delivery === "steer") throw new ConflictError("This turn can no longer receive steering. Choose Queue reply or send a reply after it finishes.");
+
 
     return this.enqueue({
       ...previous,
@@ -353,10 +356,9 @@ export class TaskService {
     return this.tasks.list(filter);
   }
 
-  listWithEarlierTurns(filter: TaskFilter): Task[] {
-    const recent = this.tasks.list(filter);
-    const known = new Map(recent.map((task) => [task.id, task]));
-    for (const task of recent) {
+  listWithEarlierTurns(filter: TaskFilter, additional: readonly Task[] = []): Task[] {
+    const known = new Map([...this.tasks.list(filter), ...additional].map((task) => [task.id, task]));
+    for (const task of [...known.values()]) {
       for (let id = task.continuesId; id && !known.has(id); ) {
         const earlier = this.get(id);
         known.set(id, earlier);

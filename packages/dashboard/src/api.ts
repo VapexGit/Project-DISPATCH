@@ -68,6 +68,7 @@ const statusSchema = z.object({
   claudeAccount: claudeAccountsSchema,
   codexAccount: codexAccountsSchema.optional(),
   waitingFor: z.array(z.string()).default([]),
+  waitingOnAgent: z.array(z.string()).default([]),
   fullAccess: z.boolean(),
 });
 
@@ -194,6 +195,7 @@ export const api = {
   limitResets: (agent: string) => request(`/api/limit-resets?agent=${query(agent)}`, z.object({ resets: z.array(limitResetSchema) })),
   useLimitReset: (agent: string, id: string) => post("/api/limit-resets/use", z.object({ used: z.boolean(), message: z.string() }), { agent, id }),
   tasks: () => request("/api/tasks", z.array(taskSchema)),
+  taskHistory: () => request("/api/tasks?history=all", z.array(taskSchema)),
   taskEvents: (taskId: string) => request(`/api/tasks/${query(taskId)}/events`, z.array(taskEventSchema)),
   subagents: () => request("/api/subagents", z.array(taskEventSchema)),
   models: () => request("/api/models", z.record(z.string(), agentModelsSchema)),
@@ -203,8 +205,8 @@ export const api = {
   withdrawTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/withdraw`, taskSchema),
   cancelTask: (taskId: string) => post(`/api/tasks/${query(taskId)}/cancel`, taskSchema),
   stopSubagent: (taskId: string, ref: string) => post(`/api/tasks/${query(taskId)}/subagents/${query(ref)}/stop`, taskSchema),
-  followUp: (taskId: string, prompt: string, choice: ModelChoice, attachments: readonly Attachment[], editor: EditorContext | null = null) =>
-    post(`/api/tasks/${query(taskId)}/follow-up`, taskSchema, { prompt, ...choice, ...promptAttachments(attachments), editor }),
+  followUp: (taskId: string, prompt: string, choice: ModelChoice, attachments: readonly Attachment[], editor: EditorContext | null = null, delivery?: "queue" | "steer") =>
+    post(`/api/tasks/${query(taskId)}/follow-up`, taskSchema, { prompt, ...choice, ...promptAttachments(attachments), editor, delivery }),
   answerQuestion: (questionId: string, answers: string[][]) =>
     post(`/api/questions/${query(questionId)}/answer`, z.array(z.object({ question: z.string(), answer: z.array(z.string()) })), {
       answers,

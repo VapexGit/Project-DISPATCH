@@ -20,11 +20,13 @@ import { SubagentView } from "./components/SubagentView";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
 import { ToolsView } from "./components/ToolsView";
-import { type Conversation } from "./conversations";
+import { type Conversation, delegatedFrom } from "./conversations";
 import { DraftsContext, type PromptDraft } from "./drafts";
 import { OpenFileContext } from "./file-actions";
 import { TaskHistoryCache, TaskHistoryContext, useCapabilities, type useCoordinator, type useSettings } from "./hooks";
 import { useBackgroundAlerts, useQuestionAlerts } from "./alerts";
+import { useSessionPreferences } from "./session-preferences";
+import type { SessionPosition } from "./session-scroll";
 import { earlierRuns } from "./subagents";
 import type { Transcriber } from "./transcriber";
 import { availableUpdate } from "./versions";
@@ -45,7 +47,7 @@ interface WorkspaceProps {
 }
 
 export function Workspace({ project, coordinator, settings: settingsState, transcriber, initialFile }: WorkspaceProps) {
-  const { status, tasks, online, refresh } = coordinator;
+  const { status, online, refresh } = coordinator;
   const { settings, update, reset } = settingsState;
   const capabilities = useCapabilities();
 
@@ -65,9 +67,11 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
   );
   const activityNotice = coordinator.connectionNotice ?? (coordinator.connecting ? "Connecting to live activity…" : null);
   const data = useWorkspaceData(coordinator);
-  const { conversations, events, eventsByTask, tasksById, waitingFor, waitingTasks, handles, running,
+  const { tasks, historyRetry, conversations, events, eventsByTask, tasksById, waitingFor, waitingTasks, waitingOnAgent, handles, running,
     fileChanges, fileRevision, subagentEventsByTask, subagentRetry } = data;
-  const workspace = useWorkspaceTabs(initialFile, data);
+  const { preferences, update: updatePreferences } = useSessionPreferences();
+  const [positions] = useState(() => new Map<string, SessionPosition>());
+  const workspace = useWorkspaceTabs(initialFile, data, preferences);
   const { tabs, tabInfos, activeTab, setActiveKey, open, close, openTask, openSubagent, openFile,
     activeFile, editorContext, onDirtyChange, onSelectionChange, fileActions, inline, reveal } = workspace;
   const { body, area, panels, view, showView, cycleTheme, closePanel, toggleChat, newTask, promptAgent, focusToken,
@@ -87,18 +91,18 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
 
   const sessionId = activeTab.kind === "session" ? activeTab.conversationId : chatId;
   const session = sessionId ? conversations.byId.get(sessionId) : undefined;
-  const delegated = useMemo(() => {
-    if (!session) return [];
-    const turnIds = new Set(session.turns.map((turn) => turn.id));
-    return tasks.filter((task) => task.parentId !== null && turnIds.has(task.parentId));
-  }, [session, tasks]);
+  const delegated = useMemo(() => session ? delegatedFrom(conversations.list, session.turns) : [], [session, conversations]);
 
   const renderSession = (conversation: Conversation, chat: boolean) => {
     return (
       <SessionView
         key={conversation.id}
         conversation={conversation}
-        parent={!chat && conversation.root.parentId ? tasksById.get(conversation.root.parentId) : undefined}
+        parent={conversation.root.parentId ? tasksById.get(conversations.rootOf.get(conversation.root.parentId) ?? conversation.root.parentId) : undefined}
+        positions={positions}
+        preferences={preferences}
+        onUpdatePreferences={updatePreferences}
+        waitingOnAgent={waitingOnAgent}
         delegated={delegated}
         editor={chat ? editorContext : null}
         eventsByTask={eventsByTask}
@@ -212,6 +216,8 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
         activeId={activeTab.kind === "session" ? activeTab.conversationId : null}
         activeSubagentRef={activeTab.kind === "subagent" ? activeTab.ref : null}
         waitingTasks={waitingTasks}
+        waitingOnAgent={waitingOnAgent}
+        preferences={preferences}
         onOpenTask={openTask}
         onOpenSubagent={openSubagent}
         onNewTask={newTask}
@@ -252,6 +258,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
             )}
 
             <div className={styles.main}>
+              <LoadError label="session history" retry={historyRetry} />
               <LoadError label="model options" retry={modelRetry} />
               <LoadError label="subagent history" retry={subagentRetry} />
               <TabBar tabs={tabInfos} activeKey={keyOf(activeTab)} onActivate={setActiveKey} onClose={close} />

@@ -5,7 +5,7 @@ import type { AppAction } from "../commands";
 import { usePromptDraft } from "../drafts";
 import { type EditorContext, contextLabel } from "../editor-selection";
 import { useWindowKey } from "../keyboard";
-import { weeklyNotice } from "../limits";
+import { compactPrompt, weeklyNotice } from "../limits";
 import { usePromptAttachments } from "../prompt-attachments";
 import { usePromptCommands } from "../prompt-commands";
 import { usePromptDictation } from "../prompt-dictation";
@@ -33,6 +33,7 @@ export interface PromptBarProps {
   readonly draftKey: string;
   readonly fixedAgent?: boolean;
   readonly placeholder?: string;
+  readonly sendLabel?: string;
   readonly focusToken?: number;
   readonly transcriber: Transcriber;
   readonly models: ModelSettings;
@@ -59,8 +60,9 @@ export function PromptBar(props: PromptBarProps) {
   const { refill = null, editor = null, onNewChat, onStop } = props;
   const [agent, setAgent] = useState(defaultAgent);
   const input = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
   const message = usePromptDraft(draftKey);
-  const { draft: { setPrompt, setAttachments }, prompt, attachments, sending } = message;
+  const { draft: { setPrompt, setAttachments }, prompt, attachments, reads, sending } = message;
   const dictation = usePromptDictation(transcriber, input, prompt, setPrompt);
   const { mic, recording, dictating, toggleDictation } = dictation;
   const submission = usePromptSubmission(props, message, agent, dictating);
@@ -90,7 +92,7 @@ export function PromptBar(props: PromptBarProps) {
   }, []);
 
   useWindowKey((event) => {
-    if (!onStop || event.key !== "Escape") return;
+    if (!onStop || event.key !== "Escape" || composing.current || event.isComposing || event.keyCode === 229) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target !== input.current && isTextField(target)) return;
     event.preventDefault();
@@ -127,7 +129,10 @@ export function PromptBar(props: PromptBarProps) {
   const optionId = (index: number): string => `${menuId}-${index}`;
 
   return (
-    <form ref={form} className={styles.bar} data-agent={agent} data-look={look.id} data-dropping={dropping} onSubmit={submit}>
+    <form ref={form} className={styles.bar} data-agent={agent} data-look={look.id} data-dropping={dropping} onSubmit={(event) => {
+      if (composing.current) event.preventDefault();
+      else submit(event);
+    }}>
       {matches.length > 0 && (
         <div ref={menu} className={styles.menu} id={menuId} role="listbox" aria-label="Commands">
           {matches.map((item, index) => (
@@ -150,10 +155,24 @@ export function PromptBar(props: PromptBarProps) {
           <div className={styles.menuKeys}>↑↓ to move · Enter to {matches[highlighted]?.action ? "run" : "fill in"} · Tab to fill in · Esc to close</div>
         </div>
       )}
-      {attachments.length > 0 && (
+      {(attachments.length > 0 || reads.length > 0) && (
         <div className={styles.attachments}>
+          {reads.map(({ id, file, progress, error }) => (
+            <div key={id} className={styles.attachmentRead}>
+              <span title={file.name}>{file.name}</span>
+              {error ? (
+                <>
+                  <span role="status" className={styles.error}>{error}</span>
+                  <button type="button" onClick={() => message.draft.retryRead(id)}>Retry</button>
+                </>
+              ) : (
+                <progress aria-label={'Reading ' + file.name} value={progress} max={100} />
+              )}
+              <button type="button" aria-label={'Remove ' + file.name} onClick={() => message.draft.removeRead(id)}>×</button>
+            </div>
+          ))}
           {attachments.map((attachment, index) => (
-            <div key={index} className={styles.attachment} data-kind={isInlineImage(attachment) ? "image" : "file"} title={attachment.name}>
+            <div key={"ready-" + index} className={styles.attachment} data-kind={isInlineImage(attachment) ? "image" : "file"} title={attachment.name}>
               {isInlineImage(attachment) ? (
                 <img src={attachmentUrl(attachment)} alt={attachment.name} />
               ) : (
@@ -199,7 +218,9 @@ export function PromptBar(props: PromptBarProps) {
             setPrompt(event.target.value);
             setMenuIndex(0);
           }}
-          onKeyDown={onKeyDown}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
+          onKeyDown={(event) => { if (!composing.current) onKeyDown(event); }}
           onPaste={onPaste}
           placeholder={placeholder ?? `Give ${agent} a task. It starts with no context, so name the files and what done looks like.`}
           aria-label="Prompt"
@@ -236,7 +257,8 @@ export function PromptBar(props: PromptBarProps) {
           </button>
         )}
         <button type="submit" className={styles.send} disabled={sending || dictating || !ready}>
-          {sending ? "…" : "Send"}
+          {sending ? "Sending…" : fixedAgent && compactPrompt(prompt) && onStop ? "Queue compaction" :
+            props.sendLabel ?? (fixedAgent ? "Send reply" : "Send task")}
         </button>
       </div>
       <div className={styles.meta}>

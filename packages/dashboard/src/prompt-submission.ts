@@ -8,7 +8,7 @@ import { usePromptHistory } from "./prompt-history";
 
 export function usePromptSubmission(
   { models, fixedAgent, editor = null, onSubmit }: PromptBarProps,
-  { draft, prompt, attachments, sending }: ReturnType<typeof usePromptDraft>,
+  { draft, prompt, attachments, reads }: ReturnType<typeof usePromptDraft>,
   agent: string,
   dictating: boolean,
 ) {
@@ -18,11 +18,12 @@ export function usePromptSubmission(
   const [error, setError] = useState<string | null>(null);
   const [usageAgent, setUsageAgent] = useState<string | null>(null);
   const [shareEditor, setShareEditor] = useState(true);
-  const ready = prompt.trim().length > 0 || attachments.length > 0;
+  const ready = reads.length === 0 && (prompt.trim().length > 0 || attachments.length > 0);
 
-  const send = async (typed = prompt): Promise<void> => {
-    const text = typed.trim();
-    if ((!text && attachments.length === 0) || sending || dictating) return;
+  const send = async (typed?: string): Promise<void> => {
+    const { prompt, attachments, reads, sending } = draft.snapshot();
+    const text = (typed ?? prompt).trim();
+    if ((!text && attachments.length === 0) || sending || dictating || reads.length > 0) return;
     if (attachments.length === 0 && isUsageCommand(text)) {
       history.add(text);
       setPrompt("");

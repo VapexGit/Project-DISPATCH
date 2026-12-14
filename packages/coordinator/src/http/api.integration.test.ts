@@ -304,6 +304,26 @@ describe("REST API", () => {
     await coordinator.tasks.drain();
   });
 
+  it("appends rapid explicit replies to the same session and rejects stale steering", async () => {
+    const created = await post("/api/tasks", { agent: "codex", prompt: "hold this turn" });
+    const first = (await created.json()) as { id: string };
+    const path = "/api/tasks/" + first.id + "/follow-up";
+    const second = (await (await post(path, { prompt: "second", delivery: "queue" })).json()) as { id: string };
+    const third = (await (await post(path, { prompt: "third", delivery: "queue" })).json()) as { id: string };
+    expect(coordinator.tasks.get(second.id)).toMatchObject({ status: "queued", continuesId: first.id });
+    expect(coordinator.tasks.get(third.id)).toMatchObject({ status: "queued", continuesId: second.id });
+    expect((await post(path, { prompt: "stale steering", delivery: "steer" })).status).toBe(409);
+    expect(await get("/api/tasks?history=all")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: first.id }),
+      expect.objectContaining({ id: second.id }),
+      expect.objectContaining({ id: third.id }),
+    ]));
+    await post("/api/tasks/" + third.id + "/withdraw");
+    await post("/api/tasks/" + second.id + "/withdraw");
+    await post("/api/tasks/" + first.id + "/cancel");
+    await coordinator.tasks.drain();
+  });
+
   it("saves a prompt's images, gives them to the agent and shows them in the transcript", async () => {
     const data = Buffer.from("png bytes").toString("base64");
     const images = [{ mediaType: "image/png", data }];

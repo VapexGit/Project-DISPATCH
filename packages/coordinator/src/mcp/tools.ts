@@ -252,6 +252,7 @@ export function registerTools(server: McpServer, services: ToolServices, caller:
   if (services.desktop) {
     registerDesktopTools(server, withDesktopConsent(services.desktop, async (action, requestSignal) => {
       const signal = AbortSignal.any([requestSignal, services.tasks.signalFor(caller)]);
+      if (services.approvals.fullAccess()) return signal;
       const [reply] = await services.questions.ask(caller, [{
         header: "Desktop permission",
         question: `Allow ${caller.agent} to ${action}? This applies once. Screen and window data may be sent to the provider.`,

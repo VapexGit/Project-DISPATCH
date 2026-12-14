@@ -1,6 +1,7 @@
 import { createContext, memo, useContext, useMemo, useState } from "react";
 import type { Task, TaskEvent, TokenUsage } from "../api";
 import { type CallLine, type CliLook, lookFor } from "../cli";
+import { useToolDetails } from "../tool-details";
 import { isProjectPath } from "../file-actions";
 import { fileMark } from "../file-changes";
 import { clock, duration, foldArgs } from "../format";
@@ -64,7 +65,7 @@ function Elbow() {
 }
 
 function SummaryOutput({ event, summary }: { readonly event: TaskEvent; readonly summary: string }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useToolDetails();
 
   return (
     <div className={styles.output}>
@@ -84,7 +85,7 @@ function SummaryOutput({ event, summary }: { readonly event: TaskEvent; readonly
 }
 
 function Output({ event }: { readonly event: TaskEvent }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useToolDetails();
   if (event.kind === "output" && event.title) return <SummaryOutput event={event} summary={event.title} />;
   const lines = event.text.split("\n");
   const hidden = lines.length - collapsedLines;
@@ -106,7 +107,7 @@ function Output({ event }: { readonly event: TaskEvent }) {
 }
 
 function CallArgs({ call }: { readonly call: CallLine }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useToolDetails();
   const text = call.wrapped ? `(${call.detail})` : ` ${call.detail}`;
   const folded = foldArgs(text);
 
@@ -146,11 +147,12 @@ function ImageNodeView({ node, running }: { readonly node: TranscriptNode; reado
   const creating = running && node.outputs.length === 0;
 
   return (
-    <div className={styles.entry} data-kind="image" data-waiting={creating}>
+    <div className={styles.entry} data-kind="image" data-waiting={creating} data-failed={errors.length > 0}>
       <span className={styles.bullet}>{useContext(LookContext).bullet}</span>
       <div className={styles.call}>
         <div className={styles.signature}>
           <strong>Image</strong>
+          {errors.length > 0 && <span className={styles.failed}>Failed</span>}
         </div>
         <ImageCall event={node.event} images={images} creating={creating} />
         {errors.map((error) => (
@@ -202,6 +204,7 @@ const NodeView = memo(function NodeView({ node, pending, running }: NodeViewProp
       <div className={styles.prompt} data-kind="prompt">
         <span className={styles.caret}>{look.caret}</span>
         <pre>{event.text}</pre>
+        <CopyButton className={styles.copyMessage} text={() => event.text} />
       </div>
     );
   }
@@ -239,18 +242,12 @@ const NodeView = memo(function NodeView({ node, pending, running }: NodeViewProp
       <div className={styles.call}>
         <div className={styles.signature}>
           <strong>{call.verb}</strong>
+          {failed && <span className={styles.failed}>Failed</span>}
           {call.detail && <CallArgs call={call} />}
         </div>
         {node.children.length > 0 && (
           <div className={styles.children}>
-            {node.children.map((child, index) => (
-              <NodeView
-                key={child.event.id}
-                node={child}
-                pending={pending && index === node.children.length - 1}
-                running={running}
-              />
-            ))}
+            <NodeList nodes={node.children} pending={pending} running={running} />
           </div>
         )}
         {node.outputs.map((output) => (
@@ -266,6 +263,60 @@ const NodeView = memo(function NodeView({ node, pending, running }: NodeViewProp
     </div>
   );
 }, sameNode);
+
+function groupCalls(nodes: readonly TranscriptNode[]): TranscriptNode[][] {
+  const groups: TranscriptNode[][] = [];
+  for (const node of nodes) {
+    const group = groups.at(-1);
+    const first = group?.[0]?.event;
+    const { event } = node;
+    const repeat = (event.kind === "tool" || event.kind === "command") && event.title !== null && node.children.length === 0;
+    if (repeat && group && !group[0]?.children.length && first?.kind === event.kind && first.title === event.title) {
+      group.push(node);
+    }
+    else groups.push([node]);
+  }
+  return groups;
+}
+
+function ToolGroup({ nodes, pending, running }: {
+  readonly nodes: readonly TranscriptNode[];
+  readonly pending: boolean;
+  readonly running: boolean;
+}) {
+  const [expanded, setExpanded] = useToolDetails();
+  const look = useContext(LookContext);
+  const first = nodes[0];
+  if (!first) return null;
+  const failed = nodes.filter((node) => node.outputs.some((output) => output.kind === "error")).length;
+  return (
+    <div className={styles.toolGroup}>
+      <button type="button" className={styles.summary} onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+        {expanded ? "▾" : "▸"} {look.call(first.event).verb} × {nodes.length}
+        {failed > 0 && <span className={styles.failed}>{failed} failed</span>}
+      </button>
+      {expanded && nodes.map((node, index) => (
+        <NodeView key={node.event.id} node={node} pending={pending && index === nodes.length - 1} running={running} />
+      ))}
+    </div>
+  );
+}
+
+function NodeList({ nodes, pending, running, settledId = 0 }: {
+  readonly nodes: readonly TranscriptNode[];
+  readonly pending: boolean;
+  readonly running: boolean;
+  readonly settledId?: number;
+}) {
+  const groups = useMemo(() => groupCalls(nodes), [nodes]);
+  return groups.map(([first, ...rest], index) => {
+    if (!first) return null;
+    const last = pending && index === groups.length - 1;
+    if (rest.length) return <ToolGroup key={first.event.id} nodes={[first, ...rest]} pending={last} running={running} />;
+    const view = <NodeView key={first.event.id} node={first} pending={last} running={running} />;
+    return first.event.id <= settledId ? <div key={first.event.id} className={styles.settled}>{view}</div> : view;
+  });
+}
 
 interface TranscriptProps {
   readonly taskId?: string;
@@ -292,17 +343,9 @@ export function Transcript({ taskId, agent, prompt, events, running, startedAt, 
         <div className={styles.prompt}>
           <span className={styles.caret}>{look.caret}</span>
           <pre>{prompt}</pre>
+          <CopyButton className={styles.copyMessage} text={() => prompt} />
         </div>
-        {nodes.map((node, index) => {
-          const view = <NodeView key={node.event.id} node={node} pending={running && index === nodes.length - 1} running={running} />;
-          return node.event.id <= settledId ? (
-            <div key={node.event.id} className={styles.settled}>
-              {view}
-            </div>
-          ) : (
-            view
-          );
-        })}
+        <NodeList nodes={nodes} pending={running} running={running} settledId={settledId} />
         {running && (
           <LiveTail
             taskId={taskId}

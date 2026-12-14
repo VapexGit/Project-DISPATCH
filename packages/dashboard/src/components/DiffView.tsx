@@ -4,6 +4,7 @@ import type { SummaryPart } from "../cli";
 import { type DiffRow, parseDiff } from "../diff";
 import type { HighlightedRow } from "../diff-highlight";
 import { OpenFileContext } from "../file-actions";
+import { useToolDetails } from "../tool-details";
 import { basename } from "../format";
 import styles from "./DiffView.module.css";
 import { Skeleton } from "./Skeleton";
@@ -70,7 +71,7 @@ interface DiffViewProps {
 
 export function DiffView({ event, path, describe }: DiffViewProps) {
   const files = useContext(OpenFileContext);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useToolDetails();
   const slot = useRef<HTMLDivElement>(null);
   const editing = files?.host != null && files.host === slot.current;
   const detach = files?.detach;

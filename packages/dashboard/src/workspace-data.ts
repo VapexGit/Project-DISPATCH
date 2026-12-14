@@ -5,6 +5,7 @@ import { buildConversations } from "./conversations";
 import { useEventWindow } from "./event-window";
 import { fileMark } from "./file-changes";
 import type { useCoordinator } from "./hooks";
+import { useSessionIndex } from "./session-index";
 import { waitingQuestions } from "./questions";
 
 function fileChangesFrom(events: readonly TaskEvent[], tasksById: ReadonlyMap<string, Task>): Map<string, FileChange> {
@@ -16,7 +17,8 @@ function fileChangesFrom(events: readonly TaskEvent[], tasksById: ReadonlyMap<st
   return changes;
 }
 
-export function useWorkspaceData({ tasks, events: allEvents, status }: ReturnType<typeof useCoordinator>) {
+export function useWorkspaceData({ tasks: recent, events: allEvents, status }: ReturnType<typeof useCoordinator>) {
+  const { tasks, historyRetry } = useSessionIndex(recent);
   const conversations = useMemo(() => buildConversations(tasks), [tasks]);
   const tasksById = conversations.byTaskId;
   const runningIds = useMemo(() => new Set(tasks.filter((task) => task.status === "running").map((task) => task.id)), [tasks]);
@@ -24,10 +26,11 @@ export function useWorkspaceData({ tasks, events: allEvents, status }: ReturnTyp
   const waiting = useMemo(() => waitingQuestions(window.questions, runningIds), [window.questions, runningIds]);
   const waitingFor = status?.waitingFor;
   const waitingTasks = useMemo(() => new Set(waitingFor), [waitingFor]);
+  const waitingOnAgent = useMemo(() => new Set(status?.waitingOnAgent), [status?.waitingOnAgent]);
   const fileChanges = useMemo(() => fileChangesFrom(window.files, tasksById), [window.files, tasksById]);
 
   return {
-    ...window, conversations, tasksById, waiting, waitingFor, waitingTasks, fileChanges,
+    ...window, tasks, historyRetry, conversations, tasksById, waiting, waitingFor, waitingTasks, waitingOnAgent, fileChanges,
     running: runningIds.size,
     fileRevision: window.files.at(-1)?.id ?? 0,
   };

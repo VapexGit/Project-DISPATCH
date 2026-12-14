@@ -45,42 +45,66 @@ interface ToolContent {
 
 let server: Server;
 let client: Client;
+let claudeClient: Client;
 let coordinator: Coordinator;
 const desktop = new FakeDesktop();
 
-async function call(name: string, args: Record<string, unknown> = {}) {
-  return (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: ToolContent[] };
+async function call(name: string, args: Record<string, unknown> = {}, as = client) {
+  return (await as.callTool({ name, arguments: args })) as { isError?: boolean; content: ToolContent[] };
+}
+
+async function connect(agent: FakeAgent, taskId: string): Promise<Client> {
+  const connected = new Client({ name: "test", version: "0.0.0" });
+  const url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/${agent.id}?task=${taskId}`);
+  const headers = { Authorization: `Bearer ${agent.requests[0]?.coordinatorToken}` };
+  await connected.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
+  return connected;
 }
 
 beforeAll(async () => {
   const codex = new FakeAgent("codex", untilAborted);
-  coordinator = await createCoordinator([new FakeAgent("claude"), codex], { taskIdleMs: 60_000 });
+  const claude = new FakeAgent("claude", untilAborted);
+  coordinator = await createCoordinator([claude, codex], { taskIdleMs: 60_000 });
   coordinator.approvals.setFullAccess(true);
-  const task = coordinator.tasks.delegate({ agent: "claude", taskId: null }, "codex", "desktop");
-  vi.spyOn(coordinator.questions, "ask").mockResolvedValue([{ question: "Allow?", answer: ["Allow once"] }]);
+  const codexTask = coordinator.tasks.delegate({ agent: "claude", taskId: null }, "codex", "desktop");
+  const claudeTask = coordinator.tasks.delegate({ agent: "codex", taskId: null }, "claude", "desktop");
+  vi.spyOn(coordinator.questions, "ask");
   server = createTestServer(coordinator, "missing-dashboard", "missing-images", desktop, "Basic test");
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  client = new Client({ name: "test", version: "0.0.0" });
-  const url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/codex?task=${task.id}`);
-  const headers = { Authorization: `Bearer ${codex.requests[0]?.coordinatorToken}` };
-  await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
+  client = await connect(codex, codexTask.id);
+  claudeClient = await connect(claude, claudeTask.id);
 });
 
 afterAll(async () => {
   await client.close();
+  await claudeClient.close();
   coordinator.tasks.stopAll();
   await coordinator.tasks.drain();
   await new Promise((resolve) => server.close(resolve));
 });
 
 describe("desktop tools", () => {
-  it("asks again even with full access and blocks denied actions", async () => {
+  it("runs desktop actions without asking when full access is on", async () => {
     const ask = vi.mocked(coordinator.questions.ask);
-    ask.mockResolvedValueOnce([{ question: "Allow?", answer: ["Deny"] }]);
-    expect((await call("screenshot")).isError).toBe(true);
-    ask.mockResolvedValueOnce([{ question: "Allow?", answer: ["Deny"] }]);
-    expect((await call("keyboard", { keys: "enter" })).isError).toBe(true);
-    expect(desktop.keyboardCalls).toHaveLength(0);
+    ask.mockClear();
+    expect((await call("list_windows")).isError).toBeFalsy();
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("asks before each desktop action when full access is off and blocks denied actions", async () => {
+    const ask = vi.mocked(coordinator.questions.ask);
+    ask.mockClear();
+    coordinator.approvals.setFullAccess(false);
+    try {
+      ask.mockResolvedValueOnce([{ question: "Allow?", answer: ["Deny"] }]);
+      expect((await call("keyboard", { keys: "enter" }, claudeClient)).isError).toBe(true);
+      expect(desktop.keyboardCalls).toHaveLength(0);
+      ask.mockResolvedValueOnce([{ question: "Allow?", answer: ["Allow once"] }]);
+      expect((await call("list_windows", {}, claudeClient)).isError).toBeFalsy();
+      expect(ask).toHaveBeenCalledTimes(2);
+    } finally {
+      coordinator.approvals.setFullAccess(true);
+    }
   });
 
   it("shows a screenshot as an image, with the way back to screen pixels", async () => {

@@ -89,6 +89,10 @@ export class QuestionService {
     return [...this.waiting.values()].filter((question) => question.target === null).map((question) => question.taskId);
   }
 
+  waitingOnAgentTaskIds(): string[] {
+    return [...this.waiting.values()].flatMap(({ taskId, target }) => target ? [taskId] : []);
+  }
+
   agentQuestionsFrom(taskId: string): AgentQuestion[] {
     return [...this.waiting.entries()].flatMap(([questionId, { taskId: asker, target, questions }]) =>
       asker === taskId && target ? [{ questionId, askedOf: target.agent, questions }] : [],

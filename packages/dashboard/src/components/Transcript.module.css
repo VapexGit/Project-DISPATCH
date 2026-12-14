@@ -15,6 +15,7 @@
 }
 
 .prompt {
+  position: relative;
   font-family: var(--ui);
   font-size: 0.84rem;
   display: flex;
@@ -342,4 +343,19 @@
 .settled .thought,
 .settled .alert {
   animation: none;
+}
+
+.prompt:hover .copyMessage,
+.prompt:focus-within .copyMessage {
+  opacity: 1;
+}
+
+.toolGroup {
+  padding: 0.25rem 0.5rem;
+  border-inline-start: 1px solid var(--line);
+}
+
+.failed {
+  margin-inline-start: 0.4rem;
+  color: var(--fail);
 }

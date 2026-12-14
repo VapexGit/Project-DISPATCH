@@ -82,7 +82,7 @@ export function buildBriefing({ projectDir, agents, capabilities, notes }: Brief
     "",
     "## Using the computer",
     "- Work only in the trusted project and within the permissions Dispatch and the user grant. Never grant yourself access, change permissions or work around a denial. This also applies to delegated tasks.",
-    "- Get explicit user permission before viewing or controlling the desktop, even with full access. Stop when permission is revoked.",
+    "- With full access on, the desktop tools run without asking. With it off, Dispatch asks the user before each desktop action. Stop when permission is revoked.",
     "- `screenshot` shows you the screen or one window. `list_windows`, `focus_window`, `mouse` and `keyboard` work any desktop app the way the user would.",
     "- Hold the `desktop:main` lock while you use `focus_window`, `mouse` or `keyboard`, because both agents share one pointer and keyboard. The user may be at the machine too, so keep these bursts short and check each step with a screenshot.",
     "- Prefer a shell command, an MCP server or an app's own automation when one does the job. Use the mouse and keyboard for what has no other way in.",

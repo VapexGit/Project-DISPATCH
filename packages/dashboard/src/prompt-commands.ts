@@ -65,6 +65,7 @@ export function usePromptCommands(
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const { selectionStart, selectionEnd, value } = event.currentTarget;
     const item = matches[highlighted];
     if (item && onMenuKey(event, item)) {

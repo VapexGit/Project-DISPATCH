@@ -1,5 +1,5 @@
 import { createContext, type SetStateAction, useContext, useMemo, useSyncExternalStore } from "react";
-import type { Attachment } from "./attachments";
+import { type Attachment, maxAttachments, readAttachment } from "./attachments";
 import { z } from "zod";
 
 const draftsKey = "dispatch.drafts";
@@ -28,10 +28,18 @@ export function saveDraft(storage: DraftStorage, key: string, text: string): voi
   storage.setItem(draftsKey, JSON.stringify(text ? { ...others, [key]: text } : others));
 }
 
+interface AttachmentRead {
+  readonly id: string;
+  readonly file: File;
+  readonly progress: number;
+  readonly error: string | null;
+}
+
 interface Draft {
   readonly prompt: string;
   readonly attachments: readonly Attachment[];
   readonly sending: boolean;
+  readonly reads: readonly AttachmentRead[];
 }
 
 export class PromptDraft {
@@ -39,7 +47,7 @@ export class PromptDraft {
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly storage: DraftStorage, private readonly key: string) {
-    this.current = { prompt: readDraft(storage, key), attachments: [], sending: false };
+    this.current = { prompt: readDraft(storage, key), attachments: [], sending: false, reads: [] };
   }
 
   subscribe = (listener: () => void) => {
@@ -63,14 +71,56 @@ export class PromptDraft {
     this.update({ ...this.current, attachments: change(this.current.attachments) });
   };
 
-  async submit(send: () => Promise<void>): Promise<void> {
-    if (this.current.sending) return;
-    const submitted = this.current;
-    this.update({ prompt: "", attachments: [], sending: true });
+  attach(files: readonly File[]): string | null {
+    const room = Math.max(0, maxAttachments - this.current.attachments.length - this.current.reads.length);
+    const reads = files.slice(0, room).map((file) => ({ id: crypto.randomUUID(), file, progress: 0, error: null }));
+    this.update({ ...this.current, reads: [...this.current.reads, ...reads] });
+    for (const read of reads) void this.load(read);
+    return files.length > room ? "A message can carry up to " + maxAttachments + " attachments" : null;
+  }
+
+  removeRead(id: string): void {
+    this.update({ ...this.current, reads: this.current.reads.filter((read) => read.id !== id) });
+  }
+
+  retryRead(id: string): void {
+    const read = this.current.reads.find((item) => item.id === id && item.error !== null);
+    if (!read) return;
+    const pending = { ...read, progress: 0, error: null };
+    this.update({ ...this.current, reads: this.current.reads.map((item) => item === read ? pending : item) });
+    void this.load(pending);
+  }
+
+  private async load(initial: AttachmentRead): Promise<void> {
+    let current = initial;
+    const updateRead = (progress: number, error: string | null): void => {
+      if (!this.current.reads.includes(current)) return;
+      const next = { ...initial, progress, error };
+      this.update({ ...this.current, reads: this.current.reads.map((item) => item === current ? next : item) });
+      current = next;
+    };
     try {
-      await send();
+      const attachment = await readAttachment(initial.file, (progress) => updateRead(progress, null));
+      if (!this.current.reads.includes(current)) return;
+      this.update({
+        ...this.current,
+        reads: this.current.reads.filter((item) => item !== current),
+        attachments: [...this.current.attachments, attachment],
+      });
+    } catch (cause) {
+      updateRead(current.progress, cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  async submit(send: (draft: Draft) => Promise<void>): Promise<void> {
+    if (this.current.sending || this.current.reads.length > 0) return;
+    const submitted = this.current;
+    this.update({ ...submitted, prompt: "", attachments: [], sending: true });
+    try {
+      await send(submitted);
     } catch (error) {
       this.update({
+        ...this.current,
         prompt: [submitted.prompt, this.current.prompt].filter(Boolean).join("\n\n"),
         attachments: [...submitted.attachments, ...this.current.attachments],
         sending: false,

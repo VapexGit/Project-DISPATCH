@@ -185,7 +185,7 @@ export function createTestServer(coordinator: Coordinator, dashboardDir: string,
   return createHttpServer({
     authorize: dashboardAuth ? authorizeRequest(dashboardAuth, tasks) : () => true,
     startupProof: "test",
-    api: { agents, tasks, projects, capabilities, locks, questions, feed, images: new FileImageStore(imagesDir), attachments: new FileAttachmentStore(join(imagesDir, "attachments")), notes, briefing, limits, claudeAccounts, approvals },
+    api: { agents, tasks, projects, capabilities, locks, questions, waits, feed, images: new FileImageStore(imagesDir), attachments: new FileAttachmentStore(join(imagesDir, "attachments")), notes, briefing, limits, claudeAccounts, approvals },
     live,
     localHosts: new Set(["127.0.0.1", "localhost"]),
     handleMcp: createMcpHandler({ agents, tasks, locks, questions, waits, approvals, briefingFor, desktop }, briefingFor),

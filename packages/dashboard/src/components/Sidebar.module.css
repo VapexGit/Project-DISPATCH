@@ -405,3 +405,21 @@ button.child[data-active="true"] {
   color: var(--lane);
   white-space: normal;
 }
+
+.sessionFilters {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem 0.6rem;
+}
+
+.sessionFilters input,
+.sessionFilters select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: var(--panel);
+  font: inherit;
+}

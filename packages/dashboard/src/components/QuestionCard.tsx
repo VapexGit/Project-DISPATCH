@@ -72,7 +72,7 @@ export function QuestionCard({ event, replies, running }: QuestionCardProps) {
   };
 
   return (
-    <div className={styles.card} data-open={open}>
+    <div className={styles.card} data-open={open} data-question-id={event.id} tabIndex={-1}>
       <div className={styles.heading}>{heading(event.title, answerEvent?.title ?? null, open, answers !== null)}</div>
       {questions.map((question, index) => {
         const draft = drafts[index] ?? emptyDraft;
@@ -89,11 +89,10 @@ export function QuestionCard({ event, replies, running }: QuestionCardProps) {
             ) : question.options.length === 0 ? (
               <input
                 className={styles.own}
-                autoFocus
                 placeholder="Write your answer"
                 value={draft.own}
                 onChange={(change) => update(index, (current) => ({ ...current, own: change.target.value }))}
-                onKeyDown={(key) => key.key === "Enter" && void submit()}
+                onKeyDown={(key) => key.key === "Enter" && !key.nativeEvent.isComposing && key.keyCode !== 229 && void submit()}
               />
             ) : (
               <>
@@ -127,7 +126,7 @@ export function QuestionCard({ event, replies, running }: QuestionCardProps) {
                         placeholder="Write your own answer"
                         value={draft.own}
                         onChange={(change) => update(index, (current) => ({ ...current, own: change.target.value }))}
-                        onKeyDown={(key) => key.key === "Enter" && void submit()}
+                        onKeyDown={(key) => key.key === "Enter" && !key.nativeEvent.isComposing && key.keyCode !== 229 && void submit()}
                       />
                     )}
                   </span>

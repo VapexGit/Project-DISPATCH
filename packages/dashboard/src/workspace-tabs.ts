@@ -3,6 +3,7 @@ import type { RevealRequest } from "./components/FileEditor";
 import type { TabInfo } from "./components/TabBar";
 import type { EditorContext, SelectedLines } from "./editor-selection";
 import { basename, firstLine, sessionName, shortId } from "./format";
+import type { SessionPreferences } from "./session-preferences";
 import { subagentStatus } from "./subagents";
 import type { useWorkspaceData } from "./workspace-data";
 
@@ -29,7 +30,11 @@ function initialTabs(file: string | null): readonly Tab[] {
   return file ? [overviewTab, { kind: "file", path: file }] : [overviewTab];
 }
 
-export function useWorkspaceTabs(initialFile: string | null, data: ReturnType<typeof useWorkspaceData>) {
+export function useWorkspaceTabs(
+  initialFile: string | null,
+  data: ReturnType<typeof useWorkspaceData>,
+  preferences: Readonly<Record<string, SessionPreferences>>,
+) {
   const { conversations, tasksById, fileChanges, subagentEventsByTask, waitingTasks } = data;
   const [tabs, setTabs] = useState<readonly Tab[]>(() => initialTabs(initialFile));
   const [activeKey, setActiveKey] = useState(() => keyOf(tabs.at(-1) ?? overviewTab));
@@ -136,7 +141,7 @@ export function useWorkspaceTabs(initialFile: string | null, data: ReturnType<ty
     return conversation
       ? {
           key,
-          label: `${conversation.agent}: ${sessionName(conversation.root, 32)}`,
+          label: conversation.agent + ": " + (preferences[conversation.id]?.title || sessionName(conversation.root, 32)),
           closable: true,
           agent: conversation.agent,
           status: conversation.current.status,
