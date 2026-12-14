@@ -85,6 +85,7 @@ const capabilityReportSchema = z.object({
   latestVersion: z.string().nullable(),
   mcpServers: z.array(z.object({ name: z.string(), status: z.string() })),
   skills: z.array(agentSkillSchema),
+  installed: z.boolean(),
   error: z.string().nullable(),
 });
 

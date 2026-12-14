@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSkill } from "../domain/capabilities.js";
-import { AgentRunError } from "../domain/errors.js";
+import { AgentRunError, CommandMissingError } from "../domain/errors.js";
 import { runProcess, tail } from "./process.js";
 
 export async function collectLines(
@@ -30,8 +30,15 @@ export async function latestVersionOf(npmPackage: string, signal: AbortSignal): 
   return lines.map((line) => semver.exec(line)?.[0]).find((version) => version !== undefined) ?? null;
 }
 
+const nodeInstall = ["install", "--id", "OpenJS.NodeJS.LTS", "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements"];
+
 export async function installLatest(npmPackage: string, signal: AbortSignal): Promise<void> {
-  await collectLines("npm", ["install", "--global", `${npmPackage}@latest`], signal);
+  const install = (): Promise<string[]> => collectLines("npm", ["install", "--global", `${npmPackage}@latest`], signal);
+  await install().catch(async (error: unknown) => {
+    if (!(error instanceof CommandMissingError) || error.command !== "npm") throw error;
+    await collectLines("winget", nodeInstall, signal);
+    await install();
+  });
 }
 
 const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/;

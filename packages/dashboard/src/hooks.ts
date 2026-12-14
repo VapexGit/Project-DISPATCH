@@ -2,7 +2,7 @@ import { createContext, startTransition, useCallback, useContext, useEffect, use
 import { type CapabilitySnapshot, type CoordinatorStatus, type Task, type TaskEvent, api, taskEventSchema } from "./api";
 import { LiveStore, liveMessageSchema } from "./live";
 import { type Settings, defaultSettings, settingsSchema } from "./settings";
-import { updateOutcome } from "./versions";
+import { installOutcome, updateOutcome } from "./versions";
 
 const pollMs = 3000;
 const maxEvents = 3000;
@@ -167,13 +167,15 @@ export function useCapabilities() {
 
   const update = (agent: string): void => {
     const before = snapshot?.agents[agent]?.version ?? null;
+    const wasInstalled = snapshot?.agents[agent]?.installed !== false;
     const settle = (next: AgentUpdate): void => setUpdates((current) => ({ ...current, [agent]: next }));
     settle({ state: "updating" });
     api.updateAgent(agent).then(
       (next) => {
         setSnapshot(next);
         setError(null);
-        settle({ state: "done", message: updateOutcome(before, next.agents[agent]?.version ?? null) });
+        const after = next.agents[agent];
+        settle(wasInstalled ? { state: "done", message: updateOutcome(before, after?.version ?? null) } : installOutcome(after));
       },
       (cause: unknown) => settle({ state: "failed", message: cause instanceof Error ? cause.message : String(cause) }),
     );

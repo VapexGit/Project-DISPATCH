@@ -20,6 +20,8 @@ Both agents run through their official CLIs on your own subscriptions, so no API
 - [Claude Code](https://docs.anthropic.com/claude-code), with a Claude login or an Anthropic API key
 - [Codex CLI](https://github.com/openai/codex), with a ChatGPT login or an OpenAI API key
 
+If Claude Code or Codex is missing, Dispatch shows an Install button for it. If Node.js is missing too, it installs Node.js first through winget, and Windows asks for permission.
+
 ## Safety
 
 Choose a project folder and confirm that you trust it. Opening a file from Explorer grants agents access to its entire containing folder once you confirm. After a restart, queued work waits until you trust that project again.

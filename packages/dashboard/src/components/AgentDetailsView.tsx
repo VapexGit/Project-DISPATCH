@@ -5,6 +5,7 @@ import { tokenCount } from "../format";
 import { type AgentUpdate, type useCapabilities, useNow } from "../hooks";
 import { availableUpdate } from "../versions";
 import styles from "./AgentDetailsView.module.css";
+import { productName } from "./InstallBanner";
 import { LimitResets } from "./LimitResets";
 import views from "./EditorViews.module.css";
 
@@ -80,11 +81,12 @@ interface VersionPanelProps {
 function VersionPanel({ agent, report, update, working, onUpdate }: VersionPanelProps) {
   const latest = availableUpdate(report);
   const updating = update?.state === "updating";
+  const missing = report?.installed === false;
   return (
-    <div className={styles.version} data-outdated={latest !== null}>
+    <div className={styles.version} data-outdated={latest !== null || missing}>
       <div className={styles.versionLine}>
         <span>
-          Installed <strong>{report?.version ? `v${report.version}` : "unknown"}</strong>
+          Installed <strong>{missing ? "no" : report?.version ? `v${report.version}` : "unknown"}</strong>
         </span>
         <span>
           Latest <strong>{report?.latestVersion ? `v${report.latestVersion}` : "unknown"}</strong>
@@ -92,9 +94,13 @@ function VersionPanel({ agent, report, update, working, onUpdate }: VersionPanel
         <span className={views.grow} />
         {latest === null && report?.latestVersion && !updating && <span className={styles.upToDate}>✓ Up to date</span>}
       </div>
-      {(latest !== null || updating) && (
+      {(latest !== null || updating || missing) && (
         <button type="button" className={styles.updateButton} disabled={updating || working} onClick={onUpdate}>
-          {updating ? "Updating… this can take a minute" : `⬆ Update ${agent} to v${latest}`}
+          {updating
+            ? `${missing ? "Installing" : "Updating"}… this can take a minute`
+            : missing
+              ? `Install ${productName(agent)}`
+              : `⬆ Update ${agent} to v${latest}`}
         </button>
       )}
       {working && latest !== null && !updating && <div className={styles.note}>{agent} is running a task. Update it once the task finishes.</div>}

@@ -17,6 +17,12 @@ export class ConflictError extends DomainError {}
 
 export class AgentRunError extends DomainError {}
 
+export class CommandMissingError extends DomainError {
+  constructor(readonly command: string) {
+    super(`${command} isn't installed, or Dispatch can't find it on PATH.`);
+  }
+}
+
 export class UnsupportedMediaTypeError extends DomainError {}
 
 export class DesktopError extends DomainError {}

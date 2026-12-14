@@ -4,6 +4,7 @@ import { LoadError } from "./components/LoadError";
 import { ActivityBar } from "./components/ActivityBar";
 import { ActivityFeed } from "./components/ActivityFeed";
 import { AgentDetailsView } from "./components/AgentDetailsView";
+import { InstallBanner } from "./components/InstallBanner";
 import { AgentsView } from "./components/AgentsView";
 import { BriefingView } from "./components/BriefingView";
 import { ChatIntro, ChatPanel } from "./components/ChatPanel";
@@ -61,6 +62,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
   const agents = status?.agents ?? ["claude", "codex"];
   const limits = status?.limits ?? {};
   const outdated = agents.filter((agent) => availableUpdate(capabilities.snapshot?.agents[agent]) !== null);
+  const missing = agents.filter((agent) => capabilities.snapshot?.agents[agent]?.installed === false);
   const skills = useMemo(
     () => Object.fromEntries(agents.map((agent) => [agent, capabilities.snapshot?.agents[agent]?.skills ?? []])),
     [agents, capabilities.snapshot],
@@ -231,6 +233,7 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
       <TaskHistoryContext.Provider value={taskHistory}>
         <div className={styles.app}>
           {coordinator.connectionNotice && <div role="status" className={styles.notice}>{coordinator.connectionNotice}</div>}
+          <InstallBanner missing={missing} updates={capabilities.updates} onInstall={capabilities.update} />
           <div ref={body} className={styles.body}>
             <ActivityBar
               view={view}

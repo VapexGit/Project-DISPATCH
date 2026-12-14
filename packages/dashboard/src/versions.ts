@@ -18,6 +18,11 @@ export function availableUpdate(report: CapabilityReport | undefined): string | 
   return isNewer(report.latestVersion, report.version) ? report.latestVersion : null;
 }
 
+export function installOutcome(after: CapabilityReport | undefined): { readonly state: "done" | "failed"; readonly message: string } {
+  if (!after?.installed) return { state: "failed", message: "The install finished, but Dispatch still can't find it. Restart Dispatch, then check again." };
+  return { state: "done", message: after.version ? `Installed v${after.version}` : "Installed" };
+}
+
 export function updateOutcome(before: string | null, after: string | null): string {
   if (after === null) return "Updated, but the new version could not be read";
   return before === after ? `Already up to date (v${after})` : `Updated to v${after}`;

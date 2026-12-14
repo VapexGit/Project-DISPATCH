@@ -1,5 +1,6 @@
 import type { AgentRegistry } from "../domain/agent-registry.js";
 import { type AgentCapabilityReport, type CapabilitySnapshot, emptySnapshot } from "../domain/capabilities.js";
+import { CommandMissingError } from "../domain/errors.js";
 import type { Clock, Logger } from "../domain/ports.js";
 
 const scanTimeoutMs = 120_000;
@@ -40,11 +41,12 @@ export class CapabilityService {
       this.agents.all().map(async (adapter): Promise<[string, AgentCapabilityReport]> => {
         try {
           const capabilities = await adapter.describe(AbortSignal.timeout(scanTimeoutMs));
-          return [adapter.id, { ...capabilities, error: null }];
+          return [adapter.id, { ...capabilities, installed: true, error: null }];
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           this.logger.error("capability scan failed", { agent: adapter.id, error: message });
-          return [adapter.id, { version: null, latestVersion: null, mcpServers: [], skills: [], defaultModel: null, error: message }];
+          const installed = !(error instanceof CommandMissingError);
+          return [adapter.id, { version: null, latestVersion: null, mcpServers: [], skills: [], defaultModel: null, installed, error: message }];
         }
       }),
     );

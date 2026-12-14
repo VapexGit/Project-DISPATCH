@@ -24,6 +24,7 @@ export interface AgentCapabilities {
 }
 
 export interface AgentCapabilityReport extends AgentCapabilities {
+  readonly installed: boolean;
   readonly error: string | null;
 }
 
