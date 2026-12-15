@@ -5,5 +5,10 @@ packages/desktop/release/
 data/
 *.tsbuildinfo
 .env
-.claude/settings.local.json
 docs/
+CLAUDE.md
+AGENTS.md
+.claude/
+.codex/
+.githooks/
+scripts/sync-agent-docs.mjs

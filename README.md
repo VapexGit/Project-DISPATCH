@@ -79,8 +79,6 @@ npm run typecheck
 npm test
 ```
 
-The code rules every contributor follows, human or agent, are in [CLAUDE.md](CLAUDE.md). [AGENTS.md](AGENTS.md) is the same file, for Codex.
-
 ## License
 
 [MIT](LICENSE)
