@@ -15,6 +15,8 @@ export class LockHeldError extends DomainError {}
 
 export class ConflictError extends DomainError {}
 
+export class UntrustedProjectError extends DomainError {}
+
 export class AgentRunError extends DomainError {}
 
 export class CommandMissingError extends DomainError {

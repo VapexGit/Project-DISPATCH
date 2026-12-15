@@ -55,7 +55,7 @@ const schema = `
 const addedColumns: Readonly<Record<string, readonly string[]>> = {
   tasks: ["project_dir", "continues_id", "session_id", "model", "effort", "ran_model", "ran_effort", "usage", "images", "title"],
   task_events: ["title", "ref", "parent"],
-  projects: ["folder_id", "hidden_at"],
+  projects: ["folder_id", "hidden_at", "trusted_at"],
 };
 
 const indexesOnAddedColumns = `

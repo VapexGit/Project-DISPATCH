@@ -1,7 +1,7 @@
 import { TimeAgo } from "./TimeLabels";
 import { useCallback, useState } from "react";
 import { type Project, api } from "../api";
-import { confirmProject } from "../startup";
+import { openProject } from "../startup";
 import { desktop } from "../desktop";
 import { useRetryableLoad } from "../hooks";
 import { LoadError } from "./LoadError";
@@ -28,10 +28,10 @@ export function ProjectSwitcher({ project, running, canLeave, onSwitched, onClos
   const recentRetry = useRetryableLoad(api.projects, acceptProjects, project.path);
 
   const open = (path: string): void => {
-    if (!canLeave() || !confirmProject(path)) return;
+    if (!canLeave()) return;
     setBusy(true);
     setError(null);
-    api.openProject(path).then(onSwitched, (cause: unknown) => {
+    openProject(path).then((opened) => (opened ? onSwitched() : setBusy(false)), (cause: unknown) => {
       setError(cause instanceof Error ? cause.message : String(cause));
       setBusy(false);
     });

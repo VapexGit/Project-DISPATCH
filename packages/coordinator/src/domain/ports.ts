@@ -20,7 +20,7 @@ export interface ProjectRepository {
   find(path: string): Project | undefined;
   withFolderId(folderId: string): Project[];
   recent(limit: number): Project[];
-  hideFromRecent(path: string): void;
+  forget(path: string): void;
   remove(path: string): void;
 }
 

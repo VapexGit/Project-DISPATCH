@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { UntrustedProjectError } from "../domain/errors.js";
 import type { Logger, ProjectMoveListener } from "../domain/ports.js";
 import { inMemoryDatabase, openDatabase } from "../store/database.js";
 import { SqliteProjectRepository } from "../store/sqlite-project-repository.js";
@@ -69,7 +70,7 @@ describe("ProjectService following a moved folder", () => {
 
   it("records the folder ID of a project saved before IDs existed", async () => {
     const before = folder("legacy");
-    repository.save({ path: before, name: "legacy", folderId: null, lastOpenedAt: "2026-11-01T00:00:00.000Z" });
+    repository.save({ path: before, name: "legacy", folderId: null, lastOpenedAt: "2026-11-01T00:00:00.000Z", trustedAt: null });
     await service.recent(10);
     const after = join(root, "legacy renamed");
     renameSync(before, after);
@@ -83,7 +84,7 @@ describe("ProjectService following a moved folder", () => {
     await service.open(before);
     const after = join(root, "new");
     renameSync(before, after);
-    repository.save({ path: after, name: "new", folderId: null, lastOpenedAt: "2026-12-01T00:00:00.000Z" });
+    repository.save({ path: after, name: "new", folderId: null, lastOpenedAt: "2026-12-01T00:00:00.000Z", trustedAt: null });
 
     const recent = await service.recent(10);
 
@@ -99,5 +100,74 @@ describe("ProjectService following a moved folder", () => {
 
     expect(await names()).toEqual(["busy renamed"]);
     expect(errors).toEqual(["could not move project data"]);
+  });
+});
+
+describe("ProjectService remembering trust", () => {
+  let root: string;
+  let repository: SqliteProjectRepository;
+  const logger: Logger = { info: () => {}, error: () => {} };
+  const restarted = (): ProjectService => new ProjectService(repository, [], logger);
+
+  const folder = (name: string): string => {
+    const path = join(root, name);
+    mkdirSync(path);
+    return path;
+  };
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "dispatch-trust-"));
+    repository = new SqliteProjectRepository(openDatabase(inMemoryDatabase));
+  });
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it("reopens a folder trusted before a restart without asking again", async () => {
+    const game = folder("game");
+    await restarted().open(game);
+
+    const service = restarted();
+    expect(service.isTrusted(game)).toBe(false);
+    await service.reopen(game);
+
+    expect(service.isTrusted(game)).toBe(true);
+    expect(service.currentPath()).toBe(game);
+  });
+
+  it("refuses to reopen a folder that was never trusted", async () => {
+    const service = restarted();
+    await expect(service.reopen(folder("stranger"))).rejects.toThrow(UntrustedProjectError);
+    expect(service.currentPath()).toBeNull();
+  });
+
+  it("asks again after the project is forgotten, while the open session keeps working", async () => {
+    const game = folder("game");
+    const service = restarted();
+    await service.open(game);
+    service.forget(game);
+
+    expect(service.isTrusted(game)).toBe(true);
+    await expect(restarted().reopen(game)).rejects.toThrow(UntrustedProjectError);
+  });
+
+  it("asks again when a different folder now sits at the trusted path", async () => {
+    const game = folder("game");
+    await restarted().open(game);
+    rmSync(game, { recursive: true });
+    mkdirSync(game);
+
+    await expect(restarted().reopen(game)).rejects.toThrow(UntrustedProjectError);
+    expect(repository.find(game)?.trustedAt).not.toBeNull();
+    await restarted().recent(10);
+    expect(repository.find(game)?.trustedAt).toBeNull();
+  });
+
+  it("keeps trust when a trusted folder is renamed", async () => {
+    const before = folder("old");
+    await restarted().open(before);
+    const after = join(root, "new");
+    renameSync(before, after);
+
+    await expect(restarted().reopen(after)).resolves.toMatchObject({ path: after });
   });
 });

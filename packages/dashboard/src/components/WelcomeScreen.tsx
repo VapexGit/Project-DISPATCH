@@ -1,7 +1,7 @@
 import { useWindowKey } from "../keyboard";
 import { type FormEvent, useCallback, useState } from "react";
 import { type Project, api } from "../api";
-import { confirmProject } from "../startup";
+import { confirmProject, openProject } from "../startup";
 import { desktop } from "../desktop";
 import { ago } from "../format";
 import { LoadError } from "./LoadError";
@@ -54,7 +54,7 @@ export function WelcomeScreen({ onOpened, startError = null }: WelcomeScreenProp
   );
 
   const open = useCallback((path: string) => {
-    if (confirmProject(path)) void run(() => api.openProject(path));
+    void run(() => openProject(path));
   }, [run]);
 
   useWindowKey((event) => {

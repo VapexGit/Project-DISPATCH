@@ -5,6 +5,7 @@ export const projectSchema = z.object({
   name: z.string(),
   folderId: z.string().nullable(),
   lastOpenedAt: z.string(),
+  trustedAt: z.string().nullable(),
 });
 
 export type Project = z.infer<typeof projectSchema>;

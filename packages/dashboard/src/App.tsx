@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { Workspace } from "./Workspace";
 import { useCoordinator, useSettings } from "./hooks";
 import { LiveContext } from "./live";
-import { confirmProject, type StartupTarget } from "./startup";
+import { openProject, type StartupTarget } from "./startup";
 import { Transcriber } from "./transcriber";
 import styles from "./App.module.css";
 
@@ -28,11 +27,10 @@ export function App({ startup }: { readonly startup: StartupTarget | null }) {
   useEffect(() => {
     if (!opening || !status || started.current) return;
     started.current = true;
-    if (!confirmProject(opening.folder)) return setOpening(null);
-    api
-      .openProject(opening.folder)
+    openProject(opening.folder)
       .then(
         (project) => {
+          if (!project) return;
           if (opening.file) setOpenedFile({ project: project.path, file: opening.file });
           return refresh();
         },

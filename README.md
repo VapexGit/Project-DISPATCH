@@ -24,7 +24,7 @@ If Claude Code or Codex is missing, Dispatch shows an Install button for it. If 
 
 ## Safety
 
-Choose a project folder and confirm that you trust it. Opening a file from Explorer grants agents access to its entire containing folder once you confirm. After a restart, queued work waits until you trust that project again.
+Choose a project folder and confirm that you trust it. Dispatch remembers the answer, so the same folder opens without asking again until you remove it from the recent list or a different folder replaces it. Opening a file from Explorer grants agents access to its entire containing folder once you confirm. After a restart, queued work waits until you open that project again.
 
 **Dispatch starts in approval mode.** Agents can read and edit project files. When an agent requests permission, choose Allow, Always allow or Deny in the session. You can remove saved approvals in Settings.
 

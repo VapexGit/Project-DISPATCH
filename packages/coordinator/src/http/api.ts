@@ -226,8 +226,8 @@ const routes: Readonly<Record<string, Route>> = {
   },
   "GET /projects": (_request, _url, deps) => deps.projects.recent(recentProjectLimit),
   "POST /projects/open": async (request, _url, deps) => {
-    const body = parse(z.object({ path: projectFolder, trusted: z.literal(true) }), await readJson(request));
-    const project = await deps.projects.open(body.path);
+    const body = parse(z.object({ path: projectFolder, trusted: z.literal(true).optional() }), await readJson(request));
+    const project = body.trusted ? await deps.projects.open(body.path) : await deps.projects.reopen(body.path);
     deps.tasks.resumeQueued();
     return project;
   },

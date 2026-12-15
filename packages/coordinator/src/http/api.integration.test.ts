@@ -416,7 +416,7 @@ describe("REST API", () => {
   });
 
   it("requires explicit project trust and an absolute folder before opening or creating", async () => {
-    expect((await post("/api/projects/open", { path: otherProjectDir })).status).toBe(400);
+    expect((await post("/api/projects/open", { path: otherProjectDir })).status).toBe(403);
     expect((await post("/api/projects/open", { path: otherProjectDir, trusted: false })).status).toBe(400);
     expect((await post("/api/projects/open", { path: ".", trusted: true })).status).toBe(400);
     expect((await post("/api/projects/create", { parent: root, name: "Untrusted" })).status).toBe(400);
@@ -437,11 +437,13 @@ describe("REST API", () => {
     const recent = (await get("/api/projects")) as { name: string }[];
     expect(recent.map((project) => project.name)).toEqual(["Brand New", "other", "game"]);
 
+    expect((await post("/api/projects/open", { path: otherProjectDir })).status).toBe(200);
     const afterForget = (await (await post("/api/projects/forget", { path: otherProjectDir })).json()) as { name: string }[];
     expect(afterForget.map((project) => project.name)).toEqual(["Brand New", "game"]);
     const headers = { "x-dispatch-project": encodeURIComponent(otherProjectDir) };
     expect(await (await fetch(`${baseUrl}/api/status`, { headers })).json()).toMatchObject({ project: { path: otherProjectDir } });
     expect((await fetch(`${baseUrl}/api/files`, { headers })).status).toBe(200);
+    expect((await post("/api/projects/open", { path: otherProjectDir })).status).toBe(403);
 
     expect((await post("/api/projects/open", { trusted: true, path: join(root, "nope") })).status).toBe(404);
 

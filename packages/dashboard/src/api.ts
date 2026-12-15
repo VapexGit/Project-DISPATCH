@@ -217,7 +217,7 @@ export const api = {
   files: (path: string) => request(`/api/files?path=${query(path)}`, z.array(fileEntrySchema)),
   file: (path: string) => request(`/api/file?path=${query(path)}`, fileContentSchema),
   projects: () => request("/api/projects", z.array(projectSchema)),
-  openProject: (path: string) => post("/api/projects/open", projectSchema, { path, trusted: true }).then(rememberProject),
+  openProject: (path: string, trusted: boolean) => post("/api/projects/open", projectSchema, trusted ? { path, trusted } : { path }).then(rememberProject),
   createProject: (parent: string, name: string) => post("/api/projects/create", projectSchema, { parent, name, trusted: true }).then(rememberProject),
   closeProject: () => post("/api/projects/close", z.object({ project: z.null() })).then(leaveProject),
   forgetProject: (path: string) => post("/api/projects/forget", z.array(projectSchema), { path }),
