@@ -19,6 +19,7 @@ Both agents run through their official CLIs on your own subscriptions, so no API
 - [Node.js](https://nodejs.org) 22.13 or later
 - [Claude Code](https://docs.anthropic.com/claude-code), with a Claude login or an Anthropic API key
 - [Codex CLI](https://github.com/openai/codex), with a ChatGPT login or an OpenAI API key
+- Optional, for the mic button: [Whisper Local](https://github.com/drajb/whisper-local), running its local server with `whisper-local --serve`. Speech is transcribed on your machine.
 
 If Claude Code or Codex is missing, Dispatch shows an Install button for it. If Node.js is missing too, it installs Node.js first through winget, and Windows asks for permission.
 

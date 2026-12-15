@@ -12,7 +12,6 @@ import {
   subagentResult,
   subagentStatus,
 } from "../subagents";
-import type { Transcriber } from "../transcriber";
 import type { ModelSettings } from "./ModelPicker";
 import { type AccessSwitch, PromptBar } from "./PromptBar";
 import { StatusIcon } from "./StatusIcon";
@@ -26,7 +25,6 @@ interface SubagentViewProps {
   readonly live: readonly TaskEvent[];
   readonly latestTurn: Task;
   readonly agents: readonly string[];
-  readonly transcriber: Transcriber;
   readonly models: ModelSettings;
   readonly access: AccessSwitch;
   readonly limits: Readonly<Record<string, AgentLimits>>;
@@ -105,7 +103,7 @@ function EarlierRun({ run, task, live, label }: EarlierRunProps) {
 }
 
 export function SubagentView(props: SubagentViewProps) {
-  const { task, agentRef, earlier, live, latestTurn, agents, transcriber, models, access, limits, onOpenTask, onSent } = props;
+  const { task, agentRef, earlier, live, latestTurn, agents, models, access, limits, onOpenTask, onSent } = props;
   const replyModels = useSessionModels(models, task.agent, latestTurn);
   const { events, retry } = useTaskEvents(task.id, live);
   const launch = events.find((event) => event.kind === "agent" && event.ref === agentRef);
@@ -173,7 +171,6 @@ export function SubagentView(props: SubagentViewProps) {
           draftKey={`subagent:${task.id}:${agentRef}`}
           fixedAgent
           placeholder={`Message this subagent. ${task.agent} passes it on, and it continues with its own context.`}
-          transcriber={transcriber}
           models={replyModels}
           access={access}
           limits={limits}

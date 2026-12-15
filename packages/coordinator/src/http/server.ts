@@ -1,5 +1,5 @@
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
-import { AgentRunError, CommandMissingError, ConflictError, DomainError, LockHeldError, NotFoundError, UnsupportedMediaTypeError, UntrustedProjectError } from "../domain/errors.js";
+import { AgentRunError, CommandMissingError, ConflictError, DomainError, LockHeldError, NotFoundError, SpeechServiceError, UnsupportedMediaTypeError, UntrustedProjectError } from "../domain/errors.js";
 import type { Logger } from "../domain/ports.js";
 import type { McpHandler } from "../mcp/handler.js";
 import { type ApiDependencies, handleApi } from "./api.js";
@@ -31,6 +31,7 @@ function statusFor(error: DomainError): number {
   if (error instanceof UnsupportedMediaTypeError) return 415;
   if (error instanceof LockHeldError) return 423;
   if (error instanceof AgentRunError || error instanceof CommandMissingError) return 502;
+  if (error instanceof SpeechServiceError) return 503;
   return 400;
 }
 

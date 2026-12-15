@@ -17,7 +17,6 @@ import type { SessionPreferences } from "../session-preferences";
 import { type SessionPosition, useSessionScroll } from "../session-scroll";
 import { ToolDetailsContext } from "../tool-details";
 import { useSessionModels } from "../session-models";
-import type { Transcriber } from "../transcriber";
 import { type ModelSettings, defaultEffortOf } from "./ModelPicker";
 import { type AccessSwitch, PromptBar } from "./PromptBar";
 import { StatusIcon } from "./StatusIcon";
@@ -35,7 +34,6 @@ interface SessionViewProps {
   readonly eventsByTask: ReadonlyMap<string, readonly TaskEvent[]>;
   readonly agents: readonly string[];
   readonly version: string | null;
-  readonly transcriber: Transcriber;
   readonly models: ModelSettings;
   readonly access: AccessSwitch;
   readonly limits: Readonly<Record<string, AgentLimits>>;
@@ -120,7 +118,7 @@ function activePlaceholder(agent: string, status: Task["status"], idle: boolean)
 }
 
 export function SessionView(props: SessionViewProps) {
-  const { conversation, parent, delegated, eventsByTask, agents, version, transcriber, models, access, limits, skills } = props;
+  const { conversation, parent, delegated, eventsByTask, agents, version, models, access, limits, skills } = props;
   const { onOpenTask, onReplied, onNewChat, onOpenFile, editor = null } = props;
   const { latest, current, root, turns } = conversation;
   const banner = bannerInfo(turns, latest, models.options[root.agent], version);
@@ -308,7 +306,6 @@ export function SessionView(props: SessionViewProps) {
         sendLabel={steer ? "Steer turn" : active ? "Queue reply" : "Send reply"}
         placeholder={steer ? activePlaceholder(root.agent, latest.status, live?.phase === "waiting") :
           active ? "Write a reply to run after the current queue…" : "Reply to " + root.agent + "…"}
-        transcriber={transcriber}
         models={replyModels}
         access={access}
         limits={limits}

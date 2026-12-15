@@ -547,20 +547,17 @@ describe("REST API", () => {
     expect((await post("/api/agents/update", { agent: "gemini" })).status).toBe(400);
   });
 
+  it("transcribes base64 audio through the speech service and rejects anything else", async () => {
+    const response = await post("/api/speech/transcribe", { audio: Buffer.from("RIFF1234").toString("base64") });
+    expect(await response.json()).toEqual({ text: "heard 8 bytes" });
+
+    expect((await post("/api/speech/transcribe", { audio: "not base64!" })).status).toBe(400);
+  });
+
   it("serves the dashboard with an index fallback and no path traversal", async () => {
     expect(await (await fetch(`${baseUrl}/app.js`)).text()).toBe("console.log(1)");
     expect(await (await fetch(`${baseUrl}/settings`)).text()).toBe("<h1>dashboard</h1>");
     expect(await (await fetch(`${baseUrl}/..%2f..%2fpackage.json`)).text()).toBe("<h1>dashboard</h1>");
-  });
-
-  it("serves WebAssembly with its own content type", async () => {
-    const wasm = join(projectDir, "runtime.wasm");
-    writeFileSync(wasm, "");
-    try {
-      expect((await fetch(`${baseUrl}/runtime.wasm`)).headers.get("content-type")).toBe("application/wasm");
-    } finally {
-      rmSync(wasm);
-    }
   });
 
   it("streams events after a cursor, then pushes new ones as they are recorded", async () => {

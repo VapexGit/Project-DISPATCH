@@ -166,6 +166,10 @@ export interface AttachmentStore {
   save(name: string, base64: string): string;
 }
 
+export interface SpeechToText {
+  transcribe(wav: Uint8Array): Promise<string>;
+}
+
 export interface Logger {
   info(message: string, fields?: Record<string, unknown>): void;
   error(message: string, fields?: Record<string, unknown>): void;

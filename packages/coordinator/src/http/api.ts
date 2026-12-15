@@ -11,7 +11,7 @@ import { ConflictError, InvalidRequestError, LockHeldError, NotFoundError, Unsup
 import { describeLimits } from "../domain/limits.js";
 import { learnModels } from "../domain/models.js";
 import { answersSchema } from "../domain/question.js";
-import type { AttachmentStore, ImageStore, NotesStore } from "../domain/ports.js";
+import type { AttachmentStore, ImageStore, NotesStore, SpeechToText } from "../domain/ports.js";
 import { type PromptFiles, type PromptImages, modelSettingSchema, promptFilesSchema, promptImagesSchema, withAttachedFiles } from "../domain/task.js";
 import type { ClaudeAccounts } from "../services/claude-accounts.js";
 import type { CapabilityService } from "../services/capability-service.js";
@@ -42,6 +42,7 @@ export interface ApiDependencies {
   readonly codexAccounts?: CodexAccounts;
   readonly claudeAccounts: ClaudeAccounts;
   readonly approvals: ApprovalService;
+  readonly speech: SpeechToText;
 }
 
 const saveFileBody = z.object({
@@ -72,6 +73,7 @@ const imageOnlyPrompt = "[Image]";
 const notesBody = z.object({ text: z.string().max(20_000) });
 const fullAccessBody = z.object({ fullAccess: z.boolean() });
 const forgetBody = z.object({ entry: z.string().min(1) });
+const transcribeBody = z.object({ audio: z.base64().min(1) });
 const promptFields = { prompt: z.string().trim().default(""), images: promptImagesSchema.default([]), files: promptFilesSchema.default([]), editor: editorContextSchema.default(null) };
 const projectHeader = "x-dispatch-project";
 
@@ -255,6 +257,10 @@ const routes: Readonly<Record<string, Route>> = {
   "GET /briefing": (request, _url, deps) => ({ text: deps.briefing(projectOf(request, deps)) }),
   "GET /access": (_request, _url, deps) => deps.approvals.state(),
   "POST /stop-all": async (_request, _url, deps) => deps.tasks.stopAll(),
+  "POST /speech/transcribe": async (request, _url, deps) => {
+    const { audio } = parse(transcribeBody, await readJson(request, maxPromptBodyBytes));
+    return { text: await deps.speech.transcribe(Buffer.from(audio, "base64")) };
+  },
   "PUT /access": async (request, _url, deps) => deps.approvals.setFullAccess(parse(fullAccessBody, await readJson(request)).fullAccess),
   "POST /access/forget": async (request, _url, deps) => deps.approvals.forget(parse(forgetBody, await readJson(request)).entry),
   "GET /notes": (_request, _url, deps) => ({ text: deps.notes.read() }),

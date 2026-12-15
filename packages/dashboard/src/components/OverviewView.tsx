@@ -3,7 +3,6 @@ import type { AgentLimits, AgentSkill, ModelChoice, Task, TaskEvent } from "../a
 import type { Attachment } from "../attachments";
 import { newChatDraft } from "../drafts";
 import { firstLine, isOutput } from "../format";
-import type { Transcriber } from "../transcriber";
 import { EventLine } from "./EventLine";
 import type { ModelSettings } from "./ModelPicker";
 import { type AccessSwitch, PromptBar } from "./PromptBar";
@@ -21,7 +20,6 @@ interface OverviewViewProps {
   readonly layout: "columns" | "stacked";
   readonly promptAgent: string;
   readonly focusToken: number;
-  readonly transcriber: Transcriber;
   readonly models: ModelSettings;
   readonly access: AccessSwitch;
   readonly limits: Readonly<Record<string, AgentLimits>>;
@@ -31,7 +29,7 @@ interface OverviewViewProps {
 }
 
 export function OverviewView(props: OverviewViewProps) {
-  const { agents, tasks, events, tasksById, layout, promptAgent, focusToken, transcriber, models, access, limits, skills, onOpenTask, onSubmit } = props;
+  const { agents, tasks, events, tasksById, layout, promptAgent, focusToken, models, access, limits, skills, onOpenTask, onSubmit } = props;
 
   return (
     <div className={styles.view}>
@@ -97,7 +95,6 @@ export function OverviewView(props: OverviewViewProps) {
         draftKey={newChatDraft}
         onSubmit={onSubmit}
         focusToken={focusToken}
-        transcriber={transcriber}
         models={models}
         access={access}
         limits={limits}

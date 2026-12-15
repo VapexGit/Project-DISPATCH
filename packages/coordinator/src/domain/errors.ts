@@ -28,3 +28,5 @@ export class CommandMissingError extends DomainError {
 export class UnsupportedMediaTypeError extends DomainError {}
 
 export class DesktopError extends DomainError {}
+
+export class SpeechServiceError extends DomainError {}

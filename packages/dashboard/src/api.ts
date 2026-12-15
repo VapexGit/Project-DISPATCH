@@ -230,6 +230,7 @@ export const api = {
   forgetApproval: (entry: string) => post("/api/access/forget", accessSchema, { entry }),
   notes: () => request("/api/notes", z.object({ text: z.string() })),
   saveNotes: (text: string) => send("PUT", "/api/notes", z.object({ text: z.string() }), { text }),
+  transcribe: (audio: string) => post("/api/speech/transcribe", z.object({ text: z.string() }), { audio }).then(({ text }) => text),
   codexAccountIdentity: (account: CodexAccount) => request(`/api/codex-account/identity?account=${query(account)}`, z.object({ email: z.string().nullable() })),
   codexAccountUsage: (account: CodexAccount) => request(`/api/codex-account/usage?account=${query(account)}`, z.object({ report: z.string() })),
   saveCodexApiKey: (key: string) => post("/api/codex-account/api-key", codexAccountsSchema, { key }),

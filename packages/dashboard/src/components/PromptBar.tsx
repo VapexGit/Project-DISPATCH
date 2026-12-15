@@ -10,7 +10,6 @@ import { usePromptAttachments } from "../prompt-attachments";
 import { usePromptCommands } from "../prompt-commands";
 import { usePromptDictation } from "../prompt-dictation";
 import { usePromptSubmission } from "../prompt-submission";
-import type { Transcriber } from "../transcriber";
 import { FilesIcon, MicIcon, PaperclipIcon } from "./icons";
 import { ModelPicker, type ModelSettings } from "./ModelPicker";
 import { UsageDrawer } from "./UsageDrawer";
@@ -35,7 +34,6 @@ export interface PromptBarProps {
   readonly placeholder?: string;
   readonly sendLabel?: string;
   readonly focusToken?: number;
-  readonly transcriber: Transcriber;
   readonly models: ModelSettings;
   readonly access: AccessSwitch;
   readonly limits: Readonly<Record<string, AgentLimits>>;
@@ -56,14 +54,14 @@ function isTextField(element: Element | null): boolean {
 }
 
 export function PromptBar(props: PromptBarProps) {
-  const { agents, defaultAgent, draftKey, fixedAgent = false, placeholder, focusToken = 0, transcriber, models, access, limits, contextNotice } = props;
+  const { agents, defaultAgent, draftKey, fixedAgent = false, placeholder, focusToken = 0, models, access, limits, contextNotice } = props;
   const { refill = null, editor = null, onNewChat, onStop } = props;
   const [agent, setAgent] = useState(defaultAgent);
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const message = usePromptDraft(draftKey);
   const { draft: { setPrompt, setAttachments }, prompt, attachments, reads, sending } = message;
-  const dictation = usePromptDictation(transcriber, input, prompt, setPrompt);
+  const dictation = usePromptDictation(input, prompt, setPrompt);
   const { mic, recording, dictating, toggleDictation } = dictation;
   const submission = usePromptSubmission(props, message, agent, dictating);
   const { choice, usageAgent, setUsageAgent, shareEditor, setShareEditor, ready, send, submit } = submission;
@@ -242,9 +240,9 @@ export function PromptBar(props: PromptBarProps) {
           ref={mic}
           type="button"
           className={styles.mic}
-          data-phase={dictation.state.phase}
+          data-phase={dictation.phase}
           onClick={() => toggleDictation()}
-          disabled={dictation.state.phase === "finishing"}
+          disabled={dictation.phase === "transcribing"}
           aria-pressed={recording}
           aria-label={recording ? "Stop dictation" : "Dictate"}
           title={recording ? "Stop and transcribe" : "Dictate with your microphone"}

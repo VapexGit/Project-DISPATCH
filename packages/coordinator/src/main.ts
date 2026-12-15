@@ -25,6 +25,7 @@ import { ProjectService } from "./services/project-service.js";
 import { QuestionService } from "./services/question-service.js";
 import { TaskService } from "./services/task-service.js";
 import { WaitService } from "./services/wait-service.js";
+import { WhisperLocal } from "./services/whisper-local.js";
 import { openDatabase } from "./store/database.js";
 import { FileAccessStore } from "./store/file-access-store.js";
 import { FileAttachmentStore } from "./store/file-attachment-store.js";
@@ -108,7 +109,7 @@ if (config.initialProjectDir) await projects.open(config.initialProjectDir);
 const server = createHttpServer({
   startupProof: createHash("sha256").update(password).digest("hex"),
   authorize: authorizeRequest(dashboardAuth, tasks),
-  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, codexAccounts, approvals, waits },
+  api: { agents, tasks, projects, capabilities, locks, questions, feed: taskEvents, images, attachments, notes, briefing, limits, claudeAccounts, codexAccounts, approvals, waits, speech: new WhisperLocal(config.whisperLocalUrl) },
   live,
   localHosts: new Set(["127.0.0.1", "localhost", config.host]),
   devOrigin: config.devOrigin,

@@ -258,7 +258,7 @@
   pointer-events: none;
 }
 
-.mic[data-phase="finishing"] {
+.mic[data-phase="transcribing"] {
   color: var(--lane);
   animation: pulse var(--pulse-fast) ease-in-out infinite;
 }

@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PhraseLog } from "./phrase-log";
-import { SpeechSegmenter, defaultSegmenterOptions, loudness } from "./speech-segments";
-import type { Transcriber } from "./transcriber";
+import { api } from "./api";
+import { encodeWav, toBase64 } from "./wav";
 
-const sampleRate = defaultSegmenterOptions.sampleRate;
-const previewCheckMs = 200;
-const minPreviewSamples = sampleRate / 2;
-const previewGrowthSamples = sampleRate / 2;
+const sampleRate = 16000;
 const tapChunkSamples = sampleRate / 10;
+const speechLevel = 0.01;
 
 const tapSource = `
 class DictationTap extends AudioWorkletProcessor {
@@ -34,24 +31,42 @@ class DictationTap extends AudioWorkletProcessor {
 registerProcessor("dictation-tap", DictationTap);
 `;
 
-export type DictationState =
-  | { readonly phase: "idle" }
-  | { readonly phase: "recording" | "finishing"; readonly loading: number | null };
+export type DictationPhase = "idle" | "recording" | "transcribing";
 
-interface Session {
+interface Captured {
+  readonly chunks: Float32Array[];
+  heardSpeech: boolean;
+}
+
+interface Recording {
   readonly stream: MediaStream;
   readonly context: AudioContext;
-  readonly segmenter: SpeechSegmenter;
-  readonly phrases: PhraseLog;
-  readonly timer: ReturnType<typeof setInterval>;
-  commits: Promise<void>;
-  phrase: number;
-  previewing: boolean;
-  previewedSamples: number;
+  readonly captured: Captured;
+}
+
+export function loudness(chunk: Float32Array): number {
+  let sum = 0;
+  for (const sample of chunk) sum += sample * sample;
+  return chunk.length === 0 ? 0 : Math.sqrt(sum / chunk.length);
 }
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+function joined(chunks: readonly Float32Array[]): Float32Array {
+  const audio = new Float32Array(chunks.reduce((length, chunk) => length + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    audio.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return audio;
+}
+
+async function transcribe(captured: Captured): Promise<string> {
+  if (!captured.heardSpeech) return "";
+  return api.transcribe(toBase64(encodeWav(joined(captured.chunks), sampleRate)));
 }
 
 async function openMicrophone(onChunk: (chunk: Float32Array) => void): Promise<{ stream: MediaStream; context: AudioContext }> {
@@ -71,148 +86,73 @@ async function openMicrophone(onChunk: (chunk: Float32Array) => void): Promise<{
   return { stream, context };
 }
 
-function release(session: Session): void {
-  clearInterval(session.timer);
-  for (const track of session.stream.getTracks()) track.stop();
-  void session.context.close();
+function closeMicrophone({ stream, context }: { stream: MediaStream; context: AudioContext }): void {
+  for (const track of stream.getTracks()) track.stop();
+  void context.close();
 }
 
-export function useDictation(
-  transcriber: Transcriber,
-  onText: (text: string) => void,
-  onLevel: (level: number) => void,
-  onTextAfterClose: (text: string) => void,
-) {
-  const [state, setState] = useState<DictationState>({ phase: "idle" });
+export function useDictation(onText: (text: string) => void, onLevel: (level: number) => void, onTextAfterClose: (text: string) => void) {
+  const [phase, setPhase] = useState<DictationPhase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const session = useRef<Session | null>(null);
+  const recording = useRef<Recording | null>(null);
   const closed = useRef(false);
-  const finishAfterClose = useRef<(active: Session) => void>(() => {});
-
-  const showLoading = useCallback((loading: number) => {
-    setState((current) => (current.phase === "idle" ? current : { ...current, loading }));
-  }, []);
-
-  const show = useCallback((active: Session) => onText(active.phrases.text()), [onText]);
-
-  const reveal = useCallback(
-    (active: Session, phrase: number, text: string) => {
-      if (active.phrases.reveal(phrase, text)) show(active);
-    },
-    [show],
-  );
-
-  const commit = useCallback(
-    (active: Session, audio: Float32Array<ArrayBuffer>) => {
-      const phrase = active.phrase++;
-      active.previewedSamples = 0;
-      const settled = transcriber
-        .transcribe(audio, { final: true, onLoading: showLoading, onPartial: (text) => reveal(active, phrase, text) })
-        .then(
-          (text) => {
-            active.phrases.settle(phrase, text ?? "");
-            show(active);
-          },
-          (cause: unknown) => setError(messageOf(cause)),
-        );
-      active.commits = Promise.all([active.commits, settled]).then(() => {});
-    },
-    [transcriber, showLoading, reveal, show],
-  );
-
-  finishAfterClose.current = (active: Session): void => {
-    const rest = active.segmenter.take();
-    if (rest) commit(active, rest);
-    void active.commits.then(() => onTextAfterClose(active.phrases.text()));
-  };
+  const afterClose = useRef(onTextAfterClose);
+  afterClose.current = onTextAfterClose;
 
   useEffect(() => {
     closed.current = false;
     return () => {
       closed.current = true;
-      const active = session.current;
-      session.current = null;
+      const active = recording.current;
+      recording.current = null;
       if (!active) return;
-      release(active);
-      finishAfterClose.current(active);
+      closeMicrophone(active);
+      transcribe(active.captured).then(
+        (text) => text && afterClose.current(text),
+        (cause: unknown) => console.warn("Dictation after closing failed", cause),
+      );
     };
   }, []);
 
-  const preview = useCallback(
-    async (active: Session) => {
-      const samples = active.segmenter.speechSamples();
-      if (active.previewing || samples < minPreviewSamples || samples - active.previewedSamples < previewGrowthSamples) return;
-      const audio = active.segmenter.current();
-      if (!audio) return;
-      active.previewing = true;
-      active.previewedSamples = samples;
-      const phrase = active.phrase;
-      const showIfCurrent = (text: string): void => {
-        if (session.current === active && active.phrase === phrase) reveal(active, phrase, text);
-      };
-      try {
-        const text = await transcriber.transcribe(audio, { final: false, onLoading: showLoading, onPartial: showIfCurrent });
-        if (text !== null) showIfCurrent(text);
-      } catch (cause) {
-        setError(messageOf(cause));
-      } finally {
-        active.previewing = false;
-      }
-    },
-    [transcriber, showLoading, reveal],
-  );
-
   const start = useCallback(async () => {
     setError(null);
-    transcriber.preload();
+    const captured: Captured = { chunks: [], heardSpeech: false };
     try {
-      const segmenter = new SpeechSegmenter();
-      let active: Session | null = null;
-      const { stream, context } = await openMicrophone((chunk) => {
-        onLevel(loudness(chunk));
-        const phrase = segmenter.push(chunk);
-        if (phrase && active) commit(active, phrase);
+      const microphone = await openMicrophone((chunk) => {
+        const level = loudness(chunk);
+        onLevel(level);
+        captured.chunks.push(chunk);
+        if (level >= speechLevel) captured.heardSpeech = true;
       });
-      if (closed.current) {
-        for (const track of stream.getTracks()) track.stop();
-        void context.close();
-        return;
-      }
-      active = {
-        stream,
-        context,
-        segmenter,
-        phrases: new PhraseLog(),
-        timer: setInterval(() => active && void preview(active), previewCheckMs),
-        commits: Promise.resolve(),
-        phrase: 0,
-        previewing: false,
-        previewedSamples: 0,
-      };
-      session.current = active;
-      setState({ phase: "recording", loading: null });
+      if (closed.current) return closeMicrophone(microphone);
+      recording.current = { ...microphone, captured };
+      setPhase("recording");
     } catch (cause) {
       setError(`Microphone unavailable: ${messageOf(cause)}`);
     }
-  }, [transcriber, commit, preview, onLevel]);
+  }, [onLevel]);
 
   const stop = useCallback(async () => {
-    const active = session.current;
+    const active = recording.current;
     if (!active) return;
-    session.current = null;
-    release(active);
+    recording.current = null;
+    closeMicrophone(active);
     onLevel(0);
-    setState((current) => ({ phase: "finishing", loading: current.phase === "idle" ? null : current.loading }));
-    const rest = active.segmenter.take();
-    if (rest) commit(active, rest);
-    await active.commits;
-    setState({ phase: "idle" });
-  }, [commit, onLevel]);
+    setPhase("transcribing");
+    try {
+      const text = await transcribe(active.captured);
+      if (text) onText(text);
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setPhase("idle");
+    }
+  }, [onText, onLevel]);
 
   const toggle = useCallback(() => {
-    if (state.phase === "idle") void start();
-    else if (state.phase === "recording") void stop();
-  }, [state.phase, start, stop]);
+    if (phase === "idle") void start();
+    else if (phase === "recording") void stop();
+  }, [phase, start, stop]);
 
-  return { state, error, toggle };
+  return { phase, error, toggle };
 }

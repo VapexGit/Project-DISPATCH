@@ -29,7 +29,6 @@ import { useBackgroundAlerts, useQuestionAlerts } from "./alerts";
 import { useSessionPreferences } from "./session-preferences";
 import type { SessionPosition } from "./session-scroll";
 import { earlierRuns } from "./subagents";
-import type { Transcriber } from "./transcriber";
 import { availableUpdate } from "./versions";
 import { useProjectActions } from "./project-actions";
 import { useWorkspaceData } from "./workspace-data";
@@ -43,11 +42,10 @@ interface WorkspaceProps {
   readonly project: Project;
   readonly coordinator: ReturnType<typeof useCoordinator>;
   readonly settings: ReturnType<typeof useSettings>;
-  readonly transcriber: Transcriber;
   readonly initialFile: string | null;
 }
 
-export function Workspace({ project, coordinator, settings: settingsState, transcriber, initialFile }: WorkspaceProps) {
+export function Workspace({ project, coordinator, settings: settingsState, initialFile }: WorkspaceProps) {
   const { status, online, refresh } = coordinator;
   const { settings, update, reset } = settingsState;
   const capabilities = useCapabilities();
@@ -110,7 +108,6 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
         eventsByTask={eventsByTask}
         agents={agents}
         version={capabilities.snapshot?.agents[conversation.agent]?.version ?? null}
-        transcriber={transcriber}
         models={models}
         access={access}
         limits={limits}
@@ -142,7 +139,6 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
           live={eventsByTask.get(task.id) ?? []}
           latestTurn={parentSession?.latest ?? task}
           agents={agents}
-          transcriber={transcriber}
           models={models}
           access={access}
           limits={limits}
@@ -164,7 +160,6 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
         layout={settings.overviewLayout}
         promptAgent={promptAgent}
         focusToken={focusToken}
-        transcriber={transcriber}
         models={models}
         access={access}
         limits={limits}
@@ -185,7 +180,6 @@ export function Workspace({ project, coordinator, settings: settingsState, trans
           defaultAgent="claude"
           draftKey="chat"
           placeholder="Ask about this file…"
-          transcriber={transcriber}
           models={models}
           access={access}
           limits={limits}

@@ -4,7 +4,6 @@ import { Workspace } from "./Workspace";
 import { useCoordinator, useSettings } from "./hooks";
 import { LiveContext } from "./live";
 import { openProject, type StartupTarget } from "./startup";
-import { Transcriber } from "./transcriber";
 import styles from "./App.module.css";
 
 export function App({ startup }: { readonly startup: StartupTarget | null }) {
@@ -16,14 +15,6 @@ export function App({ startup }: { readonly startup: StartupTarget | null }) {
   const [openedFile, setOpenedFile] = useState<{ readonly project: string; readonly file: string } | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const started = useRef(false);
-  const [transcriber] = useState(() => new Transcriber());
-  const projectOpen = Boolean(status?.project);
-
-  useEffect(() => {
-    if (!projectOpen) return;
-    return () => transcriber.dispose();
-  }, [transcriber, projectOpen]);
-
   useEffect(() => {
     if (!opening || !status || started.current) return;
     started.current = true;
@@ -55,7 +46,7 @@ export function App({ startup }: { readonly startup: StartupTarget | null }) {
 
   return (
     <LiveContext.Provider value={coordinator.live}>
-      <Workspace key={status.project.path} project={status.project} coordinator={coordinator} settings={settings} transcriber={transcriber} initialFile={openedFile?.project === status.project.path ? openedFile.file : null} />
+      <Workspace key={status.project.path} project={status.project} coordinator={coordinator} settings={settings} initialFile={openedFile?.project === status.project.path ? openedFile.file : null} />
     </LiveContext.Provider>
   );
 }

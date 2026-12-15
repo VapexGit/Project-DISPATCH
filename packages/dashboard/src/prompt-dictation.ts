@@ -1,22 +1,15 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
-import { type DictationState, useDictation } from "./dictation";
+import { type DictationPhase, useDictation } from "./dictation";
 import type { PromptDraft } from "./drafts";
-import type { Transcriber } from "./transcriber";
 
 const fullLevel = 0.08;
 
-function dictationHint(state: DictationState): string | null {
-  if (state.phase === "idle") return null;
-  if (state.loading !== null && state.loading < 100) return `Loading speech model ${Math.round(state.loading)}%`;
-  return state.phase === "recording" ? "Listening… click the mic to stop" : "Finishing…";
+function dictationHint(phase: DictationPhase): string | null {
+  if (phase === "recording") return "Listening… click the mic to stop";
+  return phase === "transcribing" ? "Transcribing with Whisper Local…" : null;
 }
 
-export function usePromptDictation(
-  transcriber: Transcriber,
-  input: RefObject<HTMLTextAreaElement | null>,
-  prompt: string,
-  setPrompt: PromptDraft["setPrompt"],
-) {
+export function usePromptDictation(input: RefObject<HTMLTextAreaElement | null>, prompt: string, setPrompt: PromptDraft["setPrompt"]) {
   const mic = useRef<HTMLButtonElement>(null);
   const dictationBase = useRef("");
 
@@ -31,9 +24,9 @@ export function usePromptDictation(
   const showLevel = useCallback((level: number) => {
     mic.current?.style.setProperty("--level", String(Math.min(1, level / fullLevel)));
   }, []);
-  const dictation = useDictation(transcriber, showDictation, showLevel, saveDictation);
-  const recording = dictation.state.phase === "recording";
-  const dictating = dictation.state.phase !== "idle";
+  const dictation = useDictation(showDictation, showLevel, saveDictation);
+  const recording = dictation.phase === "recording";
+  const dictating = dictation.phase !== "idle";
 
   const toggleDictation = (base = prompt): void => {
     if (!dictating) dictationBase.current = base;
@@ -44,5 +37,5 @@ export function usePromptDictation(
     if (dictating && input.current) input.current.scrollTop = input.current.scrollHeight;
   }, [dictating, prompt]);
 
-  return { mic, recording, dictating, toggleDictation, state: dictation.state, error: dictation.error, hint: dictationHint(dictation.state) };
+  return { mic, recording, dictating, toggleDictation, phase: dictation.phase, error: dictation.error, hint: dictationHint(dictation.phase) };
 }
