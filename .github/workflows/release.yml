@@ -26,4 +26,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" packages/desktop/release/Dispatch-Setup-*.exe --title "Dispatch ${GITHUB_REF_NAME#v}" --generate-notes
+          UNSIGNED_NOTE: |-
+            > [!NOTE]
+            > The installer isn't code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time you run it. This is expected. Choose **More info**, then **Run anyway**.
+        run: gh release create "$GITHUB_REF_NAME" packages/desktop/release/Dispatch-Setup-*.exe --title "Dispatch ${GITHUB_REF_NAME#v}" --notes "$UNSIGNED_NOTE" --generate-notes

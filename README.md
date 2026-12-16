@@ -51,7 +51,10 @@ To clear local history, quit Dispatch and back up anything you need. Remove `coo
 
 ## Install
 
-Download `Dispatch-Setup-<version>.exe` from the latest release on the [Releases page](https://github.com/VapexGit/Project-DISPATCH/releases/latest) and run it. It isn't code-signed, so Windows SmartScreen warns the first time: choose More info → Run anyway.
+> [!NOTE]
+> The installer isn't code-signed, so Windows SmartScreen shows "Windows protected your PC" the first time you run it. This is expected. Choose **More info**, then **Run anyway**.
+
+Download `Dispatch-Setup-<version>.exe` from the latest release on the [Releases page](https://github.com/VapexGit/Project-DISPATCH/releases/latest) and run it.
 
 To build the installer from source instead:
 
