@@ -66,10 +66,11 @@ function Row({ row, tokens }: { readonly row: DiffRow; readonly tokens: Highligh
 interface DiffViewProps {
   readonly event: TaskEvent;
   readonly path: string | null;
+  readonly codePath?: string | null;
   readonly describe?: (added: number, removed: number) => readonly SummaryPart[] | null;
 }
 
-export function DiffView({ event, path, describe }: DiffViewProps) {
+export function DiffView({ event, path, codePath = path, describe }: DiffViewProps) {
   const files = useContext(OpenFileContext);
   const [expanded, setExpanded] = useToolDetails();
   const slot = useRef<HTMLDivElement>(null);
@@ -85,7 +86,7 @@ export function DiffView({ event, path, describe }: DiffViewProps) {
 
   const hidden = diff.rows.length - collapsedRows;
   const shown = useMemo(() => (expanded || hidden <= 0 ? diff.rows : diff.rows.slice(0, collapsedRows)), [diff.rows, expanded, hidden]);
-  const highlighted = useHighlightedRows(shown, path);
+  const highlighted = useHighlightedRows(shown, codePath);
   const summary = describe?.(diff.added, diff.removed);
 
   return (

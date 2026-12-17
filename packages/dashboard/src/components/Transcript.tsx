@@ -137,8 +137,9 @@ function OutputView({ event, call }: { readonly event: TaskEvent; readonly call?
   if (event.kind === "picture") return <Picture event={event} />;
   if (event.kind !== "diff") return <Output event={event} />;
   if (!call) return <DiffView event={event} path={null} />;
-  const path = call.kind === "file" && fileMark(call) !== "D" && isProjectPath(call.text) ? call.text : null;
-  return <DiffView event={event} path={path} describe={(added, removed) => look.diffSummary(call, added, removed)} />;
+  const file = call.kind === "file" ? call.text : null;
+  const path = file && fileMark(call) !== "D" && isProjectPath(file) ? file : null;
+  return <DiffView event={event} path={path} codePath={file} describe={(added, removed) => look.diffSummary(call, added, removed)} />;
 }
 
 function ImageNodeView({ node, running }: { readonly node: TranscriptNode; readonly running: boolean }) {

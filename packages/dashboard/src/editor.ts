@@ -1,46 +1,128 @@
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
-import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, StreamLanguage, type StreamParser, syntaxHighlighting } from "@codemirror/language";
+import { c, cpp, csharp, java, kotlin } from "@codemirror/legacy-modes/mode/clike";
+import { css, sCSS } from "@codemirror/legacy-modes/mode/css";
+import { diff } from "@codemirror/legacy-modes/mode/diff";
+import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
+import { go } from "@codemirror/legacy-modes/mode/go";
 import { lua } from "@codemirror/legacy-modes/mode/lua";
+import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
+import { python } from "@codemirror/legacy-modes/mode/python";
+import { ruby } from "@codemirror/legacy-modes/mode/ruby";
+import { rust } from "@codemirror/legacy-modes/mode/rust";
+import { shell } from "@codemirror/legacy-modes/mode/shell";
+import { standardSQL } from "@codemirror/legacy-modes/mode/sql";
+import { swift } from "@codemirror/legacy-modes/mode/swift";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
+import { html, xml } from "@codemirror/legacy-modes/mode/xml";
 import { yaml } from "@codemirror/legacy-modes/mode/yaml";
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
+const stream = <State>(parser: StreamParser<State>) => () => StreamLanguage.define(parser);
+const typescript = () => javascript({ typescript: true });
+const tsx = () => javascript({ typescript: true, jsx: true });
+const plainJavascript = () => javascript();
+const jsx = () => javascript({ jsx: true });
+const luau = stream(lua);
+const python3 = stream(python);
+const bash = stream(shell);
+const pwsh = stream(powerShell);
+const cpp17 = stream(cpp);
+const cSharp = stream(csharp);
+const markup = stream(html);
+
 const languages: Readonly<Record<string, () => Extension>> = {
-  lua: () => StreamLanguage.define(lua),
-  luau: () => StreamLanguage.define(lua),
-  ts: () => javascript({ typescript: true }),
-  tsx: () => javascript({ typescript: true, jsx: true }),
-  js: () => javascript(),
-  jsx: () => javascript({ jsx: true }),
-  mjs: () => javascript(),
-  cjs: () => javascript(),
+  lua: luau,
+  luau,
+  ts: typescript,
+  mts: typescript,
+  cts: typescript,
+  typescript,
+  tsx,
+  js: plainJavascript,
+  javascript: plainJavascript,
+  mjs: plainJavascript,
+  cjs: plainJavascript,
+  jsx,
   json: () => json(),
+  jsonc: () => json(),
   md: () => markdown(),
-  toml: () => StreamLanguage.define(toml),
-  yaml: () => StreamLanguage.define(yaml),
-  yml: () => StreamLanguage.define(yaml),
+  markdown: () => markdown(),
+  toml: stream(toml),
+  yaml: stream(yaml),
+  yml: stream(yaml),
+  py: python3,
+  python: python3,
+  sh: bash,
+  bash,
+  zsh: bash,
+  shell: bash,
+  console: bash,
+  ps1: pwsh,
+  psm1: pwsh,
+  powershell: pwsh,
+  pwsh,
+  css: stream(css),
+  scss: stream(sCSS),
+  html: markup,
+  htm: markup,
+  xml: stream(xml),
+  svg: stream(xml),
+  rs: stream(rust),
+  rust: stream(rust),
+  go: stream(go),
+  c: stream(c),
+  h: stream(c),
+  cpp: cpp17,
+  cc: cpp17,
+  hpp: cpp17,
+  cs: cSharp,
+  csharp: cSharp,
+  java: stream(java),
+  kt: stream(kotlin),
+  kotlin: stream(kotlin),
+  rb: stream(ruby),
+  ruby: stream(ruby),
+  swift: stream(swift),
+  sql: stream(standardSQL),
+  diff: stream(diff),
+  patch: stream(diff),
+  dockerfile: stream(dockerFile),
 };
 
+export function languageNamed(name: string): Extension {
+  return languages[name.toLowerCase()]?.() ?? [];
+}
+
 export function languageFor(path: string): Extension {
-  const extension = path.split(".").at(-1)?.toLowerCase() ?? "";
-  return languages[extension]?.() ?? [];
+  const file = path.split(/[\\/]/).at(-1) ?? "";
+  return languageNamed(file.toLowerCase() === "dockerfile" ? file : file.split(".").at(-1) ?? "");
 }
 
 export const highlight = HighlightStyle.define([
-  { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.modifier], color: "var(--claude)" },
-  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: "var(--ok)" },
-  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: "var(--ink-faint)", fontStyle: "italic" },
-  { tag: [tags.number, tags.bool, tags.atom, tags.null], color: "var(--codex)" },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: "var(--codex)" },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: "var(--ink)", fontWeight: "600" },
-  { tag: [tags.propertyName, tags.attributeName], color: "var(--ink-dim)" },
-  { tag: [tags.operator, tags.punctuation, tags.bracket], color: "var(--ink-dim)" },
-  { tag: tags.heading, fontWeight: "700", color: "var(--ink)" },
-  { tag: tags.link, textDecoration: "underline" },
+  { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.modifier, tags.definitionKeyword, tags.moduleKeyword], color: "var(--syntax-keyword)" },
+  { tag: [tags.string, tags.special(tags.string), tags.character, tags.docString], color: "var(--syntax-string)" },
+  { tag: [tags.regexp, tags.escape, tags.color, tags.url], color: "var(--syntax-constant)" },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment], color: "var(--ink-faint)", fontStyle: "italic" },
+  { tag: [tags.number, tags.integer, tags.float, tags.bool, tags.atom, tags.null, tags.self, tags.unit], color: "var(--syntax-constant)" },
+  { tag: [tags.typeName, tags.className, tags.namespace, tags.tagName, tags.standard(tags.typeName)], color: "var(--syntax-type)" },
+  {
+    tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.standard(tags.variableName), tags.macroName, tags.labelName],
+    color: "var(--syntax-function)",
+  },
+  { tag: [tags.propertyName, tags.attributeName, tags.special(tags.variableName)], color: "var(--syntax-property)" },
+  { tag: [tags.operator, tags.punctuation, tags.bracket, tags.derefOperator], color: "var(--ink-dim)" },
+  { tag: [tags.meta, tags.processingInstruction, tags.annotation], color: "var(--syntax-keyword)" },
+  { tag: tags.inserted, color: "var(--ok)" },
+  { tag: tags.deleted, color: "var(--fail)" },
+  { tag: tags.heading, fontWeight: "700", color: "var(--syntax-keyword)" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strong, fontWeight: "700" },
+  { tag: tags.link, color: "var(--syntax-function)", textDecoration: "underline" },
   { tag: tags.invalid, color: "var(--fail)" },
 ]);
 

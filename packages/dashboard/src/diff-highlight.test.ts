@@ -10,8 +10,8 @@ describe("highlightRows", () => {
     const highlighted = highlightRows(rows, "src/file.ts");
 
     expect(highlighted?.map(textOf)).toEqual(["const a = 1;", "return a;", 'return "b";']);
-    expect(highlighted?.[0]?.find((token) => token.text === "const")?.style).toMatchObject({ color: "var(--claude)" });
-    expect(highlighted?.[2]?.find((token) => token.text === '"b"')?.style).toMatchObject({ color: "var(--ok)" });
+    expect(highlighted?.[0]?.find((token) => token.text === "const")?.style).toMatchObject({ color: "var(--syntax-keyword)" });
+    expect(highlighted?.[2]?.find((token) => token.text === '"b"')?.style).toMatchObject({ color: "var(--syntax-string)" });
   });
 
   it("highlights Luau through its stream parser and leaves gaps empty", () => {
@@ -20,7 +20,7 @@ describe("highlightRows", () => {
 
     expect(highlighted?.[0]).toBeNull();
     expect(highlighted?.slice(1).map(textOf)).toEqual(["local x = 1", "local x = 2"]);
-    expect(highlighted?.[2]?.find((token) => token.text === "local")?.style).toMatchObject({ color: "var(--claude)" });
+    expect(highlighted?.[2]?.find((token) => token.text === "local")?.style).toMatchObject({ color: "var(--syntax-keyword)" });
   });
 
   it("returns null for files with no known language", () => {
