@@ -9,6 +9,7 @@ import type { AgentAdapter, AgentRunRequest, ImageStore } from "../domain/ports.
 import { compactInstructions, isCompactPrompt } from "../domain/task.js";
 import { collectLines, installLatest, latestVersionOf, skillsIn, versionOf } from "./capability-scan.js";
 import { CodexCompaction } from "./codex-compaction.js";
+import { defaultCodexModel, withCodexDefaults } from "./codex-defaults.js";
 import { codexLimitResets, useCodexLimitReset } from "./codex-limit-resets.js";
 import { CodexRolloutParser } from "./codex-rollout.js";
 import { CodexSession, codexInput } from "./codex-session.js";
@@ -49,6 +50,7 @@ const modelCacheSchema = z.object({
       slug: z.string(),
       display_name: z.string().optional(),
       visibility: z.string(),
+      priority: z.number().default(Number.MAX_SAFE_INTEGER),
       supported_reasoning_levels: z.array(z.object({ effort: z.string() })).default([]),
     }),
   ),
@@ -59,6 +61,7 @@ export function parseCodexModels(json: string): ModelOption[] {
   if (!parsed.success) return [];
   return parsed.data.models
     .filter((model) => model.visibility === "list")
+    .sort((a, b) => a.priority - b.priority)
     .map((model) => ({
       id: model.slug,
       label: model.display_name ?? model.slug,
@@ -79,12 +82,13 @@ export class CodexAgent implements AgentAdapter {
   async describe(signal: AbortSignal): Promise<AgentCapabilities> {
     const scanEnv = { ...this.accountEnv() };
     delete scanEnv.DISPATCH_OPENAI_API_KEY;
-    const [version, latestVersion, lines, userSkills, systemSkills] = await Promise.all([
+    const [version, latestVersion, lines, userSkills, systemSkills, models] = await Promise.all([
       versionOf(this.command, signal),
       latestVersionOf(npmPackage, signal),
       collectLines(this.command, ["mcp", "list"], signal, scanEnv),
       skillsIn(".codex", "skills"),
       skillsIn(".codex", "skills", ".system"),
+      this.models(),
     ]);
     const skills = new Map([...systemSkills, ...userSkills].map((skill) => [skill.name, skill]));
     return {
@@ -92,7 +96,7 @@ export class CodexAgent implements AgentAdapter {
       latestVersion,
       mcpServers: parseCodexMcpList(lines),
       skills: [...skills.values()].sort((a, b) => a.name.localeCompare(b.name)),
-      defaultModel: null,
+      defaultModel: defaultCodexModel(models)?.id ?? null,
     };
   }
 
@@ -184,8 +188,9 @@ export class CodexAgent implements AgentAdapter {
       followers.push(follower);
     };
     const parser = new CodexStreamParser(request.cwd, request.onEvent, request.onLive);
+    const { model, effort } = request.resumeSessionId ? request : withCodexDefaults(request, await this.models());
     const session = new CodexSession(
-      { resumeThreadId: request.resumeSessionId, cwd: request.cwd, model: request.model, effort: request.effort, fullAccess: request.fullAccess },
+      { resumeThreadId: request.resumeSessionId, cwd: request.cwd, model, effort, fullAccess: request.fullAccess },
       codexInput(request.prompt, request.images),
       (message) => input?.write(`${JSON.stringify(message)}\n`),
       endInput,

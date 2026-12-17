@@ -56,4 +56,15 @@ describe("Codex model cache parsing", () => {
     ]);
     expect(parseCodexModels("not json")).toEqual([]);
   });
+
+  it("orders the models by Codex's priority, highest first", () => {
+    const cache = {
+      models: [
+        { slug: "gpt-6-luna", visibility: "list", priority: 9 },
+        { slug: "gpt-6.3-astra", visibility: "list", priority: 1 },
+        { slug: "gpt-old", visibility: "list" },
+      ],
+    };
+    expect(parseCodexModels(JSON.stringify(cache)).map((model) => model.id)).toEqual(["gpt-6.3-astra", "gpt-6-luna", "gpt-old"]);
+  });
 });
