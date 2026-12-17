@@ -190,7 +190,7 @@ function AccountCard({ account, active, onChanged, codex }: AccountCardProps) {
       ) : (
         <div className={styles.meta}>
           <span className={styles.email}>{email === undefined ? "Checking account…" : email ?? "Not signed in"}</span>
-          <button type="button" className={styles.link} disabled={email === undefined} onClick={signIn}>
+          <button type="button" className={styles.link} onClick={signIn}>
             {email ? "Sign in again" : "Sign in"}
           </button>
           {email && (
