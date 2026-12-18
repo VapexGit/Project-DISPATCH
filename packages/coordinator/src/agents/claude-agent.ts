@@ -165,11 +165,11 @@ export class ClaudeAgent implements AgentAdapter {
           cwd: request.cwd,
           stdin: (stream) => {
             input = stream;
-            parser.messageSent();
+            parser.messageSent(request.prompt);
             stream.write(userLine(request.prompt, request.images));
             stream.write(contextUsageLine);
             request.inbox.listen((text, images) => {
-              parser.messageSent();
+              parser.messageSent(text);
               input?.write(userLine(text, images));
             });
             request.inbox.listenForStops((subagentId) => input?.write(claudeStopTaskLine(subagentId)));

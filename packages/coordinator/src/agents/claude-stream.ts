@@ -6,7 +6,7 @@ import { type AgentLimits, type LimitWindow, limitWindow } from "../domain/limit
 import type { LivePhase, LiveUpdate } from "../domain/live.js";
 import type { TokenUsage } from "../domain/task.js";
 import type { ImageStore } from "../domain/ports.js";
-import { agentDoneSummary, backgroundWorkSummary, claudeToolSummary, compactSummary } from "./claude-summary.js";
+import { agentDoneSummary, backgroundWorkSummary, claudeToolSummary, compactSummary, queuedMessagesSummary } from "./claude-summary.js";
 import {
   type WorkflowAgentListener,
   WorkflowRun,
@@ -100,7 +100,7 @@ const lineSchema = z.union([
     }),
   }),
   z.object({ type: z.literal("control_response"), response: z.object({ response: z.object({ maxTokens: z.number() }) }) }),
-  z.object({ type: z.literal("user"), isReplay: z.literal(true) }),
+  z.object({ type: z.literal("user"), isReplay: z.literal(true), message: z.object({ content: z.unknown() }).optional() }),
   z.object({
     type: z.enum(["assistant", "user"]),
     parent_tool_use_id: z.string().nullable().optional(),
@@ -222,6 +222,19 @@ function textOf(content: unknown): string {
   return JSON.stringify(content);
 }
 
+function mergedCount(echo: string, sent: readonly string[]): number {
+  let rest = echo.trim();
+  let count = 0;
+  for (const text of sent) {
+    const message = text.trim();
+    const after = rest.slice(message.length);
+    if (!rest.startsWith(message) || (after && !/^\s/.test(after))) break;
+    rest = after.trimStart();
+    count++;
+  }
+  return count;
+}
+
 function writtenLength(part: ContentPart): number {
   if ("text" in part) return part.text.length;
   return "input" in part ? JSON.stringify(part.input ?? null).length : 0;
@@ -296,8 +309,8 @@ const workflowTool = "Workflow";
 export class ClaudeStreamParser {
   private outcomeValue: ClaudeOutcome | null = null;
   private awaitingResult = true;
-  private unconsumedMessages = 0;
-  private turnStartUnmatched = false;
+  private readonly untakenMessages: string[] = [];
+  private turnStartClaim: string | null = null;
   private readonly fileInputs = new Map<string, unknown>();
   private readonly agentParents = new Map<string, string | undefined>();
   private readonly toolNames = new Map<string, string>();
@@ -343,14 +356,14 @@ export class ClaudeStreamParser {
     return (
       this.outcomeValue !== null &&
       !this.awaitingResult &&
-      this.unconsumedMessages === 0 &&
+      this.untakenMessages.length === 0 &&
       this.backgroundAgentReplies.size === 0 &&
       this.backgroundShells.size === 0
     );
   }
 
-  messageSent(): void {
-    this.unconsumedMessages++;
+  messageSent(text: string): void {
+    this.untakenMessages.push(text);
   }
 
   push(line: string): void {
@@ -366,7 +379,7 @@ export class ClaudeStreamParser {
     }
 
     if ("isReplay" in event) {
-      this.messageReplayed();
+      this.messageReplayed(event.message ? textOf(event.message.content) : "");
       return;
     }
 
@@ -453,7 +466,7 @@ export class ClaudeStreamParser {
     if ("is_error" in event) {
       this.outcomeValue = { isError: event.is_error, subtype: event.subtype, result: event.result ?? "" };
       this.awaitingResult = false;
-      this.turnStartUnmatched = false;
+      this.turnStartClaim = null;
       this.finishedTurns = addUsage(this.finishedTurns, allModelsTokens(event.model_usage_since_last_result, event.usage));
       this.currentTurn = noUsage;
       this.openMessage = noUsage;
@@ -626,25 +639,24 @@ export class ClaudeStreamParser {
   }
 
   private reportWaiting(): void {
-    const waitingFor = backgroundWorkSummary(this.backgroundAgentReplies.size, this.backgroundShells.size);
+    const backgroundWork = backgroundWorkSummary(this.backgroundAgentReplies.size, this.backgroundShells.size);
+    const waitingFor = backgroundWork || (this.untakenMessages.length > 0 ? queuedMessagesSummary(this.untakenMessages.length) : "");
     const waitingOn = [...this.backgroundAgentReplies.keys(), ...this.backgroundShells];
     if (waitingFor) this.live({ phase: "waiting", detail: waitingFor, fresh: true, waitingOn });
   }
 
   private turnStarted(): void {
-    if (this.unconsumedMessages > 0) this.turnStartUnmatched = true;
-    this.consumeMessage();
+    const claimed = this.untakenMessages.shift();
+    if (claimed !== undefined) this.turnStartClaim = claimed;
     this.awaitingResult = true;
   }
 
-  private messageReplayed(): void {
-    if (this.turnStartUnmatched) this.turnStartUnmatched = false;
-    else this.consumeMessage();
+  private messageReplayed(echo: string): void {
+    const claimed = this.turnStartClaim === null ? [] : [this.turnStartClaim];
+    const merged = Math.max(1, mergedCount(echo, [...claimed, ...this.untakenMessages]));
+    this.untakenMessages.splice(0, merged - claimed.length);
+    this.turnStartClaim = null;
     this.awaitingResult = true;
-  }
-
-  private consumeMessage(): void {
-    this.unconsumedMessages = Math.max(0, this.unconsumedMessages - 1);
   }
 
   private finishShell(notice: TaskNotification): void {

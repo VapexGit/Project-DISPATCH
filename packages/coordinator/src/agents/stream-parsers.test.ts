@@ -228,7 +228,7 @@ describe("ClaudeStreamParser", () => {
     push(result);
     expect(parser.done).toBe(false);
 
-    parser.messageSent();
+    parser.messageSent("and then?");
     push({ type: "user", isReplay: true, message: { role: "user", content: "and then?" } });
     push(result);
     expect(parser.done).toBe(false);
@@ -247,10 +247,10 @@ describe("ClaudeStreamParser", () => {
     const init = { type: "system", subtype: "init", session_id: "s1" };
     const replay = (content: string) => ({ type: "user", isReplay: true, message: { role: "user", content } });
 
-    parser.messageSent();
+    parser.messageSent("first");
     push(init);
     push(replay("first"));
-    parser.messageSent();
+    parser.messageSent("second");
     push(result);
     expect(parser.done).toBe(false);
 
@@ -260,13 +260,75 @@ describe("ClaudeStreamParser", () => {
     expect(parser.done).toBe(true);
   });
 
+  it("is done when Claude Code merges several messages sent during the final reply into one echo", () => {
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
+    const init = { type: "system", subtype: "init", session_id: "s1" };
+    const replay = (content: string) => ({ type: "user", isReplay: true, message: { role: "user", content } });
+
+    parser.messageSent("first");
+    push(init);
+    push(replay("first"));
+    parser.messageSent("like how they do it");
+    parser.messageSent("we won't copy their code");
+    parser.messageSent("we just copy the method");
+    push(result);
+    expect(parser.done).toBe(false);
+
+    push(init);
+    push(replay("like how they do it\nwe won't copy their code\nwe just copy the method"));
+    push(result);
+    expect(parser.done).toBe(true);
+  });
+
+  it("shows the main thread as waiting when it has answered and a message is still queued", () => {
+    const live: LiveUpdate[] = [];
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {}, () => {}, (update) => live.push(update));
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    parser.messageSent("first");
+    push({ type: "system", subtype: "init", session_id: "s1" });
+    push({ type: "user", isReplay: true, message: { role: "user", content: "first" } });
+    push({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "text" } } });
+    push({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Done." } } });
+    parser.messageSent("one");
+    parser.messageSent("two");
+    push({ type: "result", subtype: "success", is_error: false, result: "ok" });
+    expect(live.at(-1)).toMatchObject({ phase: "waiting", detail: "2 queued messages", fresh: true, waitingOn: [] });
+  });
+
+  it("still waits for a message the merged echo doesn't include", () => {
+    const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
+    const push = (line: unknown): void => parser.push(JSON.stringify(line));
+    const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
+    const init = { type: "system", subtype: "init", session_id: "s1" };
+    const replay = (content: string) => ({ type: "user", isReplay: true, message: { role: "user", content } });
+
+    parser.messageSent("first");
+    push(init);
+    push(replay("first"));
+    parser.messageSent("one");
+    parser.messageSent("two");
+    push(result);
+    push(init);
+    parser.messageSent("three");
+    push(replay("one\ntwo"));
+    push(result);
+    expect(parser.done).toBe(false);
+
+    push(init);
+    push(replay("three"));
+    push(result);
+    expect(parser.done).toBe(true);
+  });
+
   it("is done after one result when a message sent during a tool call joins the same turn", () => {
     const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
     const push = (line: unknown): void => parser.push(JSON.stringify(line));
-    parser.messageSent();
+    parser.messageSent("first");
     push({ type: "system", subtype: "init", session_id: "s1" });
     push({ type: "user", isReplay: true, message: { role: "user", content: "first" } });
-    parser.messageSent();
+    parser.messageSent("also this");
     push({ type: "user", isReplay: true, message: { role: "user", content: "also this" } });
     push({ type: "result", subtype: "success", is_error: false, result: "ok" });
     expect(parser.done).toBe(true);
@@ -276,10 +338,10 @@ describe("ClaudeStreamParser", () => {
     const parser = new ClaudeStreamParser(cwd, images, () => {}, () => {});
     const push = (line: unknown): void => parser.push(JSON.stringify(line));
     const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
-    parser.messageSent();
+    parser.messageSent("first");
     push({ type: "system", subtype: "init", session_id: "s1" });
     push({ type: "user", isReplay: true, message: { role: "user", content: "first" } });
-    parser.messageSent();
+    parser.messageSent("/cost");
     push(result);
     expect(parser.done).toBe(false);
     push({ type: "system", subtype: "init", session_id: "s1" });
@@ -292,7 +354,7 @@ describe("ClaudeStreamParser", () => {
     const push = (line: unknown): void => parser.push(JSON.stringify(line));
     const result = { type: "result", subtype: "success", is_error: false, result: "ok" };
     const init = { type: "system", subtype: "init", session_id: "s1" };
-    parser.messageSent();
+    parser.messageSent("first");
     push(init);
     push({ type: "user", isReplay: true, message: { role: "user", content: "first" } });
     push(assistant([{ type: "tool_use", id: "b1", name: "Agent", input: { description: "builder", run_in_background: true } }]));
@@ -300,7 +362,7 @@ describe("ClaudeStreamParser", () => {
     push(result);
     push({ type: "system", subtype: "task_notification", tool_use_id: "b1", status: "completed", summary: "built" });
     push(init);
-    parser.messageSent();
+    parser.messageSent("also this");
     push({ type: "user", isReplay: true, message: { role: "user", content: "also this" } });
     push(result);
     expect(parser.done).toBe(true);

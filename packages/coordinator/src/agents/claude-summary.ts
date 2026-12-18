@@ -43,6 +43,10 @@ export function backgroundWorkSummary(agents: number, shells: number): string {
   return parts.filter(Boolean).join(" and ");
 }
 
+export function queuedMessagesSummary(messages: number): string {
+  return count(messages, "queued message");
+}
+
 export function agentDoneSummary(toolUses: number, totalTokens: number, durationMs: number): string {
   return `Done (${count(toolUses, "tool use")} · ${tokens(totalTokens)} · ${elapsed(durationMs)})`;
 }
