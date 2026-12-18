@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -622,6 +622,19 @@ describe("REST API", () => {
     expect((await fetch(`${baseUrl}/api/image?path=${escape}`)).status).toBe(404);
     const missing = encodeURIComponent(join(imagesDir, "thread", "missing.png"));
     expect((await fetch(`${baseUrl}/api/image?path=${missing}`)).status).toBe(404);
+  });
+
+  it("serves images saved through another account's linked image folder, but not links that leave it", async () => {
+    const accountImages = join(root, "dispatch-second", "generated_images");
+    mkdirSync(join(root, "dispatch-second"));
+    symlinkSync(imagesDir, accountImages, "junction");
+    const linked = encodeURIComponent(join(accountImages, "thread", "picture.png"));
+    expect(await (await fetch(`${baseUrl}/api/image?path=${linked}`)).text()).toBe("png bytes");
+    mkdirSync(join(root, "outside"));
+    writeFileSync(join(root, "outside", "secret.png"), "secret");
+    symlinkSync(join(root, "outside"), join(imagesDir, "outside"), "junction");
+    const leaving = encodeURIComponent(join(imagesDir, "outside", "secret.png"));
+    expect((await fetch(`${baseUrl}/api/image?path=${leaving}`)).status).toBe(404);
   });
 });
 

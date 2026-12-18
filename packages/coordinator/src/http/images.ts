@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { NotFoundError } from "../domain/errors.js";
@@ -12,13 +12,15 @@ const imageTypes: Readonly<Record<string, string>> = {
 
 export type ImageHandler = (path: string | null, response: ServerResponse) => Promise<void>;
 
-export function createImageHandler(directories: readonly string[]): ImageHandler {
-  const roots = directories.map((directory) => resolve(directory) + sep);
+const realPath = (path: string): Promise<string | null> => realpath(resolve(path)).catch(() => null);
 
+export function createImageHandler(directories: readonly string[]): ImageHandler {
   return async (path, response) => {
-    const requested = path ? resolve(path) : "";
+    const requested = path ? await realPath(path) : null;
+    if (!requested) throw new NotFoundError(`No image at ${path ?? ""}`);
+    const roots = await Promise.all(directories.map(realPath));
     const type = imageTypes[extname(requested).toLowerCase()];
-    if (!type || !roots.some((root) => requested.startsWith(root))) {
+    if (!type || !roots.some((root) => root && requested.startsWith(root + sep))) {
       throw new NotFoundError("Only agent images can be served");
     }
     const body = await readFile(requested).catch(() => {
